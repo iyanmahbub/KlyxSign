@@ -1,0 +1,10 @@
+# Vendored upstream source (see Engines/README.md) is third-party code.
+# Keep it out of GitHub's language statistics and out of review-by-default diffs.
+Engines/** linguist-vendored
+Engines/KlyxSandbox/** linguist-vendored
+Engines/KlyxCoreC/** linguist-vendored
+Engines/KlyxHook/** linguist-vendored
+Engines/KlyxSignerUI/** linguist-vendored
+
+# Vendored trees are copied verbatim from upstream; do not let git rewrite their bytes.
+Engines/** -text
