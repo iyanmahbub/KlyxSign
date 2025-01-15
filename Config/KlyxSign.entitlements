@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- ============================================================
+	     KlyxSign.entitlements — for the main app target.
+
+	     Every key below is traceable to a vendored capability. Keys that the
+	     brief requested but that do NOT correspond to anything in Engines/ are
+	     called out and left out, with the reason, because shipping an
+	     entitlement that a profile cannot grant makes the build fail to install
+	     rather than fail gracefully.
+	     ============================================================ -->
+
+	<!-- ==== Guest app execution (KlyxSandbox) ====================
+	     LiveContainer needs a debugger attach for JIT and for the
+	     LiveProcess/LivePlugIn path; get-task-allow is also what the
+	     LiveContainer docs assume. Note: a free Apple ID profile grants this,
+	     an App Store profile does not. -->
+	<key>get-task-allow</key>
+	<true/>
+
+	<!-- Kernel entitlement used by LiveContainer to raise the memory ceiling for
+	     guests. Source: Engines/KlyxSandbox/LiveProcess/LiveProcess.entitlements -->
+	<key>com.apple.developer.kernel.increased-memory-limit</key>
+	<true/>
+
+	<!-- ==== App group =============================================
+	     Klyx.appGroupID is "group.com.klyxsign.app". KlyxSandbox discovers its
+	     group at runtime by probing a list of names in +[LCSharedUtils appGroupID]
+	     (Engines/KlyxSandbox/LiveContainer/LCSharedUtils.m), so the group must be
+	     provisioned in the signing profile or the engines fall back to their own
+	     container and the shared certificate mirror is invisible. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.klyxsign.app</string>
+	</array>
+
+	<!-- ==== Keychain sharing ======================================
+	     Mirrors LiveContainer's pattern: one shared access group per guest slot
+	     (they provision up to ~128, see LiveProcess.entitlements). Prefix must be
+	     the Team ID so the engine can use $(AppIdentifierPrefix). -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.klyxsign.app.shared</string>
+	</array>
+
+	<!-- ==== Networking for the transfer server ====================
+	     Local networking is a plist/privacy concern (NSLocalNetworkUsageDescription),
+	     not an entitlement. The multicast entitlement is only needed for mDNS
+	     advertisement, which we skip: the listener publishes Bonjour and the client
+	     connects to klyxsign.local, so no multicast entitlement is required. -->
+
+	<!-- ============================================================
+	     DELIBERATELY OMITTED (requested in the brief, not supported here):
+
+	     com.apple.developer.associated-domains
+	       Engines/KlyxSignerUI contains no .entitlements file at all, and
+	       `grep -r associated-domains Engines/` returns nothing. There is no
+	       associated domain to claim. Adding the key with no domain is invalid;
+	       adding a domain the app does not control would break signing.
+	       -> Add it only if a real webcredentials/applinks domain is introduced.
+
+	     com.apple.developer.networking.networkextension
+	       No provider target. The transport is a client of a user-configured
+	       connection, not an app proxy or VPN provider.
+
+	     com.apple.developer.healthkit / health-records / background-delivery
+	       Present in LiveContainer's LiveProcess.entitlements, but that is the
+	       *extension*, not the host app, and KlyxSign does not host HealthKit
+	       guest integration in this target. Granting it would fail validation for
+	       a profile that has no HealthKit capability.
+	     ============================================================ -->
+</dict>
+</plist>
