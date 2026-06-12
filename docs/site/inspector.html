@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inspector — KlyxSign</title>
+<meta name="description" content="Inspect an IPA, a .p12 or a provisioning profile entirely in your browser. Nothing is uploaded.">
+<meta name="theme-color" content="#0b0b0f">
+<link rel="icon" href="assets/favicon.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <img class="brand-mark" src="assets/favicon.png" width="30" height="30" alt="">
+    KlyxSign
+  </a>
+  <nav class="site-nav" aria-label="Sections">
+    <a href="index.html">Install</a>
+    <a href="index.html#bootstrap">Source feed</a>
+    <a href="inspector.html">Inspector</a>
+    <a href="installer.html">OTA Generator</a>
+    <a href="https://github.com/raynmahbub/KlyxSign">GitHub</a>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <h1>Inspect before you trust.</h1>
+  <p class="lede">
+    Drop an IPA, a <code>.p12</code>, or a <code>.mobileprovision</code>. Everything is read
+    locally with the browser's own file and crypto APIs.
+  </p>
+
+  <div class="notice">
+    <strong>Nothing is uploaded.</strong> Files are read with <code>FileReader</code> and parsed
+    in this tab. There is no network request to analyse them — you can turn off networking
+    after the page loads and the inspector still works.
+  </div>
+
+  <label class="drop" id="drop" for="file-input">
+    <h3>Choose a file or drop it here</h3>
+    <p>.ipa · .tipa · .p12 · .mobileprovision</p>
+    <input type="file" id="file-input" accept=".ipa,.tipa,.p12,.pfx,.mobileprovision">
+  </label>
+
+  <label for="udid">Device UDID to check in a provisioning profile (optional)</label>
+  <input id="udid" type="text" autocomplete="off" spellcheck="false"
+         placeholder="Enter UDID locally">
+  <div id="status" class="muted" style="margin-top:14px" aria-live="polite"></div>
+
+  <!-- Results -->
+  <section id="results" hidden>
+    <h2>Summary</h2>
+    <div class="inspector-grid" id="summary"></div>
+
+    <div id="warnings"></div>
+
+    <div id="sections"></div>
+  </section>
+
+</main>
+
+<footer class="site-footer"></footer>
+
+<script src="vendor/jszip-3.10.2.min.js"></script>
+<script src="app.js"></script>
+<script>
+'use strict';
+
+const { $, el, formatBytes } = window.Klyx;
+
+/* ======================================================================
+   Minimal plist parser.
+
+   Browsers have no plist parser, and pulling one in would mean another
+   vendored dependency. Both binary and XML plists occur here:
+     * Info.plist inside an IPA  - usually binary
+     * .mobileprovision          - CMS-wrapped XML plist
+   XML is handled with DOMParser. Binary plists need a real parser, which is
+   implemented below; it is a few hundred lines but well-specified.
+   ====================================================================== */
+
+/* ----------------------------------------------------------- binary plist */
+
+class BinaryPlist {
+  constructor(buffer) {
+    this.view = new DataView(buffer);
+    this.bytes = new Uint8Array(buffer);
+    if (String.fromCharCode(...this.bytes.slice(0, 6)) !== 'bplist') {
+      throw new Error('Not a binary plist');
+    }
+    // The trailer is the LAST 32 bytes of the file, not the first:
+    //   6 unused | offsetIntSize | objectRefSize | numObjects(8) | topObject(8) | offsetTableOffset(8)
+    if (this.bytes.length < 40) throw new Error('Binary plist too short');
+    const trailer = this.bytes.length - 32;
+    this.offsetSize = this.bytes[trailer + 6];
+    this.refSize = this.bytes[trailer + 7];
+    this.numObjects = this.readUInt(trailer + 8, 8);
+    this.topObject = this.readUInt(trailer + 16, 8);
+    this.tableOffset = this.readUInt(trailer + 24, 8);
+  }
+
+  readUInt(offset, size) {
+    let value = 0;
+    for (let i = 0; i < size; i++) value = value * 256 + this.bytes[offset + i];
+    return value;
+  }
+
+  objectOffset(index) {
+    const base = this.tableOffset + index * this.offsetSize;
+    return this.readUInt(base, this.offsetSize);
+  }
+
+  parse() {
+    return this.parseObject(this.topObject, 0);
+  }
+
+  parseObject(index, depth) {
+    if (depth > 64) throw new Error('plist nesting too deep');
+    const offset = this.objectOffset(index);
+    const marker = this.bytes[offset];
+    const type = marker >> 4;
+    const info = marker & 0x0f;
+
+    switch (type) {
+      case 0x0: // simple
+        if (info === 0x8) return false;
+        if (info === 0x9) return true;
+        return null;
+      case 0x1: { // int
+        const size = 1 << info;
+        if (size === 8) {
+          // 8-byte ints may exceed 2^53; read as two halves.
+          const hi = this.readUInt(offset + 1, 4);
+          const lo = this.readUInt(offset + 5, 4);
+          return hi * 4294967296 + lo;
+        }
+        return this.readUInt(offset + 1, size);
+      }
+      case 0x2: { // real
+        const size = 1 << info;
+        if (size === 4) return this.view.getFloat32(offset + 1);
+        return this.view.getFloat64(offset + 1);
+      }
+      case 0x3: // date (seconds since 2001-01-01)
+        return new Date(Date.UTC(2001, 0, 1) + this.view.getFloat64(offset + 1) * 1000);
+      case 0x4: { // data
+        let length = info;
+        let start = offset + 1;
+        if (info === 0x0f) {
+          // Length is stored as a following int object.
+          const intMarker = this.bytes[offset + 1];
+          const intSize = 1 << (intMarker & 0x0f);
+          length = this.readUInt(offset + 2, intSize);
+          start = offset + 2 + intSize;
+        }
+        return this.bytes.slice(start, start + length);
+      }
+      case 0x5: // ASCII string
+      case 0x6: { // UTF-16BE string
+        let length = info;
+        let start = offset + 1;
+        if (info === 0x0f) {
+          const intMarker = this.bytes[offset + 1];
+          const intSize = 1 << (intMarker & 0x0f);
+          length = this.readUInt(offset + 2, intSize);
+          start = offset + 2 + intSize;
+        }
+        if (type === 0x5) {
+          let s = '';
+          for (let i = 0; i < length; i++) s += String.fromCharCode(this.bytes[start + i]);
+          return s;
+        }
+        let s = '';
+        for (let i = 0; i < length; i++) {
+          s += String.fromCharCode((this.bytes[start + i * 2] << 8) | this.bytes[start + i * 2 + 1]);
+        }
+        return s;
+      }
+      case 0x8: { // UID
+        return { uid: this.readUInt(offset + 1, info + 1) };
+      }
+      case 0xa: // array
+      case 0xd: { // dict
+        let count = info;
+        let start = offset + 1;
+        if (info === 0x0f) {
+          const intMarker = this.bytes[offset + 1];
+          const intSize = 1 << (intMarker & 0x0f);
+          count = this.readUInt(offset + 2, intSize);
+          start = offset + 2 + intSize;
+        }
+        // An array stores `count` refs; a dict stores 2*count (keys, then values).
+        const refCount = type === 0xd ? count * 2 : count;
+        const refs = [];
+        for (let i = 0; i < refCount; i++) {
+          refs.push(this.readUInt(start + i * this.refSize, this.refSize));
+        }
+        if (type === 0xa) return refs.map((r) => this.parseObject(r, depth + 1));
+        const out = {};
+        for (let i = 0; i < count; i++) {
+          const key = this.parseObject(refs[i], depth + 1);
+          const value = this.parseObject(refs[i + count], depth + 1);
+          out[String(key)] = value;
+        }
+        return out;
+      }
+      default:
+        throw new Error('Unsupported plist marker 0x' + marker.toString(16));
+    }
+  }
+}
+
+/** Parses XML or binary plist bytes into an object. */
+function parsePlist(bytes) {
+  const head = String.fromCharCode(...bytes.slice(0, 8));
+  if (head.startsWith('bplist')) {
+    return new BinaryPlist(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)).parse();
+  }
+  const text = new TextDecoder('utf-8').decode(bytes);
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('Malformed XML plist');
+  const root = doc.querySelector('plist > dict, plist > array');
+  if (!root) throw new Error('No plist value found');
+  return readPlistNode(root);
+}
+
+function readPlistNode(node) {
+  const tag = node.tagName.toLowerCase();
+  switch (tag) {
+    case 'dict': {
+      const out = {};
+      const children = Array.from(node.children);
+      for (let i = 0; i < children.length; i += 2) {
+        const key = children[i];
+        const value = children[i + 1];
+        if (!key || key.tagName.toLowerCase() !== 'key') continue;
+        out[key.textContent] = value ? readPlistNode(value) : null;
+      }
+      return out;
+    }
+    case 'array':
+      return Array.from(node.children).map(readPlistNode);
+    case 'string':
+    case 'key':
+      return node.textContent;
+    case 'integer':
+      return Number.parseInt(node.textContent, 10);
+    case 'real':
+      return Number.parseFloat(node.textContent);
+    case 'true': return true;
+    case 'false': return false;
+    case 'data':
+      return node.textContent; // base64, left as text
+    case 'date':
+      return new Date(node.textContent);
+    default:
+      return node.textContent;
+  }
+}
+
+/* ======================================================================
+   Format detection
+   ====================================================================== */
+
+function sniff(bytes, name) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  const ascii = (start, len) => String.fromCharCode(...bytes.slice(start, start + len));
+
+  if (bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b) return 'zip';      // PK
+  if (bytes.length > 8 && ascii(0, 8).startsWith('bplist')) return 'plist';
+
+  // CMS/PKCS#7: SEQUENCE (0x30) then length, content is OID 1.2.840.113549.1.7.2 (signedData)
+  if (bytes[0] === 0x30) {
+    // A very small file starting with a SEQUENCE is almost always CMS for us.
+    return 'cms';
+  }
+  if (ext === 'mobileprovision') return 'cms';
+  if (ext === 'p12' || ext === 'pfx') return 'pkcs12';
+  if (ext === 'ipa' || ext === 'tipa') return 'zip';
+  return 'unknown';
+}
+
+/* ======================================================================
+   IPA inspection
+   ====================================================================== */
+
+/**
+ * Apple's fair-play marker lives inside the Mach-O's LC_ENCRYPTION_INFO.
+ * Reading it properly means parsing the Mach-O; a cheap, honest heuristic is
+ * to look for the cryptid load command, which is what we do here and label as
+ * a heuristic rather than a verdict.
+ */
+function guessEncrypted(machoBytes) {
+  if (!machoBytes || machoBytes.length < 32) return null;
+  const magic = new DataView(machoBytes.buffer, machoBytes.byteOffset).getUint32(0, true);
+  const is64 = magic === 0xfeedfacf;
+  const is32 = magic === 0xfeedface;
+  if (!is64 && !is32) return null;
+
+  const view = new DataView(machoBytes.buffer, machoBytes.byteOffset, machoBytes.byteLength);
+  const ncmds = view.getUint32(16, true);
+  let offset = is64 ? 32 : 28;
+  for (let i = 0; i < ncmds && offset + 8 <= machoBytes.length; i++) {
+    const cmd = view.getUint32(offset, true);
+    const size = view.getUint32(offset + 4, true);
+    if (size < 8) break;
+    // LC_ENCRYPTION_INFO = 0x21, LC_ENCRYPTION_INFO_64 = 0x2C
+    if (cmd === 0x21 || cmd === 0x2c) {
+      const cryptid = view.getUint32(offset + 16, true);
+      return cryptid !== 0;
+    }
+    offset += size;
+  }
+  return false;
+}
+
+async function inspectIPA(file, buffer) {
+  // JSZip's loadAsync accepts String / ArrayBuffer / Uint8Array / Blob — NOT a File
+  // object. Passing the File throws "Can't read the data of 'the loaded zip file'"
+  // (verified against jszip 3.10.2), so the buffer is supplied by the caller.
+  const zip = await JSZip.loadAsync(buffer);
+
+  const entries = Object.keys(zip.files);
+  const report = { sections: [], warnings: [], summary: [] };
+
+  // Derive the bundle from file paths rather than expecting a directory entry:
+  // zip archives frequently omit directory records, and JSZip only surfaces the
+  // entries that physically exist. Matching `Payload/<name>.app/` as a prefix works
+  // whether or not the directory entry is present.
+  const appMatch = entries
+    .map((p) => p.match(/^Payload\/([^/]+\.app)\//))
+    .find(Boolean);
+
+  if (!appMatch) {
+    report.warnings.push(['bad', 'No Payload/*.app found', 'This is a zip, but it is not an IPA.']);
+    return report;
+  }
+
+  const appDir = `Payload/${appMatch[1]}/`;
+  report.summary.push(['App bundle', appMatch[1]]);
+
+  // ---- Info.plist
+  const infoPath = appDir + 'Info.plist';
+  const infoFile = zip.file(infoPath);
+  let info = null;
+  if (!infoFile) {
+    report.warnings.push(['bad', 'Info.plist missing', 'iOS cannot run a bundle without it.']);
+  } else {
+    try {
+      const bytes = await infoFile.async('uint8array');
+      info = parsePlist(bytes);
+    } catch (err) {
+      report.warnings.push(['warn', 'Info.plist unreadable', String(err.message || err)]);
+    }
+  }
+
+  if (info) {
+    report.summary.push(['Bundle identifier', info.CFBundleIdentifier || '—']);
+    report.summary.push(['Name', info.CFBundleDisplayName || info.CFBundleName || '—']);
+    report.summary.push(['Version', info.CFBundleShortVersionString || '—']);
+    report.summary.push(['Build', info.CFBundleVersion || '—']);
+    report.summary.push(['Minimum iOS', info.MinimumOSVersion || '—']);
+    report.summary.push(['Executable', info.CFBundleExecutable || '—']);
+
+    const modes = Array.isArray(info.UIBackgroundModes) ? info.UIBackgroundModes : [];
+    if (modes.includes('remote-notification')) {
+      report.summary.push(['Push notifications', 'declared (remote-notification)']);
+    }
+  }
+
+  // ---- extensions
+  const extensions = entries.filter((p) => /^Payload\/[^/]+\.app\/PlugIns\/[^/]+\.appex\/Info\.plist$/.test(p));
+  const extensionNames = extensions.map((p) => p.split('/')[3]);
+  if (extensionNames.length) {
+    const rows = [];
+    for (const path of extensions) {
+      try {
+        const bytes = await zip.file(path).async('uint8array');
+        const plist = parsePlist(bytes);
+        const point = plist.NSExtension?.NSExtensionPointIdentifier || 'unknown';
+        rows.push([extensionNames[extensions.indexOf(path)], point]);
+      } catch {
+        rows.push([extensionNames[extensions.indexOf(path)], 'unreadable']);
+      }
+    }
+    report.sections.push({
+      title: 'App extensions',
+      table: { head: ['Bundle', 'Extension point'], rows },
+      note: 'Apps with extensions must be installed to the system; they cannot run in container mode.',
+    });
+  }
+
+  // ---- encryption heuristic
+  if (info && info.CFBundleExecutable) {
+    const exePath = appDir + info.CFBundleExecutable;
+    const exeFile = zip.file(exePath);
+    if (exeFile) {
+      try {
+        // Only the header and load commands are needed.
+        const bytes = await exeFile.async('uint8array');
+        const encrypted = guessEncrypted(bytes);
+        if (encrypted === true) {
+          report.warnings.push([
+            'bad',
+            'Encrypted binary',
+            'This app looks like an App Store build with FairPlay encryption. It cannot run after re-signing; decrypted binaries are required.',
+          ]);
+        } else if (encrypted === false) {
+          report.summary.push(['Encryption', 'not encrypted']);
+        }
+      } catch { /* best effort */ }
+    }
+  }
+
+  // ---- frameworks / dylibs
+  const frameworkNames = Array.from(new Set(
+    entries
+      .map((p) => p.match(/^Payload\/[^/]+\.app\/Frameworks\/([^/]+\.framework)\//))
+      .filter(Boolean)
+      .map((m) => m[1])
+  ));
+  if (frameworkNames.length) {
+    report.sections.push({
+      title: 'Embedded frameworks',
+      table: { head: ['Framework'], rows: frameworkNames.map((n) => [n]) },
+    });
+  }
+
+  const dylibs = Array.from(new Set(
+    entries
+      .map((p) => p.match(/^Payload\/[^/]+\.app\/Frameworks\/([^/]+\.dylib)$/))
+      .filter(Boolean)
+      .map((m) => m[1])
+  ));
+  if (dylibs.length) {
+    report.sections.push({
+      title: 'Injected dylibs',
+      table: { head: ['Dylib'], rows: dylibs.map((n) => [n]) },
+    });
+  }
+
+  // ---- signature state
+  const hasSignature = entries.some((p) => p.startsWith(appDir + '_CodeSignature/'));
+  report.summary.push(['Currently signed', hasSignature ? 'yes (will be replaced)' : 'no']);
+  if (entries.some((p) => p.startsWith(appDir + 'SC_Info/'))) {
+    report.warnings.push([
+      'bad',
+      'App Store receipt (SC_Info)',
+      'This is an App Store purchase wrapper. Re-signing it does not make it runnable.',
+    ]);
+  }
+
+  report.summary.push(['IPA size', formatBytes(file.size)]);
+  report.summary.push(['Entries', String(entries.length)]);
+
+  return report;
+}
+
+/* ======================================================================
+   Provisioning profile inspection
+
+   A .mobileprovision is CMS (PKCS#7) signed data whose payload is an XML
+   plist. Browsers cannot verify or unwrap CMS without a library, so we locate
+   the plist inside the DER by scanning for its opening tag. That is honest:
+   the data shown is the profile's own content, but its signature is NOT
+   verified here, and the page says so.
+   ====================================================================== */
+
+function extractPlistFromCMS(bytes) {
+  const text = new TextDecoder('latin1').decode(bytes);
+  const start = text.indexOf('<?xml');
+  const dictStart = start >= 0 ? start : text.indexOf('<plist');
+  if (dictStart < 0) return null;
+  const end = text.indexOf('</plist>', dictStart);
+  if (end < 0) return null;
+  return text.slice(dictStart, end + '</plist>'.length);
+}
+
+function inspectProfile(bytes, file) {
+  const report = { sections: [], warnings: [], summary: [] };
+
+  const plistText = extractPlistFromCMS(bytes);
+  if (!plistText) {
+    report.warnings.push(['bad', 'Not a provisioning profile', 'No embedded plist was found in this file.']);
+    return report;
+  }
+
+  let plist;
+  try {
+    const doc = new DOMParser().parseFromString(plistText, 'application/xml');
+    if (doc.querySelector('parsererror')) throw new Error('malformed plist');
+    plist = readPlistNode(doc.querySelector('plist > dict'));
+  } catch (err) {
+    report.warnings.push(['warn', 'Profile plist unreadable', String(err.message || err)]);
+    return report;
+  }
+
+  report.warnings.push([
+    'warn',
+    'Signature not verified',
+    'This page shows the profile contents but does not verify its CMS signature. Treat expiry and device lists as informational.',
+  ]);
+
+  report.summary.push(['Name', plist.Name || '—']);
+  report.summary.push(['Team', plist.TeamName || '—']);
+  report.summary.push(['Team ID', plist.TeamIdentifier?.[0] || '—']);
+
+  const expiry = plist.ExpirationDate ? new Date(plist.ExpirationDate) : null;
+  if (expiry) {
+    const days = Math.ceil((expiry - Date.now()) / 86400000);
+    report.summary.push(['Expires', `${expiry.toISOString().slice(0, 10)} (${days >= 0 ? days + ' days left' : 'expired'})`]);
+    if (days < 0) {
+      report.warnings.push(['bad', 'Profile expired', 'iOS will refuse to install anything signed with it.']);
+    } else if (days <= 7) {
+      report.warnings.push(['warn', 'Expires soon', 'Free Apple ID profiles last 7 days. Plan a renewal.']);
+    }
+  }
+
+  report.summary.push(['UUID', plist.UUID || '—']);
+  report.summary.push(['Platform', (plist.Platform || []).join(', ') || '—']);
+  if (plist.ProvisionedDevices) {
+    report.summary.push(['Devices', String(plist.ProvisionedDevices.length)]);
+  }
+  const udid = $('#udid').value.trim();
+  if (udid) {
+    const devices = Array.isArray(plist.ProvisionedDevices) ? plist.ProvisionedDevices : [];
+    const matches = devices.some(device => typeof device === 'string' && device.toLowerCase() === udid.toLowerCase());
+    let result = matches ? 'Listed in profile' : 'Not listed in profile';
+    if (!matches && plist.ProvisionsAllDevices === true) result = 'All-devices profile; no device list required';
+    report.summary.push(['UDID match', result]);
+    report.warnings.push(['warn', 'UDID check is informational',
+      'This does not verify the profile signature, certificate, expiration, or install eligibility.']);
+  }
+  const allDevices = plist.ProvisionsAllDevices === true;
+  report.summary.push(['Distribution', allDevices ? 'enterprise / all devices' : 'development or ad-hoc']);
+  if (plist.ProvisionsAllDevices === true) {
+    report.warnings.push(['warn', 'Enterprise profile', 'Installing with this requires trusting the enterprise certificate in Settings.']);
+  }
+
+  const entitlements = plist.Entitlements || {};
+  const entRows = Object.entries(entitlements).map(([k, v]) => [
+    k,
+    typeof v === 'object' ? JSON.stringify(v) : String(v),
+  ]);
+  if (entRows.length) {
+    report.sections.push({
+      title: 'Entitlements',
+      table: { head: ['Key', 'Value'], rows: entRows, mono: true },
+    });
+  }
+
+  const certs = plist.DeveloperCertificates || [];
+  if (certs.length) {
+    report.sections.push({
+      title: 'Developer certificates',
+      table: {
+        head: ['#', 'Size (DER)'],
+        rows: certs.map((c, i) => [String(i + 1), formatBytes(c.length * 0.75) + ' (base64)']),
+      },
+      note: 'Certificate subjects are not decoded here; that needs full X.509 parsing.',
+    });
+  }
+
+  report.summary.push(['File size', formatBytes(file.size)]);
+  return report;
+}
+
+/* ======================================================================
+   PKCS#12 inspection
+
+   Honest scope: a .p12 is an encrypted PKCS#12 container. Decrypting it needs
+   the password and a full ASN.1/PBES2 implementation, which the browser does
+   not provide and which would be a poor thing to hand-roll. So this page
+   reports the container structure it can see *without* the password, and says
+   plainly that the private key was not read.
+   ====================================================================== */
+
+function inspectPKCS12(bytes, file) {
+  const report = { sections: [], warnings: [], summary: [] };
+
+  if (bytes[0] !== 0x30) {
+    report.warnings.push(['bad', 'Not a PKCS#12 file', 'The file does not start with an ASN.1 SEQUENCE.']);
+    return report;
+  }
+
+  report.summary.push(['Format', 'PKCS#12 (encrypted container)']);
+  report.summary.push(['File size', formatBytes(file.size)]);
+
+  // Known OIDs, searched as raw DER bytes. Present does not mean usable.
+  const OIDS = {
+    '1.2.840.113549.1.12.1.3': 'pkcs12-PBE-SHA1-3KeyTripleDES',
+    '1.2.840.113549.1.5.13':   'PBES2 (AES-capable)',
+    '1.2.840.113549.1.5.12':   'PBKDF2',
+    '1.2.840.113549.1.12.10.1.3': 'certBag (X.509 certificate)',
+    '1.2.840.113549.1.12.10.1.2': 'shroudedKeyBag (encrypted private key)',
+    '1.2.840.113549.1.7.1':    'data (PKCS#7 content)',
+  };
+
+  // Encode each OID to DER and look for it.
+  function oidToDER(oid) {
+    const parts = oid.split('.').map(Number);
+    const out = [parts[0] * 40 + parts[1]];
+    for (const part of parts.slice(2)) {
+      if (part < 0x80) { out.push(part); continue; }
+      const stack = [];
+      let v = part;
+      while (v > 0) { stack.unshift((v & 0x7f) | (v > 0x7f ? 0x80 : 0)); v >>= 7; }
+      out.push(...stack);
+    }
+    return [0x06, out.length, ...out];
+  }
+
+  function contains(haystack, needle) {
+    outer: for (let i = 0; i <= haystack.length - needle.length; i++) {
+      for (let j = 0; j < needle.length; j++) {
+        if (haystack[i + j] !== needle[j]) continue outer;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  const found = [];
+  for (const [oid, label] of Object.entries(OIDS)) {
+    if (contains(bytes, oidToDER(oid))) found.push([oid, label]);
+  }
+
+  if (found.length) {
+    report.sections.push({
+      title: 'Structure (read without the password)',
+      table: { head: ['OID', 'Meaning'], rows: found, mono: true },
+    });
+  }
+
+  report.warnings.push([
+    'info',
+    'Private key not read',
+    'Reading the key requires the password and full PBES2 decryption, which this page does not attempt. The container’s presence and size are all that is reported. Use the app to validate a .p12.',
+  ]);
+
+  return report;
+}
+
+/* ======================================================================
+   Rendering
+   ====================================================================== */
+
+function renderReport(report) {
+  const results = $('#results');
+  const summary = $('#summary');
+  const warnings = $('#warnings');
+  const sections = $('#sections');
+
+  summary.innerHTML = '';
+  warnings.innerHTML = '';
+  sections.innerHTML = '';
+
+  for (const [label, value] of report.summary) {
+    summary.append(
+      el('div', { class: 'stat' }, [
+        el('div', { class: 'stat-label', text: label }),
+        el('div', { class: 'stat-value mono', text: String(value) }),
+      ])
+    );
+  }
+
+  const order = { bad: 0, warn: 1, info: 2 };
+  report.warnings.sort((a, b) => (order[a[0]] ?? 9) - (order[b[0]] ?? 9));
+  for (const [severity, title, detail] of report.warnings) {
+    const cls = severity === 'bad' ? 'notice danger' : 'notice';
+    warnings.append(el('div', { class: cls }, [
+      el('strong', { text: title }),
+      el('span', { text: ' ' + detail }),
+    ]));
+  }
+
+  for (const section of report.sections) {
+    const table = el('table');
+    const thead = el('thead');
+    const headRow = el('tr');
+    for (const h of section.table.head) headRow.append(el('th', { text: h }));
+    thead.append(headRow);
+    table.append(thead);
+
+    const tbody = el('tbody');
+    for (const row of section.table.rows) {
+      const tr = el('tr');
+      for (const cell of row) {
+        tr.append(el('td', { class: section.table.mono ? 'mono' : null, text: String(cell) }));
+      }
+      tbody.append(tr);
+    }
+    table.append(tbody);
+
+    sections.append(el('h2', { text: section.title }));
+    sections.append(table);
+    if (section.note) sections.append(el('p', { class: 'muted', text: section.note }));
+  }
+
+  results.hidden = false;
+  results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* ======================================================================
+   Wiring
+   ====================================================================== */
+
+const drop = $('#drop');
+const input = $('#file-input');
+const statusEl = $('#status');
+
+async function handleFile(file) {
+  if (!file) return;
+  $('#results').hidden = true;
+  statusEl.textContent = `Reading ${file.name}…`;
+
+  try {
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const kind = sniff(bytes, file.name);
+
+    let report;
+    if (kind === 'zip') {
+      report = await inspectIPA(file, buffer);
+    } else if (kind === 'cms' || kind === 'plist') {
+      // A profile may be a raw plist or CMS-wrapped; inspectProfile handles both.
+      report = inspectProfile(bytes, file);
+    } else if (kind === 'pkcs12') {
+      report = inspectPKCS12(bytes, file);
+    } else {
+      // Last resort: if a plist is embedded anywhere, treat it as a profile.
+      const embedded = extractPlistFromCMS(bytes);
+      report = embedded
+        ? inspectProfile(bytes, file)
+        : { summary: [['File', file.name], ['Size', formatBytes(file.size)]],
+            warnings: [['bad', 'Unrecognised format', 'Expected an IPA, .p12 or .mobileprovision.']],
+            sections: [] };
+    }
+
+    statusEl.textContent = `Analysed ${file.name} locally — nothing was uploaded.`;
+    renderReport(report);
+  } catch (err) {
+    console.error(err);
+    statusEl.innerHTML = '';
+    const box = el('div', { class: 'notice danger' }, [
+      el('strong', { text: 'Could not read that file. ' }),
+      el('span', { text: String(err && err.message ? err.message : err) }),
+    ]);
+    statusEl.append(box);
+  }
+}
+
+input.addEventListener('change', () => handleFile(input.files[0]));
+
+['dragenter', 'dragover'].forEach((evt) => {
+  drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.add('over'); });
+});
+['dragleave', 'drop'].forEach((evt) => {
+  drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.remove('over'); });
+});
+drop.addEventListener('drop', (e) => {
+  const file = e.dataTransfer?.files?.[0];
+  handleFile(file);
+});
+</script>
+</body>
+</html>
