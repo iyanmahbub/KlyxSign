@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OTA Generator — KlyxSign</title>
+<meta name="description" content="Build an itms-services:// install link (and its manifest.plist) for an IPA you host.">
+<meta name="theme-color" content="#0b0b0f">
+<link rel="icon" href="assets/favicon.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <img class="brand-mark" src="assets/favicon.png" width="30" height="30" alt="">
+    KlyxSign
+  </a>
+  <nav class="site-nav" aria-label="Sections">
+    <a href="index.html">Install</a>
+    <a href="index.html#bootstrap">Source feed</a>
+    <a href="inspector.html">Inspector</a>
+    <a href="installer.html">OTA Generator</a>
+    <a href="https://github.com/raynmahbub/KlyxSign">GitHub</a>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <h1>OTA install generator</h1>
+  <p class="lede">
+    Produce an <code>itms-services://</code> link and the <code>manifest.plist</code> iOS
+    needs. Nothing is uploaded: the manifest is generated in this tab and can be downloaded.
+  </p>
+
+  <div class="notice">
+    <strong>You must host two files.</strong> iOS fetches the manifest over HTTPS itself, so it
+    cannot be a <code>blob:</code> URL. Host the generated <code>manifest.plist</code> and your
+    <code>.ipa</code> on the same HTTPS origin.
+  </div>
+
+  <!-- ================================================================ -->
+  <form id="ota-form" class="card" autocomplete="off">
+    <div class="card-head"><h3>Inputs</h3></div>
+
+    <p>
+      <label for="ipa-url"><strong>IPA URL</strong> (https, direct link to the .ipa)</label><br>
+      <input id="ipa-url" type="url" required placeholder="https://example.com/KlyxSign.ipa"
+             style="width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);
+                    background:var(--bg-sunken);color:var(--text);font:inherit">
+    </p>
+
+    <p>
+      <label for="manifest-url"><strong>Manifest URL</strong> (https, where you will host manifest.plist)</label><br>
+      <input id="manifest-url" type="url" required placeholder="https://example.com/manifest.plist"
+             style="width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);
+                    background:var(--bg-sunken);color:var(--text);font:inherit">
+    </p>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+      <p>
+        <label for="bundle-id"><strong>Bundle identifier</strong></label><br>
+        <input id="bundle-id" type="text" required value="com.klyxsign.app"
+               style="width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);
+                      background:var(--bg-sunken);color:var(--text);font:inherit">
+      </p>
+      <p>
+        <label for="version"><strong>Version</strong></label><br>
+        <input id="version" type="text" required value="1.0.0"
+               style="width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);
+                      background:var(--bg-sunken);color:var(--text);font:inherit">
+      </p>
+    </div>
+
+    <p>
+      <label for="title"><strong>Title</strong></label><br>
+      <input id="title" type="text" required value="KlyxSign"
+             style="width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);
+                    background:var(--bg-sunken);color:var(--text);font:inherit">
+    </p>
+
+    <p class="muted" id="validation"></p>
+
+    <div class="actions">
+      <button type="button" class="btn btn-primary" id="generate">Generate</button>
+      <button type="button" class="btn" id="download-manifest" disabled>Download manifest.plist</button>
+    </div>
+  </form>
+
+  <!-- ================================================================ -->
+  <section id="output" hidden>
+    <h2>Install link</h2>
+    <p class="muted">Open this on the iPhone. Only Safari can hand it to iOS.</p>
+
+    <div class="install">
+      <div class="install-grid">
+        <div>
+          <div class="actions" style="margin-top:0">
+            <a class="btn btn-primary" id="install-link" href="#">Install</a>
+            <button class="btn" id="copy-link" type="button">Copy link</button>
+          </div>
+          <pre id="link-text" style="margin-bottom:0"></pre>
+        </div>
+        <div class="qr" id="qr-box">
+          <div id="qr" style="width:168px;height:168px;display:grid;place-items:center;color:#888;font:12px system-ui">—</div>
+        </div>
+      </div>
+    </div>
+
+    <h2>manifest.plist</h2>
+    <p class="muted">
+      Host this at the manifest URL above. The file contains no secrets; it only points at the IPA.
+    </p>
+    <pre id="manifest-text"></pre>
+
+    <div class="notice" id="ota-warning" hidden></div>
+
+    <h2>Checklist</h2>
+    <table>
+      <tbody>
+        <tr>
+          <td>Both URLs use <code>https://</code></td>
+          <td>iOS refuses plain HTTP for OTA installs, except for <code>localhost</code>.</td>
+        </tr>
+        <tr>
+          <td>The IPA is signed</td>
+          <td>An unsigned IPA fails with “Cannot install at this time”.</td>
+        </tr>
+        <tr>
+          <td>Profile matches the certificate</td>
+          <td>The most common cause of a silent install failure.</td>
+        </tr>
+        <tr>
+          <td>Bundle id and version match the app</td>
+          <td>If they disagree with the signed app, iOS shows the wrong name or refuses it.</td>
+        </tr>
+        <tr>
+          <td>You are on the device</td>
+          <td>The link opens the device, not the desktop you generated it on.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ================================================================ -->
+  <h2>How OTA installs actually work</h2>
+  <ol class="steps">
+    <li><strong>iOS fetches manifest.plist</strong>
+      <p>The <code>itms-services://</code> URL carries the manifest URL as a query parameter.</p></li>
+    <li><strong>It reads the metadata</strong>
+      <p>Bundle identifier, version and title come from the manifest, not from the IPA at this stage.</p></li>
+    <li><strong>It downloads the IPA</strong>
+      <p>From the <code>software-package</code> asset URL, then verifies the signature and profile.</p></li>
+    <li><strong>It installs</strong>
+      <p>Only after the signature checks pass. Any mismatch stops the install silently.</p></li>
+  </ol>
+
+</main>
+
+<footer class="site-footer"></footer>
+
+<script src="vendor/qrcode-generator-2.0.4.js"></script>
+<script src="app.js"></script>
+<script>
+'use strict';
+
+const { $, detectPlatform, renderQR, manifestURL, buildManifest } = window.Klyx;
+
+const form = $('#ota-form');
+const output = $('#output');
+let manifestBlobURL = null;
+
+/* --------------------------------------------------------------- inputs */
+
+function readInputs() {
+  return {
+    ipaURL: $('#ipa-url').value.trim(),
+    manifestURL: $('#manifest-url').value.trim(),
+    bundleID: $('#bundle-id').value.trim(),
+    version: $('#version').value.trim(),
+    title: $('#title').value.trim(),
+  };
+}
+
+/**
+ * Validates and explains *why* something is rejected, rather than only colouring
+ * the field. iOS failures are opaque enough already.
+ */
+function validate(v) {
+  const problems = [];
+
+  for (const [label, url] of [['IPA URL', v.ipaURL], ['Manifest URL', v.manifestURL]]) {
+    if (!url) { problems.push(`${label} is required.`); continue; }
+    let parsed;
+    try { parsed = new URL(url); } catch { problems.push(`${label} is not a valid URL.`); continue; }
+
+    if (parsed.protocol !== 'https:') {
+      // localhost is the one exception iOS accepts.
+      const isLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+      if (!isLocal) problems.push(`${label} must use https:// — iOS will not install over plain HTTP.`);
+    }
+    if (url.includes(' ')) problems.push(`${label} contains a space; encode it with %20.`);
+  }
+
+  if (v.ipaURL && !/\.ipa(\?|#|$)/i.test(v.ipaURL)) {
+    problems.push('The IPA URL does not end in .ipa. iOS uses the extension to pick the installer.');
+  }
+
+  if (!v.bundleID || !/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v.bundleID)) {
+    problems.push('The bundle identifier must be a reverse-DNS string, e.g. com.klyxsign.app.');
+  }
+
+  if (!v.version) problems.push('Version is required.');
+  if (!v.title) problems.push('Title is required.');
+
+  return problems;
+}
+
+/* ------------------------------------------------------------- generate */
+
+function generate() {
+  const v = readInputs();
+  const problems = validate(v);
+  const validationEl = $('#validation');
+
+  if (problems.length) {
+    validationEl.innerHTML = problems.map((p) => '• ' + p).join('<br>');
+    validationEl.className = 'warn-text';
+    output.hidden = true;
+    return;
+  }
+  validationEl.textContent = '';
+  validationEl.className = 'muted';
+
+  // ---- install link
+  const link = manifestURL(v.manifestURL);
+  $('#install-link').href = link;
+  $('#link-text').textContent = link;
+
+  // ---- manifest
+  const manifest = buildManifest({
+    ipaURL: v.ipaURL,
+    bundleID: v.bundleID,
+    version: v.version,
+    title: v.title,
+  });
+  $('#manifest-text').textContent = manifest;
+
+  if (manifestBlobURL) URL.revokeObjectURL(manifestBlobURL);
+  manifestBlobURL = URL.createObjectURL(new Blob([manifest], { type: 'application/xml' }));
+  $('#download-manifest').disabled = false;
+
+  // ---- QR of the install link
+  if (!renderQR($('#qr'), link)) {
+    $('#qr').textContent = 'QR unavailable';
+  }
+
+  // ---- honesty about environment
+  const p = detectPlatform();
+  const warning = $('#ota-warning');
+  if (!p.isIOS) {
+    warning.hidden = false;
+    warning.className = 'notice';
+    warning.innerHTML =
+      'You are not on iOS, so the Install button will not do anything useful here. ' +
+      'Scan the QR code with the iPhone, or copy the link and open it in Safari on the device.';
+  } else if (!p.canOTA) {
+    warning.hidden = false;
+    warning.className = 'notice danger';
+    warning.innerHTML =
+      '<strong>This browser cannot install OTA builds.</strong> iOS only lets Safari hand an ' +
+      'itms-services:// URL to the system. Open this page in Safari.';
+  } else {
+    warning.hidden = true;
+  }
+
+  output.hidden = false;
+  output.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* ---------------------------------------------------------------- wiring */
+
+$('#generate').addEventListener('click', (e) => { e.preventDefault(); generate(); });
+form.addEventListener('submit', (e) => { e.preventDefault(); generate(); });
+
+$('#download-manifest').addEventListener('click', () => {
+  if (!manifestBlobURL) return;
+  const a = document.createElement('a');
+  a.href = manifestBlobURL;
+  a.download = 'manifest.plist';
+  document.body.append(a);
+  a.click();
+  a.remove();
+});
+
+$('#copy-link').addEventListener('click', async () => {
+  const text = $('#link-text').textContent;
+  if (!text) return;
+  const btn = $('#copy-link');
+  try {
+    await navigator.clipboard.writeText(text);
+    btn.textContent = 'Copied';
+  } catch {
+    // Clipboard API needs a secure context; fall back to selecting the text.
+    const range = document.createRange();
+    range.selectNodeContents($('#link-text'));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    btn.textContent = 'Select & copy';
+  }
+  setTimeout(() => { btn.textContent = 'Copy link'; }, 1800);
+});
+
+/* Prefill from ?ipa=&bundle=&version=&title= (the Install page links here). */
+(function prefill() {
+  const params = new URLSearchParams(location.search);
+  const ipa = params.get('ipa');
+  if (!ipa) return;
+
+  $('#ipa-url').value = ipa;
+  if (params.get('bundle')) $('#bundle-id').value = params.get('bundle');
+  if (params.get('version')) $('#version').value = params.get('version');
+  if (params.get('title')) $('#title').value = params.get('title');
+
+  // Guess a manifest URL beside the IPA. The user must still host it there, and the
+  // field stays editable so a wrong guess is obvious rather than hidden.
+  try {
+    const u = new URL(ipa);
+    u.pathname = u.pathname.replace(/[^/]*$/, 'manifest.plist');
+    u.search = '';
+    u.hash = '';
+    $('#manifest-url').value = u.href;
+  } catch { /* leave empty for the user */ }
+
+  generate();
+})();
+</script>
+</body>
+</html>
