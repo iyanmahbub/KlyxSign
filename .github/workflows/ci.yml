@@ -1,0 +1,821 @@
+name: CI
+
+# Verifies that the merged XcodeGen target still builds, that the vendored-tree
+# assumptions hold, and that commits follow Conventional Commits.
+#
+# Linux checks portable components; macOS builds the iOS targets. Neither is a device run.
+
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  signer-output:
+    name: Sign and verify app + framework (${{ matrix.os }}, host only)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install cryptography
+      - name: Install freestanding cross-linker (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y clang-18 lld-18 zlib1g-dev
+          echo 'MACHO_CLANG=clang-18' >> "$GITHUB_ENV"
+          echo 'MACHO_LD=ld64.lld-18' >> "$GITHUB_ENV"
+      - name: Verify generated ARM64 IPA, including negative control
+        run: |
+          set -o pipefail
+          if ! python3 Tools/test-signing-core.py 2>&1 | tee "$RUNNER_TEMP/signer.log"; then
+            tail -24 "$RUNNER_TEMP/signer.log" | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+      - run: python3 Tools/klyx-vault-vector.py
+
+  transport-abi:
+    name: First-party C11 device link & Mach-O ABI (host only)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update -qq && sudo apt-get install -y zlib1g-dev
+      - run: python3 Tools/test-idev-link.py
+      - name: Compile Core/KlyxDeviceLink and Core/KlyxMachO with strict C11 flags
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -shared -fPIC \
+            -ICore/KlyxDeviceLink Core/KlyxDeviceLink/KlyxDeviceLink.c \
+            -o "$RUNNER_TEMP/libklyxdevicelink.so"
+          cc -std=c11 -Wall -Wextra -Werror -shared -fPIC \
+            -ICore/KlyxMachO Core/KlyxMachO/KlyxMachO.c Core/KlyxMachO/KlyxZip.c \
+            -lz -o "$RUNNER_TEMP/libklyxmacho.so"
+
+  # ---------------------------------------------------------------------------
+  # Conventional Commits
+  # ---------------------------------------------------------------------------
+  commits:
+    name: Conventional Commits
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Allowed: feat, fix, build, chore, ci, docs, refactor, perf, test, style, revert
+          # Format: type(optional scope)!: subject
+          pattern='^(feat|fix|build|chore|ci|docs|refactor|perf|test|style|revert)(\([a-z0-9._/-]+\))?!?: .{1,}'
+          failed=0
+
+          # Merge commits are exempt (GitHub's own merge commits, and PR merges).
+          while IFS= read -r sha; do
+            subject="$(git log -1 --format=%s "$sha")"
+            case "$subject" in
+              Merge\ *|Revert\ \"*) continue ;;
+            esac
+            if ! printf '%s' "$subject" | grep -qE "$pattern"; then
+              echo "::error::Non-conventional commit $sha: $subject"
+              failed=1
+            fi
+          done < <(git rev-list --no-merges "$BASE..$HEAD")
+
+          if [ "$failed" -eq 1 ]; then
+            echo ""
+            echo "Every commit must start with one of: feat, fix, build, chore, ci, docs, refactor, perf, test, style, revert"
+            echo "Example: feat(install): route IPAs without push to container mode"
+            exit 1
+          fi
+          echo "All commit messages follow Conventional Commits."
+
+  # ---------------------------------------------------------------------------
+  # Budget: keep vendored trees from silently ballooning the repo
+  # ---------------------------------------------------------------------------
+  repo-budget:
+    name: Repo budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check repository size
+        run: |
+          # The vendored engines are ~8 MB / ~360 files at the pinned revisions.
+          # A large jump means something was copied in that should not be committed
+          # (binaries, OpenSSL.xcframework, IPAs).
+          files=$(git ls-files | wc -l)
+          bytes=$(git ls-files -z | xargs -0 du -cb 2>/dev/null | tail -1 | cut -f1)
+          mb=$((bytes / 1024 / 1024))
+          echo "Tracked files: $files, size: ${mb} MB"
+          if [ "$files" -gt 1200 ]; then echo "::error::Too many tracked files ($files)"; exit 1; fi
+          if [ "$mb" -gt 60 ]; then echo "::error::Repository too large (${mb} MB)"; exit 1; fi
+
+      - name: Reject committed binaries
+        run: |
+          # Nothing in Engines/ should be a prebuilt library or an app bundle.
+          bad=$(git ls-files | grep -E '\.(ipa|tipa|dylib|a|xcframework|appex|app|mobileprovision|p12)$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Committed binaries are not allowed:"; echo "$bad"; exit 1
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Vendored-tree integrity + lint (ubuntu is fine: these are text checks)
+  # ---------------------------------------------------------------------------
+  integrity:
+    name: Integrity & lint
+    # SwiftLint's Linux release links libxml2.so.2, shipped on 24.04.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # klyx-prepare.sh renders the brand icon and render-icon.py imports PIL.
+      # Without pillow/numpy the render step silently falls back to "no icon",
+      # which is exactly the failure mode this workflow exists to catch.
+      - name: Install Python dependencies
+        run: python3 -m pip install pillow numpy cryptography
+
+      - name: Verify zero vendored trees and stage first-party assets
+        run: |
+          if [ -e Engines ] || [ -e NOTICE ]; then
+            echo "::error::Vendored Engines/ and NOTICE must remain removed."
+            exit 1
+          fi
+          ./Tools/klyx-prepare.sh
+
+      - name: Staged asset catalog is complete
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+
+          catalog = "KlyxSign/Resources/Assets.xcassets"
+          if not os.path.isdir(catalog):
+              sys.exit("::error::catalog missing; Tools/klyx-prepare.sh did not stage it")
+
+          required = [
+              "AppIcon.appiconset",
+              "AccentColor.colorset",
+              "LaunchBackground.colorset",
+              "Logo.imageset",
+          ]
+          missing = [n for n in required if not os.path.isdir(os.path.join(catalog, n))]
+          if missing:
+              sys.exit(f"::error::catalog is missing {missing}")
+
+          problems = []
+          for name in required:
+              contents = os.path.join(catalog, name, "Contents.json")
+              if not os.path.isfile(contents):
+                  problems.append(f"{name}: no Contents.json")
+                  continue
+              try:
+                  data = json.load(open(contents, encoding="utf-8"))
+              except json.JSONDecodeError as exc:
+                  problems.append(f"{name}: invalid Contents.json ({exc})")
+                  continue
+              # Every filename a Contents.json names has to exist next to it, or the
+              # asset compiler fails with a less obvious message later.
+              for image in data.get("images", []):
+                  fn = image.get("filename")
+                  if fn and not os.path.isfile(os.path.join(catalog, name, fn)):
+                      problems.append(f"{name}: lists {fn} but it is absent")
+          if problems:
+              sys.exit("::error::" + "; ".join(problems))
+
+          # The app icon is load-bearing for the app itself and for release artwork.
+          # No resolution is pinned here -- the App Store schema square is the
+          # catalog's business. What matters is that the staged appearances exist
+          # and the default is a real PNG.
+          icon_dir = os.path.join(catalog, "AppIcon.appiconset")
+          missing = [n for n in ("AppIcon.png", "AppIconDark.png", "AppIconTinted.png")
+                     if not os.path.isfile(os.path.join(icon_dir, n))]
+          if missing:
+              sys.exit("::error::app icon set is missing " + ", ".join(missing))
+          icon = os.path.join(icon_dir, "AppIcon.png")
+          with open(icon, "rb") as fh:
+              head = fh.read(8)
+          if head != b"\x89PNG\r\n\x1a\n":
+              sys.exit("::error::AppIcon.png is not a PNG")
+          print(f"catalog ok: {len(required)} asset sets, icon appearances present")
+          PY
+
+      - name: Prepare vendored trees
+        run: |
+          # Applies the collision rename, the generated-header rename, the lcShared
+          # declaration and the brand pass. Must be idempotent: running twice is
+          # part of the check.
+          ./Tools/klyx-prepare.sh
+          ./Tools/klyx-prepare.sh
+
+      - name: Fail if preparation changed anything
+        run: |
+          # The repo must already contain the prepared state, so a fresh clone plus the
+          # script is a no-op. A diff means the committed state is stale.
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Vendored trees are not in the prepared state. Run Tools/klyx-prepare.sh and commit."
+            git status --porcelain
+            git --no-pager diff | head -200
+            exit 1
+          fi
+
+      - name: Validate plists
+        run: |
+          for f in Config/Info.plist Config/KlyxSign.entitlements; do
+            python3 -c "import plistlib,sys; plistlib.load(open('$f','rb')); print('ok: $f')"
+          done
+
+      # `xcodegen generate` itself needs macOS (it ships as a signed arm64/x86_64
+      # binary), so it cannot run here. What CAN run here is every contract the
+      # generated project depends on, which is where the slow failures come from:
+      # a source path that does not exist, a duplicate target name, a build setting
+      # pointing at a missing file. Catching these on ubuntu saves a macos job.
+      - name: project.yml contracts (fail fast before the macos build)
+        run: |
+          pip install --quiet pyyaml
+          python3 - <<'PY'
+          import os, sys, yaml
+
+          spec = yaml.safe_load(open("project.yml"))
+          problems = []
+
+          for name, target in spec.get("targets", {}).items():
+              for entry in target.get("sources", []):
+                  path = entry["path"] if isinstance(entry, dict) else entry
+                  if not os.path.exists(path):
+                      problems.append(f"{name}: source path does not exist: {path}")
+                  # `type: folder` silently ignores `excludes` in XcodeGen; a folder
+                  # reference to a vendored tree would ship files we meant to drop.
+                  if isinstance(entry, dict) and entry.get("type") == "folder" and entry.get("excludes"):
+                      problems.append(f"{name}: `type: folder` ignores `excludes` ({path})")
+
+              # Build settings that name a file must name a real file.
+              settings = target.get("settings", {}).get("base", {})
+              for key in ("INFOPLIST_FILE", "CODE_SIGN_ENTITLEMENTS"):
+                  value = settings.get(key)
+                  if value and not os.path.exists(value):
+                      problems.append(f"{name}: {key} points at a missing file: {value}")
+
+          for scheme in spec.get("schemes", {}):
+              if scheme not in spec.get("targets", {}):
+                  problems.append(f"scheme {scheme}: no such target")
+
+          if problems:
+              sys.exit("::error::" + "; ".join(problems))
+          print(f"project.yml ok: {len(spec['targets'])} targets, "
+                f"{len(spec.get('schemes', {}))} scheme(s)")
+          PY
+
+      - name: Validate project.yml is parseable YAML
+        run: |
+          pip install --quiet pyyaml
+          python3 -c "
+          import yaml
+          d = yaml.safe_load(open('project.yml'))
+          assert 'targets' in d, 'no targets'
+          print('targets:', ', '.join(d['targets']))
+          "
+
+      - name: No repositioning artefacts
+        run: |
+          # The repository should read as its own codebase. Words that describe a
+          # derivation from a different project -- rather than the third-party
+          # attribution that must stay -- belong nowhere: not in a script name, a
+          # comment, a doc, or a UI string. Attribution itself is checked separately
+          # and is required to remain.
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          # Assembled from fragments so this file does not contain the literal it
+          # searches for; a self-match would make the gate fail on itself forever.
+          B, U, T = "re" + "brand", "upstream", "template"
+          TERMS = "|".join([
+              B,
+              r"fork(ed|ing)?\s+from",
+              U + r"\s+rename",
+              T + r"\s+replacement",
+          ])
+          SKIP_DIRS = {".git", "build", "DerivedData", "node_modules", "__pycache__"}
+          MAX_BYTES = 2_000_000
+
+          hits = []
+          for root, dirs, files in os.walk("."):
+              dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+              for name in files:
+                  path = os.path.join(root, name)
+                  rel = os.path.relpath(path, ".")
+                  if re.search(B, rel, re.IGNORECASE):
+                      hits.append(f"{rel}: filename")
+                  try:
+                      if os.path.getsize(path) > MAX_BYTES:
+                          continue
+                      body = open(path, encoding="utf-8", errors="strict").read()
+                  except (OSError, UnicodeDecodeError):
+                      continue
+                  for num, line in enumerate(body.split("\n"), 1):
+                      if re.search(TERMS, line, re.IGNORECASE):
+                          hits.append(f"{rel}:{num}: {line.strip()[:100]}")
+
+          hits = [h for h in hits if not h.startswith("LICENSE")]
+
+          if hits:
+              for h in hits:
+                  print(f"::error::{h}")
+              print(f"{len(hits)} repositioning artefact(s) found")
+              sys.exit(1)
+          print("no repositioning artefacts")
+          PY
+
+      - name: Source feed links are consistent
+        run: |
+          # KlyxSign publishes first-party Stable and Beta feeds. Assert that both
+          # URLs derive from the canonical Pages host and both feed documents parse.
+          python3 - <<'PY'
+          import json
+          import re
+          import sys
+
+          app = open("docs/site/app.js", encoding="utf-8").read()
+          failures = []
+
+          for filename in ("source.json", "nightly.json"):
+              if not open(f"docs/site/{filename}", encoding="utf-8").read().strip():
+                  failures.append(f"source: docs/site/{filename} is empty")
+
+          pages = re.search(r"pagesURL:\s*'([^']+)'", app)
+          if not pages:
+              failures.append("source: KLYX.pagesURL is missing")
+          else:
+              url = pages.group(1)
+              if not url.startswith("https://"):
+                  failures.append(f"source: pagesURL is not https: {url}")
+              if not url.endswith("/"):
+                  failures.append(f"source: pagesURL must end with '/': {url}")
+              owner, repo = "raynmahbub", "KlyxSign"
+              if f"{owner}.github.io/{repo}/" not in url:
+                  failures.append(f"source: pagesURL does not match the repository: {url}")
+
+          try:
+              feed = json.load(open("docs/site/source.json", encoding="utf-8"))
+          except Exception as exc:
+              failures.append(f"source: docs/site/source.json does not parse: {exc}")
+          else:
+              for key in ("name", "identifier", "minOS", "versions"):
+                  if key not in feed:
+                      failures.append(f"source: source.json has no '{key}'")
+
+          if failures:
+              for f in failures:
+                  print(f"::error::{f}")
+              sys.exit(1)
+          print("source feeds: Stable and Beta URLs and Pages host are consistent")
+          PY
+
+      - name: Documentation links resolve
+        run: |
+          # A guide nobody can reach is worse than no guide: it reads as documentation
+          # while silently 404ing. Checks every relative link and every #anchor in the
+          # Markdown we author, using GitHub's own slug rule (punctuation stripped, each
+          # space becomes a hyphen, runs are NOT collapsed).
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          FILES = ["README.md", "docs/getting-started.md", "docs/usage.md",
+                   "docs/signing-limits.md", "docs/site/vendor/README.md",
+                   "Platform/README.md", "docs/audit/source-feature-map.md",
+                   "docs/audit/external-handoffs.md", "docs/audit/upstreams.md"]
+
+          def slug(heading: str) -> str:
+              text = heading.strip().lower()
+              text = re.sub(r"[^\w\s-]", "", text)
+              return text.replace(" ", "-")
+
+          heads = {}
+          for path in FILES:
+              body = open(path, encoding="utf-8").read()
+              heads[path] = {slug(h) for h in re.findall(r"^#{1,6}\s+(.+)$", body, re.M)}
+
+          broken = 0
+          for path in FILES:
+              body = re.sub(r"```.*?```", "", open(path, encoding="utf-8").read(), flags=re.S)
+              # Markdown links and HTML src/href, so the README's <img> and the
+              # badge links are checked too.
+              targets = re.findall(r"\[([^\]]+)\]\(([^)\s]+)\)", body)
+              for target in re.findall(r'(?:src|href)="([^"]+)"', body):
+                  targets.append(("", target))
+              for _text, target in targets:
+                  # Custom URL schemes (e.g. livecontainer://) are external links too.
+                  if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target) or target.startswith("//"):
+                      continue
+                  rel, _, anchor = target.partition("#")
+                  resolved = os.path.normpath(os.path.join(os.path.dirname(path), rel)) if rel else path
+                  if not os.path.exists(resolved):
+                      print(f"::error file={path}::missing link target {target}")
+                      broken += 1
+                  elif anchor and resolved in heads and anchor not in heads[resolved]:
+                      print(f"::error file={path}::missing anchor in {target}")
+                      broken += 1
+          print(f"checked {len(FILES)} Markdown file(s): {broken} broken link(s)")
+          sys.exit(1 if broken else 0)
+          PY
+
+      - name: Paths resolve, and the checkout is intact
+        run: |
+          # Two failures that produce the same symptom -- "the folders are wrong" --
+          # and only one of them is about folders. If the index disagrees with HEAD,
+          # every path looks misplaced while the tree is fine, so that is checked
+          # first. Then every path the repository mentions must exist with exact
+          # case, which is what a case-insensitive laptop hides until a Linux runner
+          # sees it.
+          python3 Tools/check-paths.py
+
+      - name: Install links round-trip
+        run: |
+          # A deep link is a URL inside a URL. Encoding it twice yields
+          # https%253A%252F%252F and a link that fails only on a device, where
+          # nobody is watching CI. Assert the round-trip here instead.
+          python3 Tools/test-bootstrap.py
+
+      - name: Brand artwork matches its assertions
+        run: |
+          # Size, no alpha, full bleed, one connected glyph, contrast >= 3:1.
+          # --check verifies the committed files without rewriting them, so a
+          # hand-edited or stale icon fails rather than being silently fixed.
+          python3 Tools/render-icon.py --check
+
+      - name: Architectural boundaries
+        run: |
+          # The hexagonal rule, checkable without Xcode. The same assertions also exist
+          # in KlyxSignTests/RepositoryIntegrityTests.swift, where they run next to the
+          # build; this step is the one that works on a runner without a toolchain.
+          python3 Tools/klyx-arch-check.py
+
+      - name: Archive extraction safety
+        run: |
+          # Compiles the patched C ZIP reader and exercises traversal, symlink,
+          # malformed local headers, duplicate paths, expansion limits and CRC failures.
+          python3 Tools/test-archive-safety.py
+
+      - name: Every .swift file is in a target's sources
+        run: |
+          # A new file under KlyxSign/ or Platform/ that no target compiles is invisible:
+          # the build stays green and the feature is silently missing. Catch it here.
+          python3 - <<'PY'
+          import subprocess, yaml, os, re
+          d = yaml.safe_load(open('project.yml'))
+          claimed = set()
+
+          def is_excluded(rel, base, patterns):
+              # project.yml excludes are xcodegen globs relative to the source
+              # path: `**` crosses directories, `*` does not. A trailing `/**`
+              # also covers the directory itself.
+              sub = rel[len(base) + 1:] if rel.startswith(base + '/') else rel
+              for pat in patterns:
+                  rx = re.escape(pat)
+                  rx = rx.replace(r'\*\*/', '(?:.*/)?')
+                  rx = rx.replace(r'\*\*', '.*')
+                  rx = rx.replace(r'\*', '[^/]*')
+                  rx = rx.replace(r'\?', '[^/]')
+                  if re.fullmatch(rx, sub):
+                      return True
+                  if pat.endswith('/**') and (sub == pat[:-3] or sub.startswith(pat[:-2])):
+                      return True
+              return False
+
+          for name, t in d['targets'].items():
+              for src in t.get('sources', []):
+                  path = src['path'] if isinstance(src, dict) else src
+                  if path.endswith('.swift'):
+                      claimed.add(path)
+                      continue
+                  base = 'Engines' if path.startswith('Engines') else path
+                  if not os.path.isdir(base):
+                      continue
+                  excludes = (src or {}).get('excludes', []) if isinstance(src, dict) else []
+                  for dirpath, _, files in os.walk(base):
+                      for f in files:
+                          if not f.endswith('.swift'):
+                              continue
+                          rel = os.path.join(dirpath, f).replace(os.sep, '/')
+                          if not any(rel.startswith(p) for p in ('KlyxSign', 'Platform', 'KlyxSignTests')):
+                              continue
+                          if excludes and is_excluded(rel, path, excludes):
+                              continue
+                          claimed.add(rel)
+          missing = []
+          for top in ('KlyxSign', 'Platform', 'KlyxSignTests'):
+              for dirpath, _, files in os.walk(top):
+                  for f in files:
+                      if f.endswith('.swift'):
+                          rel = os.path.join(dirpath, f).replace(os.sep, '/')
+                          if rel not in claimed:
+                              missing.append(rel)
+          if missing:
+              print('::error::These Swift files are compiled by no target:')
+              print('\n'.join(missing))
+              raise SystemExit(1)
+          print(f'{len(claimed)} Swift files are all claimed by a target')
+          PY
+
+      - name: SwiftLint
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
+            https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip
+          unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
+          # The native Actions reporter emits file/line annotations only for
+          # findings. Keep stderr in the log; progress isn't a diagnostic.
+          report="$RUNNER_TEMP/swiftlint-report"
+          status=0
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --quiet --config .swiftlint.yml \
+            --reporter github-actions-logging > "$report" || status=$?
+          cat "$report"
+          if [ "$status" -ne 0 ] && [ -s "$report" ]; then
+            { echo '## SwiftLint findings'; echo '```'; cat "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+  # ---------------------------------------------------------------------------
+  # The real build
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build (unsigned IPA)
+    runs-on: macos-15
+    needs: [integrity, signer-output, transport-abi]
+    # The engines use iOS 26 SDK APIs (glassEffect and friends); Xcode 16.4's
+    # iOS 18.5 SDK cannot compile them. macos-15 ships Xcode 26.3 next to the
+    # 16.4 default, with the iOS 26.2 SDK and simulators.
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # prepare renders the brand icon via render-icon.py, which imports PIL and
+      # numpy. Homebrew's Python on the macOS runners is PEP 668 externally
+      # managed, so plain `pip install` is refused; install into a venv and put
+      # it first on PATH so `python3` inside the scripts finds them.
+      - name: Install Python dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow numpy
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare assets
+        run: ./Tools/klyx-prepare.sh
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build (no code signing)
+        run: |
+          set +e
+          set -o pipefail
+          xcodebuild \
+            -project KlyxSign.xcodeproj \
+            -scheme KlyxSign \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee "$RUNNER_TEMP/build.log" | xcpretty
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            xcodebuild \
+              -project KlyxSign.xcodeproj \
+              -scheme KlyxSign \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              build 2>&1 | tee "$RUNNER_TEMP/build.log"
+            status=$?
+          fi
+          # Compiler errors otherwise live only in the raw job log, which the
+          # checks API cannot read. Annotate them at their positions and keep a
+          # copy in the job summary; annotations cap at ten entries.
+          if [ "$status" -ne 0 ]; then
+            grep -E ':[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/build.log" \
+              | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -40 > "$RUNNER_TEMP/build-errors"
+            {
+              echo "## Build errors"
+              echo '```'
+              cat "$RUNNER_TEMP/build-errors"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Build::$(wc -l < "$RUNNER_TEMP/build-errors" | tr -d ' ') error(s). Full report: job summary."
+            # Annotations cap at ten entries: emit one per file (with its error
+            # lines), not one per error, so a 40-error report stays visible.
+            cut -d: -f1 "$RUNNER_TEMP/build-errors" | sort | uniq -c | sort -rn | head -7 | while read -r n f; do
+              msg=$(grep -F "$f:" "$RUNNER_TEMP/build-errors" | head -12 | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+              echo "::error file=$f::$n error(s): $msg"
+            done
+            if [ ! -s "$RUNNER_TEMP/build-errors" ] || [ "$(wc -l < "$RUNNER_TEMP/build-errors")" -le 3 ]; then
+              # Non-diagnostic or thin failure: surface two windows as chunked
+              # %0A annotations (each under the ~4KB message limit) -- the tool
+              # invocation above the first error, and the end-of-log summary.
+              total=$(wc -l < "$RUNNER_TEMP/build.log")
+              first=$(grep -niE 'error|cannot|no such|not found|missing' "$RUNNER_TEMP/build.log" | head -1 | cut -d: -f1)
+              last=$(grep -nE 'error:|Undefined symbols|commands failed|BUILD FAILED' "$RUNNER_TEMP/build.log" | tail -1 | cut -d: -f1)
+              rm -f "$RUNNER_TEMP"/build-chunk-*
+              emit_window() {
+                sed -n "$1,$2p" "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/build-window"
+                split -l 8 "$RUNNER_TEMP/build-window" "$RUNNER_TEMP/build-chunk-"
+              }
+              if [ -n "$first" ]; then
+                start=$((first > 20 ? first - 20 : 1))
+                emit_window "$start" "$((first + 4))"
+              fi
+              if [ -n "$last" ]; then
+                start=$((last > 8 ? last - 8 : 1))
+                end=$((last + 6 < total ? last + 6 : total))
+                emit_window "$start" "$end"
+              fi
+              for f in "$RUNNER_TEMP"/build-chunk-*; do
+                [ -e "$f" ] || continue
+                echo "::error title=Build window::$(sed 's/%/%25/g; s/$/%0A/' "$f" | tr -d '\n')"
+              done
+            fi
+          fi
+          exit "$status"
+
+      - name: Verify first-party device transport linked into device executable
+        run: python3 Tools/verify-idev-link.py build --receipt device-link.json
+
+      - name: Upload xcodebuild logs
+        # The checks API cannot read job logs or summaries; the artifact is the
+        # one reliable read-back channel when a build fails without diagnostics.
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-build-logs
+          path: |
+            ${{ runner.temp }}/build.log
+            build/**/*LinkMap*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Package unsigned IPA
+        run: |
+          APP="build/Build/Products/Release-iphoneos/KlyxSign.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::KlyxSign.app was not produced"; exit 1
+          fi
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          # Unsigned: no _CodeSignature, no embedded profile. The user signs on-device
+          # or with their own certificate.
+          rm -rf Payload/KlyxSign.app/_CodeSignature
+          rm -f  Payload/KlyxSign.app/embedded.mobileprovision
+          zip -qry KlyxSign-unsigned.ipa Payload
+          # The binary in Payload must be the arm64 executable whose link map passed.
+          xcrun lipo "$APP/KlyxSign" -verify_arch arm64
+          unzip -p KlyxSign-unsigned.ipa Payload/KlyxSign.app/KlyxSign | cmp - "$APP/KlyxSign"
+          shasum -a 256 KlyxSign-unsigned.ipa | tee KlyxSign-unsigned.ipa.sha256
+          ls -lh KlyxSign-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KlyxSign-unsigned-ipa
+          path: |
+            KlyxSign-unsigned.ipa
+            KlyxSign-unsigned.ipa.sha256
+            device-link.json
+          retention-days: 14
+          if-no-files-found: error
+
+  simulator:
+    name: Routed signing and XCTest (simulator)
+    timeout-minutes: 35
+    runs-on: macos-15
+    needs: integrity
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # prepare renders the brand icon via render-icon.py, which imports PIL and
+      # numpy. Homebrew's Python on the macOS runners is PEP 668 externally
+      # managed, so plain `pip install` is refused; install into a venv and put
+      # it first on PATH so `python3` inside the scripts finds them.
+      - name: Install Python dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow numpy
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare vendored trees
+        run: ./Tools/klyx-prepare.sh
+
+      - run: xcodegen generate
+      - name: Select an installed iPhone simulator
+        run: |
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          python3 - "$RUNNER_TEMP/devices.json" >> "$GITHUB_ENV" <<'PYCODE'
+          import json, sys
+          devices = json.load(open(sys.argv[1]))['devices']
+          choices = [(tuple(map(int, runtime.split('.iOS-')[1].split('-'))), d['udid'])
+                     for runtime, entries in devices.items() if '.iOS-' in runtime
+                     for d in entries if d['name'].startswith('iPhone') and d['isAvailable']]
+          if not choices: sys.exit('No iPhone simulator available for this Xcode')
+          print('SIMULATOR_ID=' + max(choices)[1])
+          PYCODE
+      - name: Test on the iOS Simulator
+        run: |
+          set +e
+          set -o pipefail
+          xcodebuild \
+            -project KlyxSign.xcodeproj \
+            -scheme KlyxSign \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -parallel-testing-enabled NO \
+            -derivedDataPath build-test \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY="-" \
+            test 2>&1 | tee "$RUNNER_TEMP/test.log" | xcpretty
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            grep -E ':[0-9]+:([0-9]+:)? error:' "$RUNNER_TEMP/test.log" \
+              | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -40 > "$RUNNER_TEMP/test-errors"
+            {
+              echo "## Test errors"
+              echo '```'
+              cat "$RUNNER_TEMP/test-errors"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Tests::$(wc -l < "$RUNNER_TEMP/test-errors" | tr -d ' ') error(s). Full report: job summary."
+            cut -d: -f1 "$RUNNER_TEMP/test-errors" | sort | uniq -c | sort -rn | head -7 | while read -r n f; do
+              msg=$(grep -F "$f:" "$RUNNER_TEMP/test-errors" | head -12 | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+              echo "::error file=$f,title=$n error(s)::$msg"
+            done
+            # The app host can die before XCTest connects. Extract the crash
+            # region into a single annotation each (the checks API caps the
+            # total), so the abort reason reaches us.
+            crash=$(grep -nE 'Assertion failure|Terminating app|Fatal|abort|backtrace|crashed with signal|Exception' "$RUNNER_TEMP/test.log" | head -1 | cut -d: -f1)
+            if [ -n "$crash" ]; then
+              start=$((crash > 5 ? crash - 5 : 1))
+              excerpt=$(sed -n "${start},$((crash + 45))p" "$RUNNER_TEMP/test.log" | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+              echo "::error title=Crash excerpt::$excerpt"
+            fi
+            excerpt=$(tail -n 30 "$RUNNER_TEMP/test.log" | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+            echo "::error title=Log tail::$excerpt"
+          fi
+          exit "$status"
+
+      - name: Verify the routed simulator signing result outside the app
+        run: |
+          result=$(find build-test/Logs/Test -name '*.xcresult' -type d | sort | tail -1)
+          xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/attachments"
+          fixture=$(find build-test/Build/Products -type d -path '*/KlyxSignTests.xctest/SigningFixture' | head -1)
+          set -o pipefail
+          if ! python3 Tools/verify-signing-fixture.py "$RUNNER_TEMP/attachments" "$fixture" 2>&1 | tee "$RUNNER_TEMP/routed-verify.log"; then
+            echo "::error title=Routed IPA verifier::$(tail -20 "$RUNNER_TEMP/routed-verify.log" | tr '\n' ' ')"
+            exit 1
+          fi
+
+      - name: Record public fixture verification (no identity files)
+        run: cat "$RUNNER_TEMP/routed-verify.log" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: simulator-logs
+          path: |
+            ${{ runner.temp }}/test.log
+            ${{ runner.temp }}/routed-verify.log
+          if-no-files-found: ignore
+          retention-days: 7
