@@ -1,0 +1,449 @@
+name: Release
+
+# Automated SemVer release from a v* tag:
+#   * builds the unsigned IPA
+#   * SHA-256 checksums
+#   * auto-generated changelog (Conventional Commits -> grouped sections)
+#   * GitHub Release with the IPA attached
+#   * updates docs/site/source.json so the Pages portal lists the new build
+#
+# Release process:
+#   git tag v1.2.0 && git push origin v1.2.0
+#
+# The tag drives the version: MARKETING_VERSION comes from the tag, so the tag and the
+# built bundle cannot disagree.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to (re)release, e.g. v1.2.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build & publish
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # changelog needs history
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          case "$TAG" in
+            v[0-9]*) ;;
+            *) echo "::error::Tag '$TAG' is not a SemVer tag (expected v1.2.3)"; exit 1 ;;
+          esac
+          VERSION="${TAG#v}"
+          # Basic SemVer shape check (major.minor.patch with optional pre-release).
+          if ! printf '%s' "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$VERSION' is not SemVer"; exit 1
+          fi
+          IS_PRERELEASE=false
+          if printf '%s' "$VERSION" | grep -qE -- '-(beta|rc)([.-]|$)'; then
+            IS_PRERELEASE=true
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Releasing $TAG ($VERSION), prerelease=$IS_PRERELEASE"
+
+      - name: Ensure the tag exists locally
+        if: inputs.tag != ''
+        run: git fetch --tags --force
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install verification dependencies
+        run: python3 -m pip install pillow numpy cryptography
+
+      - name: Verify repository
+        run: make verify
+
+      - name: Install tools
+        run: brew install xcodegen
+
+      - name: Prepare & generate
+        run: |
+          ./Tools/klyx-prepare.sh
+          xcodegen generate
+
+      - name: Build (unsigned, version from tag)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project KlyxSign.xcodeproj \
+            -scheme KlyxSign \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Verify first-party device transport linked into device executable
+        run: python3 Tools/verify-idev-link.py build
+
+      - name: Package IPA
+        id: package
+        run: |
+          APP="build/Build/Products/Release-iphoneos/KlyxSign.app"
+          [ -d "$APP" ] || { echo "::error::KlyxSign.app missing"; exit 1; }
+          NAME="KlyxSign.ipa"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          rm -rf Payload/KlyxSign.app/_CodeSignature
+          rm -f  Payload/KlyxSign.app/embedded.mobileprovision
+          zip -qry "$NAME" Payload
+          # Fail closed if packaging ever reintroduces an embedded profile or a code signature.
+          VERIFY_DIR=$(mktemp -d)
+          unzip -q "$NAME" -d "$VERIFY_DIR"
+          IPA_APP="$VERIFY_DIR/Payload/KlyxSign.app"
+          [ -d "$IPA_APP" ] || { echo "::error::IPA does not contain KlyxSign.app"; exit 1; }
+          [ ! -e "$IPA_APP/embedded.mobileprovision" ] || { echo "::error::release IPA must not contain an embedded profile"; exit 1; }
+          [ ! -e "$IPA_APP/_CodeSignature" ] || { echo "::error::release IPA must be unsigned"; exit 1; }
+          if /usr/bin/codesign --display --verbose=2 "$IPA_APP" >/dev/null 2>&1; then
+            echo "::error::release IPA unexpectedly contains a code signature"
+            exit 1
+          fi
+          rm -rf "$VERIFY_DIR"
+          # The binary in Payload must be the arm64 executable whose link map passed.
+          xcrun lipo "$APP/KlyxSign" -verify_arch arm64
+          unzip -p "$NAME" Payload/KlyxSign.app/KlyxSign | cmp - "$APP/KlyxSign"
+          SHA=$(shasum -a 256 "$NAME" | cut -d' ' -f1)
+          SIZE=$(stat -f%z "$NAME")
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          printf '%s  %s\n' "$SHA" "$NAME" > "$NAME.sha256"
+          cat "$NAME.sha256"
+
+      # GitHub uses the release's first image asset as the social preview card, and
+      # the app icon is the one image that should always be on a release. Copying it
+      # out of the asset catalog gives the release a stable, correctly-sized file
+      # instead of pointing at a path inside a compiled catalog.
+      - name: Stage release artwork
+        run: |
+          SRC="KlyxSign/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          [ -f "$SRC" ] || { echo "::error::app icon missing at $SRC"; exit 1; }
+          cp "$SRC" KlyxSign-icon.png
+          # Read the PNG IHDR directly: width, height and colour type are the first
+          # fields after the signature and chunk header. Deliberately dependency-free --
+          # the macos runner has no Pillow, and `pip install` in a release job is a
+          # network dependency this step does not need.
+          python3 - <<'PY'
+          import struct, sys
+
+          with open("KlyxSign-icon.png", "rb") as fh:
+              data = fh.read(33)
+
+          if data[:8] != b"\x89PNG\r\n\x1a\n":
+              sys.exit("::error::not a PNG")
+          width, height = struct.unpack(">II", data[16:24])
+          bit_depth, colour_type = data[24], data[25]
+          # 2 = truecolour, 6 = truecolour + alpha. GitHub's social preview wants one
+          # of these; palette (3) and greyscale are rejected by some renderers.
+          if width != height:
+              sys.exit(f"::error::icon is {width}x{height}; the marketing art is square")
+          if colour_type not in (2, 6):
+              sys.exit(f"::error::icon colour type {colour_type}; want 2 (RGB) or 6 (RGBA)")
+          print(f"icon ok: {width}x{height}, bit depth {bit_depth}, colour type {colour_type}")
+          PY
+          ls -lh KlyxSign-icon.png
+
+      # Generate metadata on the current default branch, not on the detached tag.
+      # This preserves commits made since the tag and makes a concurrent push fail safely.
+      - name: Check out default branch for release metadata
+        run: |
+          git fetch origin main
+          git checkout -B main origin/main
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          # Previous reachable SemVer tag, if any.
+          PREV=$(git tag --list 'v*' --sort=-v:refname | grep -v -x "$TAG" | head -1 || true)
+          if [ -n "$PREV" ]; then RANGE="$PREV..$TAG"; else RANGE="$TAG"; fi
+          echo "Range: $RANGE"
+
+          python3 - "$RANGE" > CHANGELOG_SECTION.md <<'PY'
+          import subprocess, sys, collections
+          rng = sys.argv[1]
+          log = subprocess.run(
+              ["git", "log", "--no-merges", "--format=%s", rng],
+              capture_output=True, text=True, check=True).stdout.splitlines()
+
+          groups = collections.OrderedDict([
+              ("feat", "Features"), ("fix", "Fixes"), ("perf", "Performance"),
+              ("refactor", "Refactoring"), ("build", "Build"), ("ci", "CI"),
+              ("docs", "Docs"), ("test", "Tests"), ("chore", "Chores"),
+              ("style", "Style"), ("revert", "Reverts"),
+          ])
+          found = collections.OrderedDict((k, []) for k in groups)
+
+          import re
+          pat = re.compile(r'^(feat|fix|perf|refactor|build|ci|docs|test|chore|style|revert)(\([^)]*\))?!?:\s*(.+)$')
+          other = []
+          for subject in log:
+              m = pat.match(subject)
+              if m:
+                  # m.group(2) is "(scope)" including the parentheses. The old code
+                  # appended it to the end of the subject, which produced
+                  # "* enforce the port boundary(app)". Put it in front instead.
+                  scope = (m.group(2) or "").strip("()")
+                  prefix = f"**{scope}:** " if scope else ""
+                  body = m.group(3)[0].upper() + m.group(3)[1:]
+                  found[m.group(1)].append(f"* {prefix}{body}")
+              else:
+                  other.append(f"* {subject}")
+
+          out = []
+          for key, title in groups.items():
+              if found[key]:
+                  out.append(f"### {title}\n" + "\n".join(found[key]) + "\n")
+          if other:
+              out.append("### Other\n" + "\n".join(other) + "\n")
+          if not out:
+              out.append("No notable changes.\n")
+          print("\n".join(out))
+          PY
+
+          {
+            if [ "${{ steps.version.outputs.is_prerelease }}" = "true" ]; then
+              echo "KlyxSign ${{ steps.version.outputs.version }} (Beta)"
+            else
+              echo "KlyxSign ${{ steps.version.outputs.version }}"
+            fi
+            echo ""
+            echo "**SHA-256** \`${{ steps.package.outputs.sha256 }}\`"
+            echo ""
+            echo "Unsigned build. Sign with your own certificate, or sideload via the portal."
+            echo ""
+            cat CHANGELOG_SECTION.md
+          } > RELEASE_NOTES.md
+          cat RELEASE_NOTES.md
+
+          # Keep a rolling CHANGELOG.md at the repo root: newest release first, one
+          # section per release. RELEASE_NOTES.md is throwaway (it only names the release
+          # being published right now); this file is the history.
+          VERSION="${{ steps.version.outputs.version }}"
+          # Build the next changelog beside the current one, then move it into place.
+          # Writing `> CHANGELOG.md` while `tail` reads CHANGELOG.md truncates the file
+          # under the reader: the shell opens the redirect (emptying the file) before
+          # `tail` ever looks at it, so the accumulated history died every release.
+          {
+            echo "# Changelog"
+            echo ""
+            echo "Generated from Conventional Commits on every release. Newest first."
+            echo ""
+            echo "## ${{ steps.version.outputs.tag }} — $(date -u +%Y-%m-%d)"
+            echo ""
+            cat CHANGELOG_SECTION.md
+            if [ -f CHANGELOG.md ]; then
+              # drop the three header lines so sections concatenate under one title
+              tail -n +4 CHANGELOG.md
+            fi
+          } > CHANGELOG.next.md
+          mv CHANGELOG.next.md CHANGELOG.md
+          head -40 CHANGELOG.md
+
+      # ---------------------------------------------------------------------
+      # docs/site/source.json — the Pages portal reads this
+      # ---------------------------------------------------------------------
+      - name: Update docs/site/source.json
+        run: |
+          python3 - <<'PY'
+          import json, os, datetime
+
+          path = os.environ["FEED_PATH"]
+          version = os.environ["VERSION"]
+          tag = os.environ["TAG"]
+          sha = os.environ["SHA"]
+          size = int(os.environ["SIZE"])
+          name = os.environ["NAME"]
+          owner, repo = os.environ["GITHUB_REPOSITORY"].split("/")
+          url = f"https://github.com/{owner}/{repo}/releases/download/{tag}/{name}"
+
+          if os.path.exists(path):
+              with open(path) as f:
+                  data = json.load(f)
+          else:
+              data = {"name": "KlyxSign", "apps": []}
+
+          entry = {
+              "version": version,
+              "tag": tag,
+              "url": url,
+              "downloadURL": url,
+              "sha256": sha,
+              "size": size,
+              "published": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "minOS": "16.0",
+              "bundleID": "com.klyxsign.app",
+          }
+
+          versions = data.setdefault("versions", [])
+          # Replace an existing entry for the same tag, newest first.
+          versions = [v for v in versions if v.get("tag") != tag]
+          versions.insert(0, entry)
+          data["versions"] = versions[:25]
+          data["latest"] = entry
+          data["name"] = "KlyxSign"
+          data["identifier"] = "com.klyxsign.app"
+          data["minOS"] = "16.0"
+
+          # AltStore-style shape, maintained in lockstep with `versions`:
+          # apps: [{name, bundleIdentifier, versions: [{version, downloadURL,
+          # size, date, minOSVersion}]}]. Store readers (AltStore and friends)
+          # expect exactly this nesting — top-level `versions` is the portal's own
+          # shape and the reader's fallback, not the store schema.
+          alt_entry = {
+              "version": version,
+              "tag": tag,
+              "downloadURL": url,
+              "sha256": sha,
+              "size": size,
+              "date": entry["published"],
+              "minOSVersion": "16.0",
+          }
+          apps = data.setdefault("apps", [])
+          app = apps[0] if apps else {
+              "name": "KlyxSign",
+              "bundleIdentifier": "com.klyxsign.app",
+              "minOSVersion": "16.0",
+              "versions": [],
+          }
+          app_versions = [v for v in app.get("versions", []) if v.get("version") != version]
+          app_versions.insert(0, alt_entry)
+          app["versions"] = app_versions[:25]
+          app["name"] = "KlyxSign"
+          app["bundleIdentifier"] = "com.klyxsign.app"
+          app["minOSVersion"] = "16.0"
+          data["apps"] = [app]
+
+          with open(path, "w") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          print("updated", path)
+          PY
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.package.outputs.sha256 }}
+          SIZE: ${{ steps.package.outputs.size }}
+          NAME: ${{ steps.package.outputs.name }}
+          FEED_PATH: ${{ steps.version.outputs.is_prerelease == 'true' && 'docs/site/nightly.json' || 'docs/site/source.json' }}
+
+      - name: Verify release feed metadata
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.package.outputs.sha256 }}
+          NAME: ${{ steps.package.outputs.name }}
+          FEED_PATH: ${{ steps.version.outputs.is_prerelease == 'true' && 'docs/site/nightly.json' || 'docs/site/source.json' }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+
+          with open(os.environ["FEED_PATH"], encoding="utf-8") as stream:
+              feed = json.load(stream)
+          expected_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['TAG']}/{os.environ['NAME']}"
+          expected = {
+              "version": os.environ["VERSION"],
+              "tag": os.environ["TAG"],
+              "sha256": os.environ["SHA"],
+              "url": expected_url,
+              "downloadURL": expected_url,
+          }
+
+          latest = feed.get("latest")
+          assert isinstance(latest, dict), "latest release entry is missing"
+          for key, value in expected.items():
+              assert latest.get(key) == value, f"latest.{key} does not match release: {latest.get(key)!r}"
+
+          assert feed.get("versions"), "top-level version history is empty"
+          for key, value in expected.items():
+              assert feed["versions"][0].get(key) == value, f"versions[0].{key} is missing or stale"
+
+          apps = feed.get("apps") or []
+          assert apps and apps[0].get("versions"), "AltStore-compatible apps[].versions[] is missing"
+          alt_latest = apps[0]["versions"][0]
+          for key, value in {"version": expected["version"], "tag": expected["tag"],
+                             "downloadURL": expected_url, "sha256": expected["sha256"]}.items():
+              assert alt_latest.get(key) == value, f"apps[0].versions[0].{key} is missing or stale"
+          print(f"release feed ok: {expected['version']} {expected_url} sha256={expected['sha256']}")
+          PY
+
+      - name: Commit release metadata
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Stable and beta metadata are isolated into separate Pages feeds.
+          git add "${{ steps.version.outputs.is_prerelease == 'true' && 'docs/site/nightly.json' || 'docs/site/source.json' }}" CHANGELOG.md
+          if git diff --cached --quiet; then
+            echo "release metadata unchanged"
+          else
+            git commit -m "chore(docs): publish ${{ steps.version.outputs.tag }} release feed"
+            # Never push the detached tag commit over the default branch.
+            git push origin HEAD:main
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: KlyxSign ${{ steps.version.outputs.version }}${{ steps.version.outputs.is_prerelease == 'true' && ' (Beta)' || '' }}
+          body_path: RELEASE_NOTES.md
+          draft: false
+          prerelease: ${{ steps.version.outputs.is_prerelease }}
+          make_latest: ${{ steps.version.outputs.is_prerelease == 'true' && 'false' || 'true' }}
+          files: |
+            ${{ steps.package.outputs.name }}
+            ${{ steps.package.outputs.name }}.sha256
+            docs/site/klyxsign-logo.png
+            CHANGELOG.md
+          fail_on_unmatched_files: true
+
+      - name: Summary
+        run: |
+          {
+            echo "## Released ${{ steps.version.outputs.tag }}"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| IPA | \`${{ steps.package.outputs.name }}\` |"
+            echo "| SHA-256 | \`${{ steps.package.outputs.sha256 }}\` |"
+            echo "| Size | ${{ steps.package.outputs.size }} bytes |"
+            echo "| Release feed | ${{ steps.version.outputs.is_prerelease == 'true' && 'nightly.json' || 'source.json' }} | updated |"
+          } >> "$GITHUB_STEP_SUMMARY"
