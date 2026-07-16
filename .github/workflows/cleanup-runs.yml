@@ -1,0 +1,35 @@
+name: Cleanup completed runs
+
+# workflow_run workflows only execute when this file exists on the default branch.
+# Deleting a run also permanently deletes its logs and artifacts.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete older completed runs
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const source = context.payload.workflow_run;
+            const cutoff = source ? Date.parse(source.created_at) : Date.now();
+            const protectedIds = new Set([context.runId, source?.id]);
+            const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+              owner, repo, status: 'completed', per_page: 100
+            });
+            for (const run of runs) {
+              if (protectedIds.has(run.id) || Date.parse(run.created_at) >= cutoff) continue;
+              core.info(`Deleting completed run ${run.id} (${run.name}, ${run.created_at})`);
+              await github.rest.actions.deleteWorkflowRun({ owner, repo, run_id: run.id });
+            }
