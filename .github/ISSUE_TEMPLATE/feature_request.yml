@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest an improvement to KlyxSign
+labels: [enhancement]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to see?
+      description: Describe the problem and your proposed solution.
+    validations:
+      required: true
+  - type: input
+    id: ios
+    attributes:
+      label: iOS version and device
+      placeholder: iOS 18.2, iPhone 15 (if applicable)
+  - type: dropdown
+    id: signing
+    attributes:
+      label: Signing mode
+      options:
+        - Container
+        - Free Apple ID
+        - Paid .p12
+        - Unknown / not applicable
+  - type: textarea
+    id: ipa
+    attributes:
+      label: IPA details
+      description: If relevant, include the app and version and whether it uses push notifications or contains extensions. Do not share private IPAs, certificates, or credentials.
