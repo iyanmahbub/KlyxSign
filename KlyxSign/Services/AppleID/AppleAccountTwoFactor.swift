@@ -31,7 +31,7 @@ extension AppleAccount {
 
         let code = try await twoFactorProvider(kind == .sms ? .smsCode : .trustedDeviceCode)
         guard TwoFactorDiagnostics.isValidCode(code) else {
-            throw SayoError("Enter a 6-digit ASCII verification code.")
+            throw KlyxSignError("Enter a 6-digit ASCII verification code.")
         }
         try await submitTwoFactorCode(
             code,
@@ -53,7 +53,7 @@ extension AppleAccount {
     ) async throws -> (session: GrandSlamTwoFactorProtocol.SessionHeaders, usesLegacyFlow: Bool) {
         guard session.isComplete else {
             guard kind == .trustedDevice else {
-                throw SayoError("Apple did not return the X-Apple-ID-Session-Id and scnt values required for two-factor verification. Sign in again or try another Anisette server.")
+                throw KlyxSignError("Apple did not return the X-Apple-ID-Session-Id and scnt values required for two-factor verification. Sign in again or try another Anisette server.")
             }
             let legacyResponse = try await requestLegacyTrustedDeviceCode(
                 anisette: anisette,
@@ -71,7 +71,7 @@ extension AppleAccount {
             session: session
         )
         guard let url = URL(string: GrandSlamTwoFactorProtocol.path(kind: kind, step: .requestCode)) else {
-            throw SayoError("Invalid 2FA code-request URL.")
+            throw KlyxSignError("Invalid 2FA code-request URL.")
         }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = GrandSlamTwoFactorProtocol.method(kind: kind, step: .requestCode)
@@ -99,7 +99,7 @@ extension AppleAccount {
             )
             activeSession.merge(GrandSlamTwoFactorProtocol.sessionHeaders(from: legacyResponse))
         } else if !(200..<300).contains(response.statusCode) {
-            throw SayoError(TwoFactorDiagnostics.responseFailure(
+            throw KlyxSignError(TwoFactorDiagnostics.responseFailure(
                 status: response.statusCode,
                 body: requestData,
                 factor: kind,
@@ -110,7 +110,7 @@ extension AppleAccount {
             factor: kind,
             action: "Code request"
         ) {
-            throw SayoError(failure)
+            throw KlyxSignError(failure)
         }
         return (activeSession, useLegacyFlow)
     }
@@ -126,7 +126,7 @@ extension AppleAccount {
             anisetteHeaders: anisette.headers,
             identityToken: identityToken
         ) else {
-            throw SayoError("The legacy verification route is only available for trusted-device challenges.")
+            throw KlyxSignError("The legacy verification route is only available for trusted-device challenges.")
         }
         let (data, response) = try await sendTwoFactorRequest(
             request,
@@ -135,7 +135,7 @@ extension AppleAccount {
             urlSession: urlSession
         )
         guard (200..<300).contains(response.statusCode) else {
-            throw SayoError(TwoFactorDiagnostics.responseFailure(
+            throw KlyxSignError(TwoFactorDiagnostics.responseFailure(
                 status: response.statusCode,
                 body: data,
                 factor: .trustedDevice,
@@ -147,7 +147,7 @@ extension AppleAccount {
             factor: .trustedDevice,
             action: "Legacy code request"
         ) {
-            throw SayoError(failure)
+            throw KlyxSignError(failure)
         }
         return response
     }
@@ -201,7 +201,7 @@ extension AppleAccount {
         }
 
         guard (200..<300).contains(response.statusCode) else {
-            throw SayoError(TwoFactorDiagnostics.responseFailure(
+            throw KlyxSignError(TwoFactorDiagnostics.responseFailure(
                 status: response.statusCode,
                 body: responseData,
                 factor: kind,
@@ -210,13 +210,13 @@ extension AppleAccount {
         }
         if usingLegacyFlow,
            let failure = TwoFactorDiagnostics.legacyValidationFailure(body: responseData) {
-            throw SayoError(failure)
+            throw KlyxSignError(failure)
         } else if let failure = TwoFactorDiagnostics.responseEnvelopeFailure(
             body: responseData,
             factor: kind,
             action: "Code verification"
         ) {
-            throw SayoError(failure)
+            throw KlyxSignError(failure)
         }
     }
 
@@ -237,13 +237,13 @@ extension AppleAccount {
                 identityToken: identityToken,
                 code: code
             ) else {
-                throw SayoError("The legacy verification route is only available for trusted-device challenges.")
+                throw KlyxSignError("The legacy verification route is only available for trusted-device challenges.")
             }
             return request
         }
 
         guard let url = URL(string: GrandSlamTwoFactorProtocol.path(kind: kind, step: .submitCode)) else {
-            throw SayoError("Invalid 2FA verification URL.")
+            throw KlyxSignError("Invalid 2FA verification URL.")
         }
         let headers = GrandSlamTwoFactorProtocol.twoFactorHeaders(
             anisetteHeaders: anisette.headers,
@@ -267,14 +267,14 @@ extension AppleAccount {
         do {
             (data, rawResponse) = try await urlSession.data(for: request)
         } catch {
-            throw SayoError(TwoFactorDiagnostics.networkFailure(
+            throw KlyxSignError(TwoFactorDiagnostics.networkFailure(
                 factor: kind,
                 action: action,
                 error: error
             ))
         }
         guard let response = rawResponse as? HTTPURLResponse else {
-            throw SayoError("Apple's \(action.lowercased()) returned a non-HTTP response.")
+            throw KlyxSignError("Apple's \(action.lowercased()) returned a non-HTTP response.")
         }
         return (data, response)
     }

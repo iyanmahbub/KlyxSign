@@ -13,7 +13,7 @@ struct WorkingCopyStripResult: Equatable {
     var removedExtensions: [String]
     var removedWatchApps: [String]
     var strippedAppGroups: [String]
-    /// Temporary XML entitlements override passed to SayoCore when App Groups are stripped.
+    /// Temporary XML entitlements override passed to the signing engine when App Groups are stripped.
     var overrideEntitlementsURL: URL?
 }
 
@@ -92,7 +92,7 @@ enum WorkingCopyStripper {
         guard let rootInfo = CodeSignerService.loadPropertyListDict(at: appBundle.appendingPathComponent("Info.plist")),
               let sourceRootBundleID = rootInfo["CFBundleIdentifier"] as? String,
               !sourceRootBundleID.isEmpty else {
-            throw SayoError("Cannot read the root bundle identifier before preparing nested extensions.")
+            throw KlyxSignError("Cannot read the root bundle identifier before preparing nested extensions.")
         }
         let extensions = try nestedExtensionBundles(
             in: appBundle,
@@ -136,7 +136,7 @@ enum WorkingCopyStripper {
                 let stem = String(suffix.prefix(max(0, maxStemLength)))
                     .trimmingCharacters(in: CharacterSet(charactersIn: ".-"))
                 guard !stem.isEmpty else {
-                    throw SayoError("Cannot create a unique profile-authorized identifier for nested extension \(item.originalBundleID).")
+                    throw KlyxSignError("Cannot create a unique profile-authorized identifier for nested extension \(item.originalBundleID).")
                 }
                 candidate = "\(rootBundleID).\(stem)\(tail)"
                 disambiguator += 1
@@ -146,7 +146,7 @@ enum WorkingCopyStripper {
                     pattern: profileApplicationIdentifier,
                     identifier: "\(teamID).\(candidate)"
                   ) else {
-                throw SayoError("Wildcard profile \(profileApplicationIdentifier) cannot authorize nested extension \(item.originalBundleID).")
+                throw KlyxSignError("Wildcard profile \(profileApplicationIdentifier) cannot authorize nested extension \(item.originalBundleID).")
             }
 
             var info = item.info
@@ -179,7 +179,7 @@ enum WorkingCopyStripper {
                 guard var info = (try PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
                       let originalBundleID = info["CFBundleIdentifier"] as? String,
                       !originalBundleID.isEmpty else {
-                    throw SayoError("Cannot read the bundle identifier in \(bundleURL.lastPathComponent).")
+                    throw KlyxSignError("Cannot read the bundle identifier in \(bundleURL.lastPathComponent).")
                 }
                 let bundleID = remappedBundleIdentifier(
                     originalBundleID,

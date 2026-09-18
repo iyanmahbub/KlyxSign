@@ -70,7 +70,7 @@ final class SpringBoardInstallService: SpringBoardInstallPort {
                             state: AppState = .shared) throws -> SignedApp {
         let ipa = artifact.url
         guard artifact.metadata.bundleID.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "") != .orderedSame else {
-            throw SayoError("This install would replace KlyxSign itself.")
+            throw KlyxSignError("This install would replace KlyxSign itself.")
         }
         let fm = FileManager.default
         let size = (try? fm.attributesOfItem(atPath: ipa.path)[.size]) as? Int64 ?? 0

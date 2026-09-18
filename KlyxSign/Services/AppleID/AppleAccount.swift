@@ -2,7 +2,7 @@
 //  AppleAccount.swift
 //  KlyxSign/Services/AppleID
 //
-//  Clean-room Apple Developer Services coordinator:
+//  First-party Apple Developer Services coordinator:
 //    1. Anisette v3 header + `/v3/client_info` alignment
 //    2. GrandSlam SRP-6a (`KlyxSRP6a`) + 2FA (`GrandSlamTwoFactorProtocol`)
 //    3. Enrollment & per-app profile provisioning via `AppleDeveloperPortalClient`
@@ -42,7 +42,7 @@ enum AppleAccount {
 
     static func loadStoredPrivateKey(for id: UUID) throws -> SecKey {
         guard let raw = Keychain.getData("appleid.key.\(id.uuidString)"), !raw.isEmpty else {
-            throw SayoError("Apple ID private key is unavailable in Keychain.")
+            throw KlyxSignError("Apple ID private key is unavailable in Keychain.")
         }
         return try AppleCSRBuilder.restoreRSAPrivateKey(from: raw)
     }
@@ -61,7 +61,7 @@ enum AppleAccount {
     static func loadSession(for id: UUID) throws -> SessionCredentials {
         guard let data = Keychain.getData("appleid.session.\(id.uuidString)"),
               let session = try? JSONDecoder().decode(SessionCredentials.self, from: data) else {
-            throw SayoError("Apple ID session expired. Sign in again in Certificates to refresh.")
+            throw KlyxSignError("Apple ID session expired. Sign in again in Certificates to refresh.")
         }
         return session
     }
@@ -78,7 +78,7 @@ enum AppleAccount {
             AppState.shared.settings.udid.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         guard !udid.isEmpty else {
-            throw SayoError("Target device UDID is empty. Set your device UDID in Settings → Signing first.")
+            throw KlyxSignError("Target device UDID is empty. Set your device UDID in Settings → Signing first.")
         }
 
         try await AppleDeveloperPortalClient.ensureDeviceRegistered(
@@ -119,7 +119,7 @@ enum AppleAccount {
     ) async throws -> StoredCertificate {
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedEmail.isEmpty, !password.isEmpty else {
-            throw SayoError("Enter both your Apple ID email and password.")
+            throw KlyxSignError("Enter both your Apple ID email and password.")
         }
 
         let anisette = try await fetchAnisetteHeaders(baseURLString: anisetteURL)

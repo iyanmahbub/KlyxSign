@@ -1,7 +1,7 @@
 import Foundation
 import KlyxShared
 
-/// Inspect code in an extracted private workspace. SayoCore can sign frameworks
+/// Inspect code in an extracted private workspace. The signing engine can sign frameworks
 /// and eligible wildcard-profile `.appex` targets inside-out, but this route does
 /// not accept per-bundle profile maps and never signs Watch apps. Throw structured
 /// `SigningRecoveryError` values for strippable targets instead of silently removing them.
@@ -33,7 +33,7 @@ struct RoutedArchive {
         for name in ["PlugIns", "Extensions", "AppClips", "SC_Info"]
         where FileManager.default.fileExists(atPath: root.appendingPathComponent(name).path) {
             if allowNestedExtensions && ["PlugIns", "Extensions"].contains(name) { continue }
-            throw SayoError("The routed signer does not support \(name). No components have been removed.")
+            throw KlyxSignError("The routed signer does not support \(name). No components have been removed.")
         }
 
         var frameworks = Set<String>()
@@ -43,7 +43,7 @@ struct RoutedArchive {
         guard let entries = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, errorHandler: { _, error in
             enumerationError = error
             return false
-        }) else { throw SayoError("Cannot enumerate the application bundle.") }
+        }) else { throw KlyxSignError("Cannot enumerate the application bundle.") }
         for case let item as URL in entries {
             let relative = String(item.path.dropFirst(root.path.count + 1))
             switch item.pathExtension.lowercased() {
@@ -123,8 +123,8 @@ struct RoutedArchive {
             .sorted()
     }
 
-    private static func nestedProfileError() -> SayoError {
-        SayoError("This IPA has nested app or extension code. Per-bundle profiles are not supported by the routed signer.")
+    private static func nestedProfileError() -> KlyxSignError {
+        KlyxSignError("This IPA has nested app or extension code. Per-bundle profiles are not supported by the routed signer.")
     }
 
     @discardableResult
@@ -133,11 +133,11 @@ struct RoutedArchive {
         guard let info = try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any],
               let exe = info["CFBundleExecutable"] as? String, !exe.isEmpty, exe != ".", exe != "..",
               !exe.contains("/"), !exe.contains("\\"), !exe.contains("\0"), exe.utf8.count < 256 else {
-            throw SayoError("Missing or invalid executable name in \(bundle.lastPathComponent).")
+            throw KlyxSignError("Missing or invalid executable name in \(bundle.lastPathComponent).")
         }
         let binary = bundle.appendingPathComponent(exe)
         guard try binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-            throw SayoError("Expected an executable file in \(bundle.lastPathComponent).")
+            throw KlyxSignError("Expected an executable file in \(bundle.lastPathComponent).")
         }
         let bundleID = info["CFBundleIdentifier"] as? String ?? bundle.lastPathComponent
         let inspected: MachOInspectionResult
@@ -179,7 +179,7 @@ struct RoutedArchive {
               nestedExtensions == input.nestedExtensions,
               Set(nestedExtensionBundleIDs.keys) == nestedExtensions,
               try Data(contentsOf: app.appendingPathComponent("embedded.mobileprovision")) == profile else {
-            throw SayoError("The signed IPA does not match the selected profile, identifier or nested-code inventory.")
+            throw KlyxSignError("The signed IPA does not match the selected profile, identifier or nested-code inventory.")
         }
         for (path, originalID) in input.nestedExtensionBundleIDs {
             let infoURL = app.appendingPathComponent(path).appendingPathComponent("Info.plist")
@@ -191,24 +191,24 @@ struct RoutedArchive {
                     oldRootID: input.plan.bundleID,
                     newRootID: id
                   ) else {
-                throw SayoError("Nested extension \(path) has an unexpected bundle identifier in the signed IPA.")
+                throw KlyxSignError("Nested extension \(path) has an unexpected bundle identifier in the signed IPA.")
             }
         }
         for path in frameworks.union(nestedExtensions).union([""]) {
             let seal = app.appendingPathComponent(path).appendingPathComponent("_CodeSignature/CodeResources")
             let data = try Data(contentsOf: seal)
             guard try PropertyListSerialization.propertyList(from: data, format: nil) is [String: Any] else {
-                throw SayoError("Unreadable resource seal in the signed IPA at \(path.isEmpty ? "the app root" : path).")
+                throw KlyxSignError("Unreadable resource seal in the signed IPA at \(path.isEmpty ? "the app root" : path).")
             }
         }
         for path in nestedExtensions {
             let nestedProfileURL = app.appendingPathComponent(path).appendingPathComponent("embedded.mobileprovision")
             guard try Data(contentsOf: nestedProfileURL) == profile else {
-                throw SayoError("Nested extension \(path) does not contain the selected provisioning profile.")
+                throw KlyxSignError("Nested extension \(path) does not contain the selected provisioning profile.")
             }
         }
         let info = try Data(contentsOf: app.appendingPathComponent("Info.plist"))
-        guard let metadata = ProfileLensService().summary(fromInfoPlist: info) else { throw SayoError("Unreadable signed metadata.") }
+        guard let metadata = ProfileLensService().summary(fromInfoPlist: info) else { throw KlyxSignError("Unreadable signed metadata.") }
         return metadata
     }
 }

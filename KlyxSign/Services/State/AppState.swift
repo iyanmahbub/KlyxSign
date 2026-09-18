@@ -199,7 +199,7 @@ final class AppState: ObservableObject {
         if cert.fromAppleID {
             guard let leafDER = try? Data(contentsOf: certFolder.appendingPathComponent("cert.der")),
                   !leafDER.isEmpty else {
-                throw SayoError("Apple ID certificate DER is missing on disk.")
+                throw KlyxSignError("Apple ID certificate DER is missing on disk.")
             }
             let key = try AppleAccount.loadStoredPrivateKey(for: cert.id)
             var chain: [Data] = []
@@ -211,11 +211,11 @@ final class AppState: ObservableObject {
         }
 
         guard let files = certificateFiles(cert) else {
-            throw SayoError("Certificate files or Keychain password are unavailable.")
+            throw KlyxSignError("Certificate files or Keychain password are unavailable.")
         }
         let parsed = try IdentityParser.importPKCS12(data: files.p12, password: files.password)
         guard let key = parsed.privateKey else {
-            throw SayoError("PKCS#12 private key could not be loaded.")
+            throw KlyxSignError("PKCS#12 private key could not be loaded.")
         }
         return Identity(
             certificate: parsed.certificateDER,

@@ -35,7 +35,7 @@ enum AppleDeveloperPortalClient {
         guard let teams = reply["teams"] as? [[String: Any]],
               let first = teams.first,
               let teamID = first["teamId"] as? String else {
-            throw SayoError("No Apple Developer team found for this Apple ID.")
+            throw KlyxSignError("No Apple Developer team found for this Apple ID.")
         }
         let name = (first["name"] as? String) ?? teamID
         return (teamID, name)
@@ -116,7 +116,7 @@ enum AppleDeveloperPortalClient {
            let content = newest["certContent"] as? Data {
             return content
         }
-        throw SayoError("Apple Developer Services accepted the CSR but returned no certificate DER.")
+        throw KlyxSignError("Apple Developer Services accepted the CSR but returned no certificate DER.")
     }
 
     static func ensureDeviceRegistered(
@@ -182,7 +182,7 @@ enum AppleDeveloperPortalClient {
         )
         guard let appIdDict = addReply["appId"] as? [String: Any],
               let appIdId = appIdDict["appIdId"] as? String else {
-            throw SayoError("Failed registering App ID \(bundleID) with Apple Developer Services.")
+            throw KlyxSignError("Failed registering App ID \(bundleID) with Apple Developer Services.")
         }
         return appIdId
     }
@@ -202,7 +202,7 @@ enum AppleDeveloperPortalClient {
         guard let profDict = reply["provisioningProfile"] as? [String: Any],
               let encodedProfile = profDict["encodedProfile"] as? Data,
               !encodedProfile.isEmpty else {
-            throw SayoError("Apple Developer Services did not return a provisioning profile.")
+            throw KlyxSignError("Apple Developer Services did not return a provisioning profile.")
         }
         return encodedProfile
     }
@@ -229,17 +229,17 @@ enum AppleDeveloperPortalClient {
         }
         let (data, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse else {
-            throw SayoError("Apple returned a non-HTTP response from \(url.host ?? "Apple server").")
+            throw KlyxSignError("Apple returned a non-HTTP response from \(url.host ?? "Apple server").")
         }
         guard (200..<300).contains(http.statusCode) else {
             if url.host?.caseInsensitiveCompare("gsa.apple.com") == .orderedSame {
-                throw SayoError(GrandSlamAuthDiagnostics.httpFailureMessage(status: http.statusCode, body: data))
+                throw KlyxSignError(GrandSlamAuthDiagnostics.httpFailureMessage(status: http.statusCode, body: data))
             }
-            throw SayoError("Request to \(url.host ?? "Apple server") failed (HTTP \(http.statusCode)).")
+            throw KlyxSignError("Request to \(url.host ?? "Apple server") failed (HTTP \(http.statusCode)).")
         }
         let parsed = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
         guard let dict = parsed as? [String: Any] else {
-            throw SayoError("Expected XML plist dictionary from \(url.host ?? "Apple server").")
+            throw KlyxSignError("Expected XML plist dictionary from \(url.host ?? "Apple server").")
         }
         var responseHeaders: [String: String] = [:]
         for (rawName, rawValue) in http.allHeaderFields {
@@ -257,7 +257,7 @@ enum AppleDeveloperPortalClient {
         anisetteHeaders: [String: String]
     ) async throws -> [String: Any] {
         guard let url = URL(string: "\(qhEndpointBase)/ios/\(action)?clientId=XABBG36SBA") else {
-            throw SayoError("Invalid QH65B2 endpoint URL.")
+            throw KlyxSignError("Invalid QH65B2 endpoint URL.")
         }
         var payload = body
         payload["clientId"] = "XABBG36SBA"

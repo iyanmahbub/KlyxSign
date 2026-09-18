@@ -80,7 +80,7 @@ final class IPAPreflightService: IPAPreflightPort {
         let plistURL = appBundle.appendingPathComponent("Info.plist")
         guard let plistData = try? Data(contentsOf: plistURL),
               let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any] else {
-            throw SayoError("The app bundle has no readable Info.plist.")
+            throw KlyxSignError("The app bundle has no readable Info.plist.")
         }
 
         let bundleID = (plist["CFBundleIdentifier"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "unknown"

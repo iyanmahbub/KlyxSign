@@ -13,14 +13,14 @@ enum ArchiveSnapshot {
         let snapshot = tree.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".ipa")
         guard source.isFileURL,
               try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-            throw SayoError("Choose a regular IPA file.")
+            throw KlyxSignError("Choose a regular IPA file.")
         }
-        guard fm.createFile(atPath: snapshot.path, contents: nil) else { throw SayoError("Cannot stage the IPA for inspection.") }
+        guard fm.createFile(atPath: snapshot.path, contents: nil) else { throw KlyxSignError("Cannot stage the IPA for inspection.") }
         defer { try? fm.removeItem(at: snapshot) }
         let digest = try copyAndHash(source, to: snapshot)
-        if let expected, expected != digest { throw SayoError("The IPA changed after review. Inspect it again.") }
+        if let expected, expected != digest { throw KlyxSignError("The IPA changed after review. Inspect it again.") }
         guard hasZIPLocalFileHeader(snapshot) else {
-            throw SayoError("This file does not begin with the required IPA ZIP header.")
+            throw KlyxSignError("This file does not begin with the required IPA ZIP header.")
         }
         try ArchiveExtractor.extractZip(at: snapshot, to: tree)
         try removeAppleDoubleEntries(in: tree)
@@ -57,7 +57,7 @@ enum ArchiveSnapshot {
         while let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty {
             try Task.checkCancellation()
             size += chunk.count
-            guard size <= limit else { throw SayoError("This IPA exceeds the 2 GiB compressed input limit.") }
+            guard size <= limit else { throw KlyxSignError("This IPA exceeds the 2 GiB compressed input limit.") }
             try output.write(contentsOf: chunk)
             hash.update(data: chunk)
         }

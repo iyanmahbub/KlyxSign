@@ -1,8 +1,8 @@
 import Foundation
 import KlyxShared
 
-/// The confirmed IPA route uses the same identity, profile and SayoCore API as
-/// the signer UI, not the legacy ZSigner defaults contract used by LCUtils.
+/// The confirmed IPA route uses the same identity, profile and signing-engine
+/// contract as the signer UI, not the legacy defaults contract.
 @MainActor
 final class SigningEngineService: SigningEnginePort, ObservableObject {
     @Published private(set) var state: SigningState = .idle
@@ -23,13 +23,13 @@ final class SigningEngineService: SigningEnginePort, ObservableObject {
     }
 
     func sign(_ request: ArchiveSignRequest) async throws -> SignedIPAArtifact {
-        guard active == nil else { throw SayoError("Another signing job is already running.") }
+        guard active == nil else { throw KlyxSignError("Another signing job is already running.") }
         let job = UUID()
         active = job
         defer { active = nil }
         state = .running(progress: 0)
         do {
-            guard selectedID == request.certificateID else { throw SayoError("The identity selection changed. Check Certificates and try again.") }
+            guard selectedID == request.certificateID else { throw KlyxSignError("The identity selection changed. Check Certificates and try again.") }
             let artifact = try await stage(request, job: job)
             state = .finished(output: artifact.url)
             return artifact
@@ -62,7 +62,7 @@ final class SigningEngineService: SigningEnginePort, ObservableObject {
             return (copy, root, plan)
         }.value
         try Task.checkCancellation()
-        guard plan.bundleID == request.expectedBundleID else { throw SayoError("The IPA changed after inspection. Import it again.") }
+        guard plan.bundleID == request.expectedBundleID else { throw KlyxSignError("The IPA changed after inspection. Import it again.") }
         let declaredAppGroups = IPAPreflightService.declaredAppGroups(in: root)
         let context = try await profiles.resolve(
             request: request,
@@ -154,7 +154,7 @@ final class SigningEngineService: SigningEnginePort, ObservableObject {
                 let infoData = try Data(contentsOf: input.app.appendingPathComponent("Info.plist"))
                 guard let info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
                       let exeName = info["CFBundleExecutable"] as? String else {
-                    throw SayoError("Cannot read the target app executable metadata.")
+                    throw KlyxSignError("Cannot read the target app executable metadata.")
                 }
                 let binaryURL = input.app.appendingPathComponent(exeName)
                 let status = klyx_macho_patch_file_to_dylib(binaryURL.path)

@@ -23,7 +23,7 @@ enum Installer {
     static func install(_ record: SignedApp, state: AppState) async throws -> Bool {
         let ipaURL = state.ipaURL(record)
         guard FileManager.default.fileExists(atPath: ipaURL.path) else {
-            throw SayoError("Signed IPA file is missing at \(ipaURL.lastPathComponent).")
+            throw KlyxSignError("Signed IPA file is missing at \(ipaURL.lastPathComponent).")
         }
 
         if usesPairing(record, state: state) {

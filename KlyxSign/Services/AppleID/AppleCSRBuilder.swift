@@ -19,11 +19,11 @@ enum AppleCSRBuilder {
         var error: Unmanaged<CFError>?
         guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else {
             let detail = error?.takeRetainedValue().localizedDescription ?? "SecKeyCreateRandomKey failed"
-            throw SayoError("Could not generate 2048-bit RSA key: \(detail)")
+            throw KlyxSignError("Could not generate 2048-bit RSA key: \(detail)")
         }
         guard let external = SecKeyCopyExternalRepresentation(privateKey, &error) as Data? else {
             let detail = error?.takeRetainedValue().localizedDescription ?? "SecKeyCopyExternalRepresentation failed"
-            throw SayoError("Could not export RSA private key bytes: \(detail)")
+            throw KlyxSignError("Could not export RSA private key bytes: \(detail)")
         }
         return (privateKey, external)
     }
@@ -37,18 +37,18 @@ enum AppleCSRBuilder {
         var error: Unmanaged<CFError>?
         guard let restored = SecKeyCreateWithData(externalPKCS1 as CFData, attributes as CFDictionary, &error) else {
             let detail = error?.takeRetainedValue().localizedDescription ?? "SecKeyCreateWithData failed"
-            throw SayoError("Could not restore Apple ID RSA private key: \(detail)")
+            throw KlyxSignError("Could not restore Apple ID RSA private key: \(detail)")
         }
         return restored
     }
 
     static func buildPEMSigningRequest(privateKey: SecKey, commonName: String, email: String) throws -> String {
         guard let publicKey = SecKeyCopyPublicKey(privateKey) else {
-            throw SayoError("Could not derive RSA public key for CSR.")
+            throw KlyxSignError("Could not derive RSA public key for CSR.")
         }
         var keyError: Unmanaged<CFError>?
         guard let rsaPubPKCS1 = SecKeyCopyExternalRepresentation(publicKey, &keyError) as Data? else {
-            throw SayoError("Could not export RSA public key for CSR.")
+            throw KlyxSignError("Could not export RSA public key for CSR.")
         }
 
         // SubjectPublicKeyInfo = SEQUENCE { rsaEncryption OID + NULL, BIT STRING(0x00 || rsaPubPKCS1) }
@@ -79,7 +79,7 @@ enum AppleCSRBuilder {
             &signError
         ) as Data? else {
             let detail = signError?.takeRetainedValue().localizedDescription ?? "signature failed"
-            throw SayoError("Failed signing PKCS#10 CSR: \(detail)")
+            throw KlyxSignError("Failed signing PKCS#10 CSR: \(detail)")
         }
 
         // sha256WithRSAEncryption = 1.2.840.113549.1.1.11

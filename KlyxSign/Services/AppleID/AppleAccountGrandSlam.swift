@@ -18,7 +18,7 @@ extension AppleAccount {
     static func fetchAnisetteHeaders(baseURLString: String) async throws -> AnisetteBundle {
         let candidates = AnisetteSourceService.loginFallbackURLs(configuredURLString: baseURLString)
         guard !candidates.isEmpty else {
-            throw SayoError(AnisetteSourceService.loginUnreachableMessage(failures: [
+            throw KlyxSignError(AnisetteSourceService.loginUnreachableMessage(failures: [
                 "The configured URL is invalid and no built-in endpoint is available."
             ]))
         }
@@ -83,7 +83,7 @@ extension AppleAccount {
                 failures.append("\(host): \(anisetteFailureDetail(error)).")
             }
         }
-        throw SayoError(AnisetteSourceService.loginUnreachableMessage(failures: failures))
+        throw KlyxSignError(AnisetteSourceService.loginUnreachableMessage(failures: failures))
     }
 
     private static func anisetteFailureDetail(_ error: Error) -> String {
@@ -130,7 +130,7 @@ extension AppleAccount {
                 twoFactorProvider: twoFactorProvider
             )
         } else if srpResult.dsid.isEmpty || srpResult.idmsToken.isEmpty {
-            throw SayoError(GrandSlamAuthDiagnostics.loginFailureMessage(
+            throw KlyxSignError(GrandSlamAuthDiagnostics.loginFailureMessage(
                 errorCode: srpResult.errorCode,
                 errorMessage: srpResult.errorMessage
             ))
@@ -163,7 +163,7 @@ extension AppleAccount {
         password: String,
         anisetteHeaders: [String: String]
     ) async throws -> SRPCompleteResult {
-        guard let gsaURL = gsaEndpoint else { throw SayoError("GrandSlam endpoint URL is unavailable.") }
+        guard let gsaURL = gsaEndpoint else { throw KlyxSignError("GrandSlam endpoint URL is unavailable.") }
         var randomBytes = [UInt8](repeating: 0, count: 32)
         _ = SecRandomCopyBytes(kSecRandomDefault, randomBytes.count, &randomBytes)
         var srp = KlyxSRP6a.initializeClient(ephemeralRandom32: Data(randomBytes))
@@ -189,7 +189,7 @@ extension AppleAccount {
               let serverB = initResponse["B"] as? Data,
               let iterations = initResponse["i"] as? Int else {
             let status = (initResponse["Status"] as? [String: Any]) ?? [:]
-            throw SayoError(GrandSlamAuthDiagnostics.loginFailureMessage(
+            throw KlyxSignError(GrandSlamAuthDiagnostics.loginFailureMessage(
                 errorCode: status["ec"] as? Int,
                 errorMessage: status["em"] as? String
             ))
@@ -209,7 +209,7 @@ extension AppleAccount {
             salt: salt,
             serverPublicB: serverB
         ) else {
-            throw SayoError("GrandSlam SRP-6a key agreement failed.")
+            throw KlyxSignError("GrandSlam SRP-6a key agreement failed.")
         }
 
         var completeReq: [String: Any] = [
@@ -245,7 +245,7 @@ extension AppleAccount {
         sessionKey: Data,
         anisette: AnisetteBundle
     ) async throws -> String {
-        guard let gsaURL = gsaEndpoint else { throw SayoError("GrandSlam URL missing.") }
+        guard let gsaURL = gsaEndpoint else { throw KlyxSignError("GrandSlam URL missing.") }
         let appName = "com.apple.gs.xcode.auth"
         let checksum = Data(HMAC<SHA256>.authenticationCode(
             for: Data(("apptokens" + dsid + appName).utf8),
@@ -275,7 +275,7 @@ extension AppleAccount {
                 return token
             }
         }
-        throw SayoError("Could not obtain Xcode Developer Services token (`com.apple.gs.xcode.auth`).")
+        throw KlyxSignError("Could not obtain Xcode Developer Services token (`com.apple.gs.xcode.auth`).")
     }
 
     private static func deriveSRPPasswordKey(

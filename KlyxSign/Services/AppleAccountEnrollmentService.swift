@@ -71,7 +71,7 @@ final class AppleAccountEnrollmentService: AppleAccountPort {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            throw SayoError(GrandSlamAuthDiagnostics.userFacingMessage(for: error))
+            throw KlyxSignError(GrandSlamAuthDiagnostics.userFacingMessage(for: error))
         }
         _ = CertificateSyncService.shared.syncCurrentCertificate(from: state)
         return CertificateSummary(

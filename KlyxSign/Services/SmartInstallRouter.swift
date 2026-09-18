@@ -23,7 +23,7 @@
 //
 //  IMPORTANT LIMITATION (verified, not assumed)
 //  --------------------------------------------
-//  The vendored signer takes a directory of extracted files, not a zip:
+//  The signing engine takes a directory of extracted files, not a zip:
 //  exactly the artifact the signer consumes. No zip is read by hand.
 //
 
@@ -78,7 +78,7 @@ enum SmartInstallRouter {
         let apps = try FileManager.default.contentsOfDirectory(at: payload, includingPropertiesForKeys: [.isDirectoryKey])
             .filter { $0.pathExtension == "app" }
         guard apps.count == 1, let app = apps.first, try app.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
-            throw SayoError("Expected exactly one application directory in Payload.")
+            throw KlyxSignError("Expected exactly one application directory in Payload.")
         }
         return app
     }
@@ -88,11 +88,11 @@ enum SmartInstallRouter {
         let plistURL = appBundle.appendingPathComponent("Info.plist")
         guard let data = try? Data(contentsOf: plistURL),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-            throw SayoError("The app bundle has no readable Info.plist.")
+            throw KlyxSignError("The app bundle has no readable Info.plist.")
         }
 
         guard let bundleID = plist["CFBundleIdentifier"] as? String, !bundleID.isEmpty else {
-            throw SayoError("The app bundle has no identifier.")
+            throw KlyxSignError("The app bundle has no identifier.")
         }
         let displayName = (plist["CFBundleDisplayName"] as? String)
             ?? (plist["CFBundleName"] as? String)

@@ -106,7 +106,7 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
 
     private func performRefresh(appID: String, suppliedIPA: URL?) async throws -> AppRefreshResult {
         guard !isRefreshing else {
-            throw SayoError("Another refresh is already running.")
+            throw KlyxSignError("Another refresh is already running.")
         }
         guard let appUUID = UUID(uuidString: appID),
               let existingApp = stateProvider().signed.first(where: { $0.id == appUUID }) else {

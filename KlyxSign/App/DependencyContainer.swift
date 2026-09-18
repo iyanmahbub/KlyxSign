@@ -372,7 +372,7 @@ final class DependencyContainer: ObservableObject {
             guard let record = AppState.shared.signed.first(where: {
                 AppState.shared.ipaURL($0).standardizedFileURL == ipa.standardizedFileURL
             }) else {
-                throw SayoError("Cannot match this signed IPA to its library record for delivery tracking.")
+                throw KlyxSignError("Cannot match this signed IPA to its library record for delivery tracking.")
             }
             try await SpringBoardInstallService.shared.installPairedArtifact(
                 ipa, bundleID: record.bundleID, version: record.version,

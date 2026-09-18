@@ -10,7 +10,7 @@ import Foundation
 import KlyxShared
 import Security
 
-struct SayoError: LocalizedError, Equatable, Sendable {
+struct KlyxSignError: LocalizedError, Equatable, Sendable {
     let message: String
 
     init(_ message: String) {
@@ -38,7 +38,6 @@ enum Paths {
 
 enum Keychain {
     static let service = Klyx.bundleID
-    private static let legacyService = "com.sayosign.app"
 
     static func set(_ value: String, for account: String) {
         setData(Data(value.utf8), for: account)
@@ -50,14 +49,12 @@ enum Keychain {
     }
 
     static func delete(_ account: String) {
-        for targetService in [service, legacyService] {
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: targetService,
-                kSecAttrAccount as String: account
-            ]
-            SecItemDelete(query as CFDictionary)
-        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 
     static func setData(_ data: Data, for account: String) {
@@ -73,20 +70,9 @@ enum Keychain {
     }
 
     static func getData(_ account: String) -> Data? {
-        if let current = copyData(account: account, inService: service) {
-            return current
-        }
-        if let migrated = copyData(account: account, inService: legacyService) {
-            setData(migrated, for: account)
-            return migrated
-        }
-        return nil
-    }
-
-    private static func copyData(account: String, inService targetService: String) -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: targetService,
+            kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
