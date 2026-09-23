@@ -12,7 +12,7 @@
 //  Before restoring, validates archive structure, format version, bundle ID compatibility,
 //  exact file count, and every SHA-256 checksum in an isolated staging area, then swaps
 //  the target guest's `Documents/` and `Library/` safely without touching signing keys,
-//  `LCContainerInfo.plist`, or any other guest container.
+//  `KlyxContainerInfo.plist`, or any other guest container.
 //
 
 import Foundation

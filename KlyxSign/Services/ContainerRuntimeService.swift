@@ -342,7 +342,7 @@ private extension ContainerRuntimeService {
                               store: GuestRuntimeStore) throws -> GuestAppSummary {
         let fm = FileManager.default
         let destination = existing.bundleURL
-        let savedMetaURL = destination.appendingPathComponent("LCAppInfo.plist")
+        let savedMetaURL = destination.appendingPathComponent("KlyxGuestInfo.plist")
         let savedMetaData = try? Data(contentsOf: savedMetaURL)
 
         let backupURL = work.appendingPathComponent("previous-guest.app", isDirectory: true)

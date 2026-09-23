@@ -97,10 +97,10 @@ final class CertificateSyncService: ObservableObject {
     private let engineDefaults: UserDefaults?
     private let standardDefaults: UserDefaults
     private let materialStore: EngineCredentialMaterialStore
-    private static let dataKey = "LCCertificateData"
-    private static let passwordKey = "LCCertificatePassword"
-    private static let appleCertificateKey = "LCCertificateDER"
-    private static let appleKeyTagKey = "LCCertificateKeyTag"
+    private static let dataKey = "KlyxCertificateData"
+    private static let passwordKey = "KlyxCertificatePassword"
+    private static let appleCertificateKey = "KlyxCertificateDER"
+    private static let appleKeyTagKey = "KlyxCertificateKeyTag"
     private static let recordVersionKey = "formatVersion"
     private static let recordVersion = 1
 

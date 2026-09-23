@@ -3,7 +3,7 @@
 //  KlyxSign/Services/GuestRuntime
 //
 //  First-party Swift model and filesystem layout for installed guest `.app`
-//  bundles and their isolated sandbox containers (`LCAppInfo.plist` compatible).
+//  bundles and their isolated sandbox containers (`KlyxGuestInfo.plist`).
 //
 
 import Foundation
@@ -33,7 +33,7 @@ enum GuestContainerPaths {
     static var appGroupRoot: URL? {
         FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: Klyx.appGroupID)?
-            .appendingPathComponent("LiveContainer", isDirectory: true)
+            .appendingPathComponent("Guest", isDirectory: true)
     }
 
     static var sharedBundlePath: URL {
@@ -102,7 +102,7 @@ final class GuestAppInfo: Identifiable, Equatable {
         self.relativeBundlePath = url.lastPathComponent
         self.infoPlist = plist
 
-        let metaURL = url.appendingPathComponent("LCAppInfo.plist")
+        let metaURL = url.appendingPathComponent("KlyxGuestInfo.plist")
         let loadedMeta: [String: Any]
         if let metaData = try? Data(contentsOf: metaURL),
            let metaObj = try? PropertyListSerialization.propertyList(from: metaData, format: nil),
@@ -241,7 +241,7 @@ final class GuestAppInfo: Identifiable, Equatable {
             rawMetadata.removeValue(forKey: "selectedLanguage")
         }
 
-        let metaURL = bundleURL.appendingPathComponent("LCAppInfo.plist")
+        let metaURL = bundleURL.appendingPathComponent("KlyxGuestInfo.plist")
         if let serialized = try? PropertyListSerialization.data(
             fromPropertyList: rawMetadata,
             format: .xml,

@@ -353,8 +353,8 @@ private extension GuestRuntimeStore {
               let record = plist as? [String: Any] else {
             return nil
         }
-        if let p12Data = record["LCCertificateData"] as? Data, !p12Data.isEmpty {
-            let password = (record["LCCertificatePassword"] as? String) ?? ""
+        if let p12Data = record["KlyxCertificateData"] as? Data, !p12Data.isEmpty {
+            let password = (record["KlyxCertificatePassword"] as? String) ?? ""
             let identity = try IdentityParser.importPKCS12(data: p12Data, password: password)
             let profile: Data?
             if let id = AppState.shared.settings.selectedCertificate,
@@ -365,8 +365,8 @@ private extension GuestRuntimeStore {
             }
             return (identity, profile)
         }
-        if let certDER = record["LCCertificateDER"] as? Data,
-           let keyTag = record["LCCertificateKeyTag"] as? Data,
+        if let certDER = record["KlyxCertificateDER"] as? Data,
+           let keyTag = record["KlyxCertificateKeyTag"] as? Data,
            !certDER.isEmpty, !keyTag.isEmpty,
            let secKey = Self.loadPrivateKey(forTag: keyTag) {
             let metadata = try X509CertificateInspector.parseMetadata(from: certDER)

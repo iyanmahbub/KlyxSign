@@ -5,7 +5,7 @@
  * Clean-room Objective-C (ARC) guest `.app` loader:
  *   1. Consumes pending launch ticket from host `NSUserDefaults` BEFORE installing
  *      `NSUserDefaults` sandbox swizzles (preventing crash-relaunch loops).
- *   2. Checks `LCAppInfo.plist` (`dontLoadTweakLoader` / `dontInjectTweakLoader`).
+ *   2. Checks `KlyxGuestInfo.plist` (`dontLoadTweakLoader` / `dontInjectTweakLoader`).
  *   3. Patches `MH_EXECUTE` -> `MH_DYLIB` on a working executable when required.
  *   4. Installs `KlyxInstallGuestSandboxHooks` (`NSBundle`, filesystem, `NSUserDefaults`,
  *      `SecItem*` Keychain).
@@ -170,8 +170,8 @@ int KlyxGuestRuntimeMain(int argc, char * _Nullable * _Nullable argv) {
         }
 
         /* Honor persisted Safe Mode flags (`dontLoadTweakLoader` / `dontInjectTweakLoader`)
-         * in the guest's `LCAppInfo.plist`. */
-        NSString *guestConfigPath = [bundlePath stringByAppendingPathComponent:@"LCAppInfo.plist"];
+         * in the guest's `KlyxGuestInfo.plist`. */
+        NSString *guestConfigPath = [bundlePath stringByAppendingPathComponent:@"KlyxGuestInfo.plist"];
         NSDictionary *guestConfig = [NSDictionary dictionaryWithContentsOfFile:guestConfigPath];
         if ([guestConfig isKindOfClass:[NSDictionary class]]) {
             BOOL dontLoad = [guestConfig[@"dontLoadTweakLoader"] boolValue];
