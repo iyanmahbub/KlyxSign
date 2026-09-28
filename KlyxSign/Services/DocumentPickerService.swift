@@ -3,7 +3,7 @@
 //  KlyxSign/Services
 //
 //  First-party `DocumentPickerPort` adapter presenting `UIDocumentPickerViewController`
-//  directly on the active scene window without any third-party picker wrapper.
+//  directly on the active scene window without any external picker wrapper.
 //
 
 import Foundation

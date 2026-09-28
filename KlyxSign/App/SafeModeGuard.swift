@@ -21,15 +21,15 @@
 //       `noteHealthy` clears the record. Today the heartbeat is posted by KlyxSign
 //       itself once the guest hand-off returns, which covers "the hand-off threw" and
 //       "KlyxSign died while launching", but NOT "the guest launched and then crashed
-//       on its own". Closing that gap needs a probe in the guest process; the vendored
-//       substrate has no such hook, so it is stated here rather than papered over.
+//       on its own". Closing that gap needs a probe in the guest process; the guest
+//       substrate has no such hook yet, so it is stated here rather than papered over.
 //
 //    2. The user switch. "Bypass tweaks for the next launch" is always available, and
 //       is what the banner offers. This one always works.
 //
 //  The lever is real: `GuestAppInfo.dontLoadTweakLoader` / `dontInjectTweakLoader` are
-//  persisted to the guest's `GuestAppInfo.plist` and read by `LCBootstrap.m` at launch
-//  (lines 653-701) to decide whether to dlopen `TweakLoader.dylib` and patch the
+//  persisted to the guest's `GuestAppInfo.plist` and read by `KlyxGuestLoader.m` at launch
+//  to decide whether to dlopen `TweakLoader.dylib` and patch the
 //  executable. Both are set here; they are restored when Safe Mode is switched off.
 //
 
@@ -218,7 +218,7 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
     // MARK: - The engine lever
     //
     // Both flags are real `GuestAppInfo` properties (GuestAppInfo.h:33-34). Setting them and
-    // calling `-save` rewrites the guest's GuestAppInfo.plist, which `LCBootstrap.m` reads
+    // calling `-save` rewrites the guest's GuestAppInfo.plist, which `KlyxGuestLoader.m` reads
     // on the next launch.
     private func applySafeModeToGuest(_ bundleID: String, enabled: Bool) {
         var patched = 0
@@ -242,7 +242,7 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
         for info in live + disk {
             info.dontLoadTweakLoader = enabled
             info.dontInjectTweakLoader = enabled
-            info.save()          // rewrites GuestAppInfo.plist, which LCBootstrap reads
+            info.save()          // rewrites GuestAppInfo.plist, which KlyxGuestLoader reads
             patched += 1
         }
         NSLog("[KlyxSign] Safe Mode: tweak injection %@ for %d copy/copies of %@",

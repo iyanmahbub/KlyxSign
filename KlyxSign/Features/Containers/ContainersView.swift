@@ -15,7 +15,7 @@ import SwiftUI
 struct ContainersView: View {
     @EnvironmentObject private var deps: DependencyContainer
     @State private var showingImportSheet = false
-    @State private var showingVendoredList = false
+    @State private var showingRuntimeList = false
     @State private var showingQRScanner = false
     @State private var showingDirectURL = false
     @State private var directURL = ""
@@ -29,11 +29,11 @@ struct ContainersView: View {
 
     private var flaggedCrashRecords: [TweakCrashGuardRecord] { deps.tweakCrashGuard.flaggedRecords() }
 
-    /// The two chrome roots (vendored runtime list vs. guest cards) unify here so
+    /// The two chrome roots (runtime list vs. guest cards) unify here so
     /// the navigation-stack modifiers apply to one concrete opaque type.
     @ViewBuilder
     private var rootContent: some View {
-        if showingVendoredList {
+        if showingRuntimeList {
             deps.screens.containersScreen()
         } else {
             guestCardsList
@@ -45,11 +45,11 @@ struct ContainersView: View {
         ToolbarItem(placement: .topBarLeading) {
             if !guests.isEmpty {
                 Button {
-                    showingVendoredList.toggle()
+                    showingRuntimeList.toggle()
                 } label: {
                     Label(
-                        showingVendoredList ? "Guest Cards" : "Runtime View",
-                        systemImage: showingVendoredList ? "rectangle.grid.1x2" : "slider.horizontal.3"
+                        showingRuntimeList ? "Guest Cards" : "Runtime View",
+                        systemImage: showingRuntimeList ? "rectangle.grid.1x2" : "slider.horizontal.3"
                     )
                 }
             }

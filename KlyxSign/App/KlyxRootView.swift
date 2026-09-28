@@ -3,7 +3,7 @@
 //  KlyxSign
 //
 //  The four-tab workspace. Tab selection is owned by KlyxWorkspace, not by
-//  AppState.tab (4 tabs) or SharedModel.selectedTab (LiveContainer's own tabs),
+//  AppState.tab (4 tabs) or the guest runtime's own selected tab,
 //  so neither integrated view can fight the host for selection.
 //
 //  This file is also the single place the integrated environment is set up. The feature

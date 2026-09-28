@@ -19,7 +19,7 @@
 //                                          legacy aliases: library -> containers,
 //                                          certificates -> settings
 //    klyxsign://transfer                    start the local uploader
-//    klyxsign://source?url=<https url>      subscribe an AltStore-style source
+//    klyxsign://source?url=<https url>      subscribe a repository source feed
 //                                          (the altdirect.app hand-off shape) and
 //                                          open Discover
 //    anything else                          AppState.handleOpen(url)

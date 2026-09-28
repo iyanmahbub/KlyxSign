@@ -3,7 +3,7 @@
 //  KlyxSign
 //
 //  Enumerates guest `.app` bundles across both private (`Documents/Applications`)
-//  and shared (`LiveContainer/Applications`) container directories without requiring
+//  and shared (`Guest/Applications`) container directories without requiring
 //  the UI store to have already scanned disk.
 //
 

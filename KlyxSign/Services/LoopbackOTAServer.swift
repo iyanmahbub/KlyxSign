@@ -10,12 +10,12 @@
 //  packages in chunks without buffering them in memory.
 //
 //  The listener binds the loopback interface only and uses an ephemeral port,
-//  so it cannot collide with the vendored InstallServer (which owns the
+//  so it cannot collide with the in-process install server (which owns the
 //  settings serverPort) and is unreachable from the LAN. The per-serve token
 //  in the manifest/IPA URLs is defence in depth on top of loopback binding.
 //
 //  This is a deliberately small HTTP/1.1 implementation over Network.framework,
-//  matching LocalTransferService's posture: no vendored server dependency.
+//  matching LocalTransferService's posture: no third-party server dependency.
 
 import Foundation
 import Network
