@@ -8,7 +8,7 @@
 //  saved-copy badge is driven by `CatalogSourceHealth.isSavedCopy`.
 //
 //  Note: the file/type are named `SourcesTab`, not `SourcesView`, because the
-//  integrated LiveContainer screen owns `SourcesView` and the arch checker forbids
+//  integrated guest-runtime screen owns its own sources list and the arch checker forbids
 //  Features from naming it.
 //
 
@@ -193,7 +193,7 @@ struct SourcesTab: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Add a source")
                     .font(.headline)
-                Text("AltStore / KlyxSign feeds (`.json`), or a GitHub shorthand like `github:owner/repo`.")
+                Text("KlyxSign `.json` feeds, or a GitHub shorthand like `github:owner/repo`.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

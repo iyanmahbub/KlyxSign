@@ -2,7 +2,7 @@
 //  RepositoryCatalogMerger.swift
 //  KlyxSign/Services
 //
-//  Pure AltStore / SideStore / Feather / ESign JSON feed parser, `bundleIdentifier`
+//  Pure KlyxSign repository JSON feed parser, `bundleIdentifier`
 //  deduplication, semantic version ranking, and category inference for
 //  `RepositoryCatalogService`.
 //
@@ -75,7 +75,7 @@ extension RepositoryCatalogService {
         var sourceName: String
     }
 
-    /// Parses AltStore / SideStore / Feather / ESign JSON repository feeds into normalized
+    /// Parses KlyxSign repository JSON feeds into normalized
     /// app entries preserving every version offering and optional SHA-256 checksum.
     nonisolated static func parseFeedData(_ data: Data,
                                           sourceID: String,

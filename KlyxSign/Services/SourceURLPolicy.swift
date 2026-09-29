@@ -16,7 +16,7 @@ enum SourceURLPolicy {
     }
 
     /// `github:owner/repo` and `github:owner/repo@tag` expand to the release-asset
-    /// feed GitHub serves for AltStore-style repositories:
+    /// feed GitHub serves for KlyxSign repositories:
     ///   github:owner/repo          -> releases/latest/download/source.json
     ///   github:owner/repo@v1.2.3   -> releases/download/v1.2.3/source.json
     /// Returns nil when the input is not a shorthand. Only `http(s)` output is

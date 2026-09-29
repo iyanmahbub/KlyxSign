@@ -2,7 +2,8 @@
 //  CatalogSourcesManagerView.swift
 //  KlyxSign/Features/Discover
 //
-//  Native first-party AltStore-compatible repository subscription manager.
+//  Native first-party JSON repository subscription manager for the
+//  interoperable repository feed schema published by KlyxSign.
 //  Communicates exclusively through `RepositoryCatalogPort`.
 //
 
@@ -73,7 +74,7 @@ struct CatalogSourcesManagerView: View {
         } header: {
             Text("Subscribe to Source")
         } footer: {
-            Text("Supports AltStore and SideStore JSON repository feeds over HTTPS.")
+            Text("Supports the interoperable KlyxSign JSON repository feed over HTTPS.")
         }
     }
 

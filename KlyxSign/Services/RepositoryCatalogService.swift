@@ -3,7 +3,7 @@
 //  KlyxSign
 //
 //  `RepositoryCatalogPort` over KlyxSign's repository model with multi-source
-//  AltStore / ESign / Feather JSON feed parsing, per-source fault isolation,
+//  KlyxSign JSON feed parsing, per-source fault isolation,
 //  category inference, and `bundleIdentifier`-based deduplication.
 //
 //  Mutable feed caches, deduplication state, and concurrent network fetches live
