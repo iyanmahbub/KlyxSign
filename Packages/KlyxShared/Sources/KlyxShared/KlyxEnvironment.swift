@@ -106,7 +106,7 @@ public enum KlyxPaths {
     /// Scratch space for unpacking before install.
     public static var work: URL { dir("Work", in: fm.temporaryDirectory) }
 
-    /// LiveContainer-style guest container storage, inside the app group so the
+    /// Guest-runtime container storage, inside the app group so the
     /// Core/KlyxGuestRuntime and the LiveProcess extension can see the same files.
     public static var containers: URL {
         if let group = Klyx.appGroupContainer {

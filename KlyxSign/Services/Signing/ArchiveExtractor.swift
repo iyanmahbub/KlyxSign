@@ -2,7 +2,7 @@
 //  ArchiveExtractor.swift
 //  KlyxSign/Services/Signing
 //
-//  Clean-room archive engine for `.ipa` / `.zip` packages (backed by hardened
+//  First-party archive engine for `.ipa` / `.zip` packages (backed by hardened
 //  C11 `KlyxZip`) and Debian `.deb` tweak archives (`!<arch>\n` + `data.tar`
 //  compressed with gzip, xz/lzma via Apple `Compression`, or Zstandard via
 //  `ZstandardDecoder`).

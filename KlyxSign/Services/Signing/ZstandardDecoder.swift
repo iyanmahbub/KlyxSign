@@ -2,7 +2,7 @@
 //  ZstandardDecoder.swift
 //  KlyxSign/Services/Signing
 //
-//  Clean-room RFC 8878 Zstandard frame, literals, and sequence decompressor
+//  First-party RFC 8878 Zstandard frame, literals, and sequence decompressor
 //  for modern `.deb` (`data.tar.zst`) tweak packages on iOS 16.0+.
 //
 

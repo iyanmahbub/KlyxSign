@@ -5,7 +5,7 @@
 //
 //  Zero-dependency Foundation-only domain contracts, DTOs, errors, and capability ports.
 //  Swift's compiler enforces that nothing here imports SwiftUI, UIKit, Security,
-//  Network, CryptoKit, or any vendored engine symbol.
+//  Network, CryptoKit, or any engine symbol.
 //
 
 import PackageDescription

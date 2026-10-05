@@ -2,7 +2,7 @@
 //  SRP6aCrypto.swift
 //  KlyxSign/Services/Signing
 //
-//  Clean-room RFC 5054 (2048-bit group) / Apple GrandSlam SRP-6a client math
+//  First-party RFC 5054 (2048-bit group) / Apple GrandSlam SRP-6a client math
 //  and CommonCrypto/CryptoKit symmetric helpers (`AES-CBC`, `AES-GCM`, `HMAC-SHA256`).
 //
 

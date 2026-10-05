@@ -389,7 +389,7 @@ public struct SignedAppSummary: Identifiable, Hashable, Sendable {
 }
 
 /// What an app bundle's Info.plist says it is. The ecosystem calls this "looking
-/// inside an IPA" (IPALens, ipatool); here it is the shared answer every consumer
+/// inside an IPA"; here it is the shared answer every consumer
 /// of that question uses instead of re-reading the plist.
 public struct IPAMetadataSummary: Hashable, Sendable {
     public var bundleID: String

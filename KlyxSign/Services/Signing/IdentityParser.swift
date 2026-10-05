@@ -2,7 +2,7 @@
 //  IdentityParser.swift
 //  KlyxSign/Services/Signing
 //
-//  Clean-room `.p12` PKCS#12 importer (`SecPKCS12Import`), X.509 certificate
+//  First-party `.p12` PKCS#12 importer (`SecPKCS12Import`), X.509 certificate
 //  metadata inspector, `.mobileprovision` CMS XML plist extractor, and SRP-6a
 //  modular arithmetic helper on iOS 16.0+.
 //

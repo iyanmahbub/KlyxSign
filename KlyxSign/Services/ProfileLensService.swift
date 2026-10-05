@@ -3,8 +3,7 @@
 //  KlyxSign
 //
 //  The "look inside" lens: two small, pure inspectors for the artifacts the
-//  sideloading ecosystem keeps shipping tools for (IPALens, ipatool, pyzule,
-//  zsign all lead with them):
+//  the standard on-device inspection surfaces every signer needs:
 //
 //    * an app bundle's Info.plist -> what the IPA actually is;
 //    * a .mobileprovision blob -> who signed for what, and until when.

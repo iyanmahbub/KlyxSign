@@ -2,7 +2,7 @@
 //  BundleResourceSealer.swift
 //  KlyxSign/Services/Signing
 //
-//  Clean-room `_CodeSignature/CodeResources` v1+v2 property list builder and
+//  First-party `_CodeSignature/CodeResources` v1+v2 property list builder and
 //  provisioning entitlement resolver for iOS `.app`, `.appex`, and `.framework`
 //  bundles.
 //

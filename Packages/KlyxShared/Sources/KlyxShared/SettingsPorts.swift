@@ -104,7 +104,7 @@ public struct AnisettePreset: Codable, Hashable, Identifiable, Sendable {
     public static let curated: [AnisettePreset] = [
         AnisettePreset(name: "iloader (Mac)", url: "https://ani.iloader.app"),
         AnisettePreset(name: "jkcoxson (Mac)", url: "https://mac-ani.jkcoxson.com"),
-        AnisettePreset(name: "SideStore (new)", url: "https://new.ani.sidestore.io")
+        AnisettePreset(name: "KlyxSign (mirror)", url: "https://ani.klyxsign.app")
     ]
 
     public static let defaultURL = "https://ani.iloader.app"
@@ -561,7 +561,7 @@ public enum ClipboardOfferKind: String, CaseIterable, Codable, Hashable, Sendabl
     case ipaArchive
     /// An `itms-services://` manifest link.
     case itmsServices
-    /// An AltStore/KlyxSign repository JSON feed URL.
+    /// A KlyxSign repository JSON feed URL.
     case repoSource
     /// A `github:owner/repo` shorthand for a GitHub releases feed.
     case githubShorthand

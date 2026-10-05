@@ -2,7 +2,7 @@
 //  CMSBuilder.swift
 //  KlyxSign/Services/Signing
 //
-//  Clean-room ASN.1 DER encoder for Apple CoreEntitlements DER v1 blobs
+//  First-party ASN.1 DER encoder for Apple CoreEntitlements DER v1 blobs
 //  (`CSMAGIC_EMBEDDED_DER_ENTITLEMENTS`), RFC 5652 detached CMS `SignedData`
 //  (`CSMAGIC_BLOBWRAPPER`), PKCS#10 Certificate Signing Requests, and X.509v3
 //  certificate structures on iOS 16.0+.

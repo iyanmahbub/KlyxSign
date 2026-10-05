@@ -2,7 +2,7 @@
 //  CodeSignerService.swift
 //  KlyxSign/Services/Signing
 //
-//  Clean-room Apple Mach-O & iOS bundle code-signing engine (`CodeDirectory`
+//  First-party Apple Mach-O & iOS bundle code-signing engine (`CodeDirectory`
 //  v20400, 4096-byte page SHA-256 hashes, special slots -1/-2/-3/-5/-7,
 //  detached RFC 5652 CMS `SignedData`, tweak `.dylib`/`.deb` injection, and
 //  inside-out bundle signing `.dylib` -> `.framework` -> `.appex` -> `.app`).

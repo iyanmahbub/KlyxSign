@@ -244,7 +244,7 @@ public struct CatalogAppOffering: Identifiable, Codable, Equatable, Hashable, Se
     }
 }
 
-/// Unified app entry collapsed across all enabled AltStore / ESign / Feather JSON feeds
+/// Unified app entry collapsed across all enabled KlyxSign JSON feeds
 /// by `bundleIdentifier`, ranked with the highest semantic version as `defaultOffering`.
 public struct CatalogAppEntry: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var bundleIdentifier: String

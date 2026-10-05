@@ -2,7 +2,7 @@
 //  ZstandardTables.swift
 //  KlyxSign/Services/Signing
 //
-//  Clean-room RFC 8878 Finite State Entropy (FSE) & canonical Huffman table
+//  First-party RFC 8878 Finite State Entropy (FSE) & canonical Huffman table
 //  decoders plus reverse bitstream reader for Zstandard (`data.tar.zst`).
 //
 
