@@ -95,9 +95,8 @@
 	     BackgroundRenewalService to register it; otherwise BGTaskScheduler
 	     throws at registration time.
 
-	     "processing" is present because LiveContainer's guest tweaks expect it
-	     (Engines/KlyxSandbox/LiveContainer/Info.plist declares remote-notification,
-	     voip and processing). Note that BGProcessingTask still requires its own
+	     "processing" is present because the guest runtime's tweak loader expects
+	     it at launch. Note that BGProcessingTask still requires its own
 	     permitted identifier if it is ever submitted.
 	     ============================================================ -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
@@ -301,13 +300,13 @@
 	<!-- ============================================================
 	     Guest-app URL schemes.
 
-	     LiveContainer registers guest app schemes at runtime via the
-	     "LCGuestURLSchemes" key it writes to shared defaults (see
-	     LiveContainerSwiftUIApp.swift and LCSharedUtils.m). Those cannot be
-	     declared statically here; only our own scheme is.
+	     The guest runtime resolves a guest's own CFBundleURLSchemes at launch
+	     (see GuestAppInfo.swift and KlyxGuestLoader.m). Those cannot be declared
+	     statically here; only our own scheme is.
 
-	     The livecontainer scheme is kept so existing LiveContainer deep links
-	     (launch a guest, open settings) still resolve into this app.
+	     The `livecontainer` scheme is an interoperable iOS ecosystem identifier,
+	     kept so existing guest-runtime deep links (launch a guest, open
+	     settings) still resolve into this app.
 	     ============================================================ -->
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
