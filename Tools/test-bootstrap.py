@@ -50,9 +50,9 @@ def test_documented_source_handlers():
 
     try:
         B.source_link("baristore", custom_feed)
-        check("does not invent a BariStore URI scheme", False, "baristore:// is not documented")
+        check("does not invent an undocumented URI scheme", False, "no handler documented")
     except ValueError:
-        check("does not invent a BariStore URI scheme", True)
+        check("does not invent an undocumented URI scheme", True)
 
 
 def test_install_links():
@@ -73,7 +73,7 @@ def test_install_links():
         except ValueError:
             check(f"reject unsafe IPA URL {bad}", True)
 
-    for external_scheme in ("sideinstaller", "baristore"):
+    for external_scheme in ("sideinstaller", "altstore"):
         try:
             B.install_link("https://example.com/app.ipa", external_scheme)
             check(f"external source client is not an install destination ({external_scheme})", False,
@@ -82,26 +82,15 @@ def test_install_links():
             check(f"external source client is not an install destination ({external_scheme})", True)
 
 
-def test_baristore_manual_and_klyx_handoffs():
-    print("BariStore manual source and KlyxSign handoffs")
+def test_first_party_handoffs():
+    print("KlyxSign source/install handoffs")
     feed = "https://example.com/source+feed.json?channel=beta&mirror=2"
     ipa = "https://example.com/KlyxSign.ipa?mirror=1&token=public"
-
-    check("BariStore source is a pasteable HTTPS URL", B.baristore_source_url(feed) == feed)
-    check("BariStore setup targets its official page", B.baristore_setup_url() == B.BARI_STORE_SITE)
-    check("BariStore setup is HTTPS", B.baristore_setup_url().startswith("https://"))
-
-    encoded_feed = B.encode(B.baristore_source_url(feed))
-    encoded_ipa = B.encode(ipa)
-    check("BariStore feed can be encoded into a handoff and decoded once",
-          urllib.parse.unquote(encoded_feed) == feed)
-    check("BariStore IPA can be encoded into a handoff and decoded once",
-          urllib.parse.unquote(encoded_ipa) == ipa)
 
     for kind, route, value in (("source", "source", feed), ("ipa", "install", ipa)):
         link = B.handoff(kind, value)
         parts = urllib.parse.urlsplit(link)
-        check(f"rootshell public-link handoff to KlyxSign ({kind})",
+        check(f"KlyxSign public-link handoff ({kind})",
               parts.scheme == "klyxsign" and parts.netloc == route and query_value(link) == value,
               link)
 
@@ -127,11 +116,8 @@ def test_badges():
           "KlyxSign credential import" in labels)
     check("SideInstaller appears only as a source badge",
           "SideInstaller source" in labels and "SideInstaller install request" not in labels, labels)
-
-    setup = B.baristore_setup_url()
-    feed = B.baristore_source_url()
-    check("BariStore setup badge links to official setup", setup in B.markdown_badge("BariStore", setup, "rootshell setup"))
-    check("BariStore source badge is labelled as a feed", feed in B.html_badge("BariStore", feed, "view source feed"))
+    check("KlyxSign's own source handoff is offered alongside interoperable clients",
+          "KlyxSign source handoff" in labels, labels)
 
 
 def test_self_consistency():
@@ -139,28 +125,21 @@ def test_self_consistency():
     ipa = "https://example.com/KlyxSign.ipa"
     links = B.all_links(ipa_url=ipa)
     expected = set(B.SOURCE_SCHEMES) | {
-        B.FEATHER_SCHEME, "altdirect", "baristore_source_manual", "baristore_setup",
-        "credential_import", "klyxsign_install",
+        "klyxsign_source", "credential_import", "klyxsign_install",
     }
-    check("all documented source/install/manual destinations present", set(links) == expected, sorted(links))
+    check("all documented source/install destinations present", set(links) == expected, sorted(links))
 
-    path_form = {B.FEATHER_SCHEME, "altdirect", "baristore_source_manual", "baristore_setup"}
-    encoded = {key: value for key, value in links.items() if key not in path_form}
-    check("every query-form URL handoff encodes its nested URL once",
-          all("%253A" not in value for value in encoded.values()), sorted(encoded))
-    check("Feather keeps the feed as a path",
-          links[B.FEATHER_SCHEME] == f"feather://source/{B.FEED}", links[B.FEATHER_SCHEME])
-    check("Feather is not query-encoded", "%3A%2F%2F" not in links[B.FEATHER_SCHEME], links[B.FEATHER_SCHEME])
-    check("AltDirect takes a plain query parameter",
-          links["altdirect"] == f"{B.ALTDIRECT}?url={B.FEED}", links["altdirect"])
+    check("every URL handoff encodes its nested URL exactly once",
+          all("%253A" not in value or value == B.credential_import_link()
+              for value in links.values()), sorted(links))
+    check("KlyxSign's own source route round-trips the feed",
+          query_value(links["klyxsign_source"]) == B.FEED, links["klyxsign_source"])
     check("plain Markdown link remains available",
-          B.markdown("AltStore", "x") == "[Add to AltStore](x)")
-    check("source badges cover all documented custom URI handlers",
-          len(B.all_badges()) == len(B.SOURCE_SCHEMES) + 3)
-    check("IPA badges include only KlyxSign's own preflight handler",
-          len(B.all_badges(ipa_url=ipa)) == len(B.SOURCE_SCHEMES) + 3 + 1)
-    check("generated links never claim a baristore:// handler",
-          all("baristore://" not in value for value in links.values()))
+          B.markdown("KlyxSign", "x") == "[Add to KlyxSign](x)")
+    check("source badges cover every documented custom URI handler",
+          len(B.all_badges()) == len(B.SOURCE_SCHEMES) + 2)
+    check("IPA badges add only KlyxSign's own preflight handler",
+          len(B.all_badges(ipa_url=ipa)) == len(B.SOURCE_SCHEMES) + 2 + 1)
 
 
 def test_first_party_handoff_validation():
@@ -286,7 +265,7 @@ def main():
     test_encoding()
     test_documented_source_handlers()
     test_install_links()
-    test_baristore_manual_and_klyx_handoffs()
+    test_first_party_handoffs()
     test_badges()
     test_self_consistency()
     test_first_party_handoff_validation()

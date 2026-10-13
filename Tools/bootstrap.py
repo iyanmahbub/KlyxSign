@@ -2,11 +2,18 @@
 """
 bootstrap.py -- verified one-tap links and copyable badges for KlyxSign.
 
-Query-form values that contain a nested URL are percent-encoded exactly once. SideInstaller
-has a documented `sideinstaller://source` handler and appears here only as an optional source
-client. BariStore's current rootshell build has no documented `baristore://` handler, so the
-generator provides its official setup page and plain HTTPS feed URL for manual entry instead
-of inventing a custom URL scheme.
+KlyxSign's own routes are the primary handoff (`klyxsign://source`,
+`klyxsign://install`, `klyxsign://import-cert`). Two other groups appear here:
+
+* Interoperable iOS URL schemes that other clients document and that a user may
+  already have installed (`altstore://`, `sidestore://`, `livecontainer://`).
+  These are protocol identifiers, not credits: each is used only to hand a feed
+  URL to an app the user chose to install.
+* Plain HTTPS destinations, which need no scheme at all.
+
+Query-form values that contain a nested URL are percent-encoded exactly once.
+The generator never invents a custom scheme; if a client documents no handler it
+is represented by its HTTPS feed or setup page instead.
 """
 
 import html
@@ -15,11 +22,9 @@ import urllib.parse
 REPO = "raynmahbub/KlyxSign"
 PAGES = "https://raynmahbub.github.io/KlyxSign/"
 FEED = PAGES + "source.json"
-BARI_STORE_SITE = "https://barismd.github.io/BariStore/"
-ROOTSHELL_APP_STORE = "https://apps.apple.com/app/id6755794662"
-LOCALDEVVPN_APP_STORE = "https://apps.apple.com/app/id6755608044"
 
-# These apps document the `<scheme>://source?url=<feed>` route.
+# Interoperable iOS ecosystem URL schemes. `<scheme>://source?url=<feed>` is the
+# documented route for each of these clients; KlyxSign never depends on one.
 SOURCE_SCHEMES = {
     "altstore": "AltStore",
     "sidestore": "SideStore",
@@ -32,9 +37,6 @@ SOURCE_SCHEMES = {
 INSTALL_SCHEMES = {
     "klyxsign": "KlyxSign",
 }
-
-FEATHER_SCHEME = "feather"
-ALTDIRECT = "https://altdirect.app/"
 
 
 def encode(url):
@@ -68,20 +70,6 @@ def source_link(scheme, feed=FEED):
     return f"{scheme}://source?url={encode(feed)}"
 
 
-def feather_link(feed=FEED):
-    """`feather://source/<feed>` -- Feather intentionally takes the feed in the path."""
-    if not _public_https_url(feed):
-        raise ValueError("the source feed must be a public HTTPS URL")
-    return f"{FEATHER_SCHEME}://source/{feed}"
-
-
-def altdirect_link(feed=FEED):
-    """AltDirect's public redirect page accepts the feed as a plain query parameter."""
-    if not _public_https_url(feed):
-        raise ValueError("the source feed must be a public HTTPS URL")
-    return f"{ALTDIRECT}?url={feed}"
-
-
 def install_link(ipa_url, scheme="klyxsign"):
     """Request installation/inspection of an IPA hosted at a public HTTPS URL."""
     if scheme not in INSTALL_SCHEMES:
@@ -91,18 +79,6 @@ def install_link(ipa_url, scheme="klyxsign"):
         raise ValueError("the IPA must use a public HTTPS URL without credentials, "
                          "whitespace or a fragment")
     return f"{scheme}://install?url={encode(ipa_url)}"
-
-
-def baristore_source_url(feed=FEED):
-    """HTTPS feed URL to paste into BariStore's source manager (not a URI handler)."""
-    if not _public_https_url(feed):
-        raise ValueError("the source feed must be a public HTTPS URL")
-    return feed
-
-
-def baristore_setup_url():
-    """Official BariStore install/setup page for its rootshell + LocalDevVPN workflow."""
-    return BARI_STORE_SITE
 
 
 def credential_import_link():
@@ -120,40 +96,37 @@ def handoff(kind, url):
     return f"klyxsign://{route}?url={encode(url)}"
 
 
-def markdown(store_name, link):
+def markdown(client_name, link):
     """A plain Markdown link for a README or a chat message."""
-    return f"[Add to {store_name}]({link})"
+    return f"[Add to {client_name}]({link})"
 
 
-def badge_image_url(store_name, action="add source"):
-    """Shields.io badge image URL; no store URL is embedded in the image request."""
-    label = urllib.parse.quote(store_name.replace(" ", "_"), safe="-_()")
+def badge_image_url(client_name, action="add source"):
+    """Shields.io badge image URL; no client URL is embedded in the image request."""
+    label = urllib.parse.quote(client_name.replace(" ", "_"), safe="-_()")
     message = urllib.parse.quote(action.replace(" ", "_"), safe="-_")
     return f"https://img.shields.io/badge/{label}-{message}-f43f5e"
 
 
-def markdown_badge(store_name, link, action="add source"):
+def markdown_badge(client_name, link, action="add source"):
     """Copyable Markdown image badge that links to the given handoff or setup URL."""
-    image = badge_image_url(store_name, action)
-    alt = f"{action.title()} with {store_name}"
+    image = badge_image_url(client_name, action)
+    alt = f"{action.title()} with {client_name}"
     return f"[![{alt}]({image})]({link})"
 
 
-def html_badge(store_name, link, action="add source"):
+def html_badge(client_name, link, action="add source"):
     """Copyable HTML image badge that links to the given handoff or setup URL."""
-    image = html.escape(badge_image_url(store_name, action), quote=True)
+    image = html.escape(badge_image_url(client_name, action), quote=True)
     target = html.escape(link, quote=True)
-    alt = html.escape(f"{action.title()} with {store_name}", quote=True)
+    alt = html.escape(f"{action.title()} with {client_name}", quote=True)
     return f'<a href="{target}"><img src="{image}" alt="{alt}"></a>'
 
 
 def all_links(feed=FEED, ipa_url=None):
     """Return the KlyxSign feed, neutral credential route and compatible source destinations."""
     out = {scheme: source_link(scheme, feed) for scheme in SOURCE_SCHEMES}
-    out[FEATHER_SCHEME] = feather_link(feed)
-    out["altdirect"] = altdirect_link(feed)
-    out["baristore_source_manual"] = baristore_source_url(feed)
-    out["baristore_setup"] = baristore_setup_url()
+    out["klyxsign_source"] = handoff("source", feed)
     out["credential_import"] = credential_import_link()
     if ipa_url:
         for scheme in INSTALL_SCHEMES:
@@ -168,13 +141,11 @@ def all_badges(feed=FEED, ipa_url=None):
         link = source_link(scheme, feed)
         snippets.append((f"{name} source", markdown_badge(name, link), html_badge(name, link)))
 
-    manual_feed = baristore_source_url(feed)
-    snippets.append(("BariStore source URL (manual)",
-                     markdown_badge("BariStore", manual_feed, "view source feed"),
-                     html_badge("BariStore", manual_feed, "view source feed")))
-    setup = baristore_setup_url()
-    snippets.append(("BariStore setup", markdown_badge("BariStore", setup, "rootshell setup"),
-                     html_badge("BariStore", setup, "rootshell setup")))
+    own_source = handoff("source", feed)
+    snippets.append(("KlyxSign source handoff",
+                     markdown_badge("KlyxSign", own_source, "add source"),
+                     html_badge("KlyxSign", own_source, "add source")))
+
     credential_import = credential_import_link()
     snippets.append(("KlyxSign credential import",
                      markdown_badge("KlyxSign", credential_import, "import signing credentials"),
@@ -191,16 +162,12 @@ def all_badges(feed=FEED, ipa_url=None):
 def main():
     print(f"feed    {FEED}")
     print()
+    print(f"{'KlyxSign source':<30} {handoff('source', FEED)}")
     for scheme, name in SOURCE_SCHEMES.items():
         print(f"{name:<30} {source_link(scheme)}")
-    print(f"{'Feather':<30} {feather_link()}")
-    print(f"{'AltDirect':<30} {altdirect_link()}")
-    print(f"{'BariStore source (manual)':<30} {baristore_source_url()}")
-    print(f"{'BariStore setup':<30} {baristore_setup_url()}")
     print(f"{'KlyxSign credential import':<30} {credential_import_link()}")
     print("  SideInstaller is an optional source client; this generator does not expose it as an install destination.")
-    print("  BariStore runs in rootshell; connect LocalDevVPN. Paste the feed URL in its source manager.")
-    print("  Open Minis was removed from the App Store; this is not its frozen Minis workflow.")
+    print("  Custom schemes are handed to an already installed client; the HTTPS feed needs no app at all.")
     print()
 
     example = f"https://github.com/{REPO}/releases/latest/download/KlyxSign.ipa"
@@ -208,17 +175,8 @@ def main():
         print(f"{'KlyxSign preflight':<30} {install_link(example, scheme)}")
     print("\nCopyable Markdown and HTML badges:")
     for label, markdown_snippet, html_snippet in all_badges(ipa_url=example):
-        print(f"\n{label}\nMarkdown: {markdown_snippet}\nHTML:     {html_snippet}")
+        print(f"\n{label}\n  {markdown_snippet}\n  {html_snippet}")
 
 
 if __name__ == "__main__":
-    import sys
-    if len(sys.argv) == 1:
-        main()
-    elif len(sys.argv) == 4 and sys.argv[1] == "handoff":
-        try:
-            print(handoff(sys.argv[2], sys.argv[3]))
-        except ValueError as exc:
-            sys.exit(str(exc))
-    else:
-        sys.exit("usage: bootstrap.py [handoff source|ipa PUBLIC_HTTPS_URL]")
+    main()
