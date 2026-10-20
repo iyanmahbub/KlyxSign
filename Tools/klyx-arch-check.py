@@ -13,12 +13,11 @@ R1  KlyxSign/Features/** and Packages/KlyxDesignSystem/Sources/** may import onl
     Foundation, SwiftUI, Combine, KlyxShared, KlyxDesignSystem, and similarly generic
     SDK modules. No engine header, no CryptoKit, no UIKit-only escape hatches, no
     `AppState`/`DataManager`/`LC*`.
-R2  Those same layers may not name any engine or system-service symbol: AppState,
-    DataManager, LCAppInfo, LCAppModel, LCAppListView, SourcesView, LibraryView,
-    CertificatesView, SettingsView (vendored), LCUtils, LCPath, SayoCore, sayo_*,
-    KlyxSignerShim, Theme, KlyxSignerUI/Sources file names, BackgroundRenewalService,
-    CertificateSyncService, LocalTransferService, SmartInstallRouter,
-    EncryptedVaultService, LibraryService, RepositoryCatalogService, ...
+R2  Those same layers may not name a concrete service, engine or composition type:
+    AppState, DataManager, the guest-runtime internals, the ScreenFactory-owned view
+    roots, BackgroundRenewalService, CertificateSyncService, LocalTransferService,
+    SmartInstallRouter, EncryptedVaultService, LibraryService,
+    RepositoryCatalogService, and every design token owned by the host.
 R3  Those layers may not touch the file system or the keychain directly:
     FileManager, UserDefaults, Keychain, SecItem*, UIApplication.
 R4  Every port protocol declared in the five cohesive KlyxShared port files and
@@ -51,8 +50,8 @@ R9  Every port member a strict layer calls exists on the protocol (see R7), and 
     *adapter* satisfies its protocol's declared members. R9 checks the second half by
     reading each implementation and confirming it declares each requirement. It cannot
     check signatures, but it does catch an adapter written against an invented API —
-    which happened here: SigningEngineService called `KlyxSignerShim.isSigningAvailable()`
-    and `signIPA(_:certificateID:)`, neither of which exists. The real type is `ZSigner`.
+    which happened here: a service called members that no adapter declares, so the
+    port and its implementation had silently drifted apart.
 R8b `minOS` in `docs/site/source.json`, `KLYX.minimumOS` in `docs/site/app.js`, the
     static "iOS X+" strings in `docs/site/index.html`, and the `"minOS"` the release
     workflow writes into `source.json` must all equal `project.yml`'s deploymentTarget.
@@ -96,22 +95,21 @@ PORTS_FILES = [
 ENV_FILE = "Packages/KlyxShared/Sources/KlyxShared/KlyxEnvironment.swift"
 
 FORBIDDEN_SYMBOLS = [
-    # vendored signer
-    "AppState", "CertificateImportCoordinator", "SayoCore", "SayoError", "sayo_",
-    "KlyxSignerShim", "Paths.certificates", "RepoSource", "StoredCertificate",
-    # vendored sandbox
-    "DataManager", "SharedModel", "LCAppInfo", "LCAppModel", "LCAppListView",
-    "LCSettingsView", "LCUtils", "LCSharedUtils", "LCPath", "LCAppSortManager",
-    "MultitaskManager", "DownloadHelper", "SceneDelegate",
-    # vendored views that ScreenFactory owns
+    # composition roots and host-only state
+    "AppState", "CertificateImportCoordinator", "SharedModel", "DataManager",
+    "Paths.certificates", "RepoSource", "StoredCertificate",
+    # guest-runtime internals
+    "GuestAppInfo", "GuestStore", "GuestRuntimeStore", "KlyxGuestInfo",
+    "KlyxContainerInfo", "KlyxGuestLoader",
+    # host-owned view roots that ScreenFactory composes
     "SourcesView", "LibraryView", "CertificatesView", "SettingsView",
     # host internals that must only be reached through a port
     "BackgroundRenewalService", "CertificateSyncService", "LocalTransferService",
     "SmartInstallRouter", "EncryptedVaultService", "LibraryService",
     "RepositoryCatalogService", "ContainerRuntimeService", "DeviceTransportService",
     "SigningEngineService", "CertificateService", "ScreenFactory", "InstallPlan",
-    # design tokens owned by an engine
-    "Theme", "SayoType", "BrandMark",
+    # design tokens owned by the host
+    "Theme", "BrandMark",
 ]
 
 FORBIDDEN_SYSTEM = ["FileManager", "UserDefaults", "Keychain", "SecItem",
@@ -232,8 +230,8 @@ def check_ports(failures: list[str]) -> int:
 def check_shared_is_inert(failures: list[str]) -> int:
     """R10: KlyxShared holds Foundation-only ports and constants; no I/O or engine refs."""
     inert_banned = ["FileManager", "UserDefaults", "URLSession", "UIApplication",
-                    "AppState", "DataManager", "LCAppInfo", "LCAppModel", "LCPath",
-                    "Keychain", "SecItem", "KlyxSignerShim", "ZSigner"]
+                    "AppState", "DataManager", "GuestAppInfo", "GuestStore", "GuestRuntimeStore",
+                    "Keychain", "SecItem"]
     checked = 0
     for rel in swift_files("Packages/KlyxShared/Sources"):
         checked += 1
