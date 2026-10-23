@@ -1,0 +1,80 @@
+# SwiftLint configuration for KlyxSign.
+#
+# Run:  swiftlint lint --strict          (CI runs exactly this)
+# Autofix: swiftlint --fix
+
+included:
+  - KlyxSign
+  - KlyxSignTests
+  - Packages
+  - Platform
+
+excluded:
+  - KlyxSign/Generated
+  - .build
+  - DerivedData
+
+# ---------------------------------------------------------------------------
+# Rules that are errors (build-breaking in CI via --strict)
+# ---------------------------------------------------------------------------
+opt_in_rules:
+  - empty_count
+  - explicit_init
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - legacy_objc_type
+  - modifier_order
+  - overridden_super_call
+  - redundant_nil_coalescing
+  - toggle_bool
+  - unavailable_function
+  - unowned_variable_capture
+  - yoda_condition
+
+disabled_rules:
+  # Conflicts with the Objective-C-heavy layout and SwiftUI previews.
+  - todo
+  - trailing_whitespace
+  # We intentionally keep long explanatory comments in the shims.
+  - line_length
+
+# ---------------------------------------------------------------------------
+# Thresholds
+# ---------------------------------------------------------------------------
+file_length:
+  warning: 500
+  error: 900
+
+type_body_length:
+  warning: 400
+  error: 700
+
+function_body_length:
+  warning: 90
+  error: 160
+
+cyclomatic_complexity:
+  warning: 18
+  error: 30
+
+identifier_name:
+  min_length:
+    warning: 2
+    error: 1
+  excluded:
+    - id
+    - x
+    - y
+
+nesting:
+  type_level:
+    warning: 3
+  function_level:
+    warning: 5
+
+# Protocol conformances force these short names on us.
+type_name:
+  excluded:
+    - Klyx
+
+reporter: "xcode"

@@ -6,6 +6,7 @@
 verify:
 	@if [ -n "$$(git status --porcelain)" ]; then echo 'verify requires a clean working tree'; git status --short; exit 1; fi
 	python3 Tools/klyx-arch-check.py
+	python3 Tools/verify-provenance.py
 	python3 Tools/klyx-vault-vector.py
 	python3 Tools/test-bootstrap.py
 	python3 Tools/test-archive-safety.py
