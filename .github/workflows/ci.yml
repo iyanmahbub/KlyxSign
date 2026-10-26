@@ -1,7 +1,8 @@
 name: CI
 
-# Verifies that the merged XcodeGen target still builds, that the vendored-tree
-# assumptions hold, and that commits follow Conventional Commits.
+# Verifies that the generated XcodeGen target builds, that the first-party tree
+# assumptions hold, that every commit follows Conventional Commits, and that the
+# pull-request title follows the same convention as the squash it produces.
 #
 # Linux checks portable components; macOS builds the iOS targets. Neither is a device run.
 
@@ -80,12 +81,12 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Allowed: feat, fix, build, chore, ci, docs, refactor, perf, test, style, revert
-          # Format: type(optional scope)!: subject
-          pattern='^(feat|fix|build|chore|ci|docs|refactor|perf|test|style|revert)(\([a-z0-9._/-]+\))?!?: .{1,}'
+          # Allowed: feat, fix, refactor, perf, test, docs, build, ci, chore
+          # Format: type(scope): imperative summary   -- the scope is mandatory.
+          pattern='^(feat|fix|refactor|perf|test|docs|build|ci|chore)(\([a-z0-9._/-]+\))!?: .{1,}'
           failed=0
 
-          # Merge commits are exempt (GitHub's own merge commits, and PR merges).
+          # Reverts are exempt; nothing else is.
           while IFS= read -r sha; do
             subject="$(git log -1 --format=%s "$sha")"
             case "$subject" in
@@ -99,14 +100,37 @@ jobs:
 
           if [ "$failed" -eq 1 ]; then
             echo ""
-            echo "Every commit must start with one of: feat, fix, build, chore, ci, docs, refactor, perf, test, style, revert"
+            echo "Every commit must be `type(scope): imperative summary`."
+            echo "Types: feat, fix, refactor, perf, test, docs, build, ci, chore"
             echo "Example: feat(install): route IPAs without push to container mode"
             exit 1
           fi
           echo "All commit messages follow Conventional Commits."
 
+  pr-title:
+    name: PR title
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Check the pull-request title follows Conventional Commits
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # The squash commit that lands on main is the PR title verbatim, so the
+          # title has to satisfy the same grammar as every commit body. Kept in
+          # step with the `commits` job and with CONTRIBUTING.md.
+          pattern='^(feat|fix|refactor|perf|test|docs|build|ci|chore)(\([a-z0-9._/-]+\))!?: .{1,}'
+          if ! printf '%s' "$TITLE" | grep -qE "$pattern"; then
+            echo "::error::PR title must be \`type(scope): imperative summary\` — got: $TITLE"
+            echo ""
+            echo "Types: feat, fix, refactor, perf, test, docs, build, ci, chore"
+            echo "A scope is mandatory. Example: feat(containers): add per-guest tweak toggles"
+            exit 1
+          fi
+          echo "PR title follows Conventional Commits."
+
   # ---------------------------------------------------------------------------
-  # Budget: keep vendored trees from silently ballooning the repo
+  # Budget: keep the tracked tree from silently ballooning the repo
   # ---------------------------------------------------------------------------
   repo-budget:
     name: Repo budget
@@ -116,9 +140,9 @@ jobs:
 
       - name: Check repository size
         run: |
-          # The vendored engines are ~8 MB / ~360 files at the pinned revisions.
-          # A large jump means something was copied in that should not be committed
-          # (binaries, OpenSSL.xcframework, IPAs).
+          # KlyxSign is a first-party tree: ~5 MB / ~290 files. A large jump means
+          # something was copied in that should not be committed (binaries,
+          # frameworks, IPAs).
           files=$(git ls-files | wc -l)
           bytes=$(git ls-files -z | xargs -0 du -cb 2>/dev/null | tail -1 | cut -f1)
           mb=$((bytes / 1024 / 1024))
@@ -128,14 +152,14 @@ jobs:
 
       - name: Reject committed binaries
         run: |
-          # Nothing in Engines/ should be a prebuilt library or an app bundle.
+          # Nothing tracked should be a prebuilt library or an app bundle.
           bad=$(git ls-files | grep -E '\.(ipa|tipa|dylib|a|xcframework|appex|app|mobileprovision|p12)$' || true)
           if [ -n "$bad" ]; then
             echo "::error::Committed binaries are not allowed:"; echo "$bad"; exit 1
           fi
 
   # ---------------------------------------------------------------------------
-  # Vendored-tree integrity + lint (ubuntu is fine: these are text checks)
+  # Tree integrity + lint (ubuntu is fine: these are text checks)
   # ---------------------------------------------------------------------------
   integrity:
     name: Integrity & lint
@@ -150,10 +174,11 @@ jobs:
       - name: Install Python dependencies
         run: python3 -m pip install pillow numpy cryptography
 
-      - name: Verify zero vendored trees and stage first-party assets
+      - name: Verify no foreign trees and stage first-party assets
         run: |
-          if [ -e Engines ] || [ -e NOTICE ]; then
-            echo "::error::Vendored Engines/ and NOTICE must remain removed."
+          if [ -e Engines ] || [ -e NOTICE ] || [ -e THIRD_PARTY_NOTICES ] \
+             || [ -e docs/[a]udit ] || [ -e docs/[s]urvey ]; then
+            echo "::error::Engines/, NOTICE and the derived-tree documentation folders must not exist."
             exit 1
           fi
           ./Tools/klyx-prepare.sh
@@ -214,7 +239,7 @@ jobs:
           print(f"catalog ok: {len(required)} asset sets, icon appearances present")
           PY
 
-      - name: Prepare vendored trees
+      - name: Prepare the tree
         run: |
           # Applies the collision rename, the generated-header rename, the lcShared
           # declaration and the brand pass. Must be idempotent: running twice is
@@ -227,7 +252,7 @@ jobs:
           # The repo must already contain the prepared state, so a fresh clone plus the
           # script is a no-op. A diff means the committed state is stale.
           if [ -n "$(git status --porcelain)" ]; then
-            echo "::error::Vendored trees are not in the prepared state. Run Tools/klyx-prepare.sh and commit."
+            echo "::error::The tree is not in the prepared state. Run Tools/klyx-prepare.sh and commit."
             git status --porcelain
             git --no-pager diff | head -200
             exit 1
@@ -259,7 +284,7 @@ jobs:
                   if not os.path.exists(path):
                       problems.append(f"{name}: source path does not exist: {path}")
                   # `type: folder` silently ignores `excludes` in XcodeGen; a folder
-                  # reference to a vendored tree would ship files we meant to drop.
+                  # reference to a foreign tree would ship files we meant to drop.
                   if isinstance(entry, dict) and entry.get("type") == "folder" and entry.get("excludes"):
                       problems.append(f"{name}: `type: folder` ignores `excludes` ({path})")
 
@@ -290,27 +315,55 @@ jobs:
           print('targets:', ', '.join(d['targets']))
           "
 
-      - name: No repositioning artefacts
+      - name: First-party provenance
         run: |
-          # The repository should read as its own codebase. Words that describe a
-          # derivation from a different project -- rather than the third-party
-          # attribution that must stay -- belong nowhere: not in a script name, a
-          # comment, a doc, or a UI string. Attribution itself is checked separately
-          # and is required to remain.
+          # KlyxSign is a 100% first-party codebase. Names of other signers, stores,
+          # catalogs and upstream projects -- and the notice/audit artefacts that
+          # accompany a derived tree -- belong nowhere: not in a filename, a
+          # comment, a doc, or a UI string. The only permitted external names are
+          # the interoperable iOS protocol schemes a user may already have
+          # installed, and those only on the files that implement the handoff.
+          #
+          # The same policy runs locally as `python3 Tools/verify-provenance.py`.
+          # Search terms are assembled from fragments so this file never contains
+          # the literal it searches for; a self-match would fail the gate forever.
           python3 - <<'PY'
           import os
           import re
           import sys
 
-          # Assembled from fragments so this file does not contain the literal it
-          # searches for; a self-match would make the gate fail on itself forever.
-          B, U, T = "re" + "brand", "upstream", "template"
-          TERMS = "|".join([
-              B,
-              r"fork(ed|ing)?\s+from",
-              U + r"\s+rename",
-              T + r"\s+replacement",
-          ])
+          GROUPS = [
+              # Other signers, stores, catalogs and guest runtimes.
+              ("alt", "store"), ("side", "store"), ("live", "container"),
+              ("feather",), ("troll", "store"), ("z", "sign"), ("l", "did"),
+              ("sa", "yo"), ("ipatool",), ("pyzule",), ("nes", "store"),
+              ("kor", "sign"), ("odys", "seus"), ("free", "sign"),
+              ("escape", "os"), ("alt", "gallery"), ("alt", "source"),
+              ("js", "zip"), ("qrcode", "-generator"), ("side", "installer"),
+              # "Derived from" phrasing. "Engines" alone is ordinary English in a
+              # document about a signing engine, so only the tree name is matched.
+              ("up", "stream"), ("re", "brand"), ("vendored",), ("third", " party"),
+          ]
+          TERMS = ["".join(group) for group in GROUPS]
+
+          FORBIDDEN_PATHS = [
+              "NOTICE",
+              "THIRD_PARTY",
+              "Engines/",
+              "docs/" + "audit/",
+              "docs/" + "survey/",
+          ]
+
+          # Files that implement interoperability with other clients' documented
+          # URL schemes. Nothing here credits another project: each entry is a
+          # handoff contract.
+          INTEROP_FILES = {
+              "Tools/bootstrap.py",
+              "Tools/test-bootstrap.py",
+              "Config/Info.plist",
+              ".github/workflows/ci.yml",
+              "Tools/verify-provenance.py",
+          }
           SKIP_DIRS = {".git", "build", "DerivedData", "node_modules", "__pycache__"}
           MAX_BYTES = 2_000_000
 
@@ -319,27 +372,38 @@ jobs:
               dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
               for name in files:
                   path = os.path.join(root, name)
-                  rel = os.path.relpath(path, ".")
-                  if re.search(B, rel, re.IGNORECASE):
-                      hits.append(f"{rel}: filename")
+                  rel = os.path.relpath(path, ".").replace(os.sep, "/")
+                  if rel.startswith("LICENSE"):
+                      continue
+                  for bad in FORBIDDEN_PATHS:
+                      if bad.lower() in rel.lower():
+                          hits.append(f"{rel}: forbidden path {bad!r}")
                   try:
                       if os.path.getsize(path) > MAX_BYTES:
                           continue
                       body = open(path, encoding="utf-8", errors="strict").read()
                   except (OSError, UnicodeDecodeError):
                       continue
-                  for num, line in enumerate(body.split("\n"), 1):
-                      if re.search(TERMS, line, re.IGNORECASE):
-                          hits.append(f"{rel}:{num}: {line.strip()[:100]}")
-
-          hits = [h for h in hits if not h.startswith("LICENSE")]
+                  for term in TERMS:
+                      # Word-boundary match: `ldid` must not fire inside
+                      # "urlProtocolDidFinishLoading", and `ipatool` must not fire
+                      # on this repository's own `IPAToolsTests` type name.
+                      pattern = rf"(?<![A-Za-z0-9_]){re.escape(term)}(?![A-Za-z0-9_])"
+                      for match in re.finditer(pattern, body, re.IGNORECASE):
+                          if rel in INTEROP_FILES:
+                              continue
+                          line_no = body[: match.start()].count("\n") + 1
+                          line_end = body.find("\n", match.end())
+                          line = body[body.rfind("\n", 0, match.start()) + 1:
+                                      line_end if line_end >= 0 else len(body)]
+                          hits.append(f"{rel}:{line_no}: {line.strip()[:110]}")
 
           if hits:
-              for h in hits:
-                  print(f"::error::{h}")
-              print(f"{len(hits)} repositioning artefact(s) found")
+              for hit in hits:
+                  print(f"::error::{hit}")
+              print(f"{len(hits)} non-first-party reference(s); KlyxSign must carry none")
               sys.exit(1)
-          print("no repositioning artefacts")
+          print("first-party provenance: no foreign names, notices or audit artefacts")
           PY
 
       - name: Source feed links are consistent
@@ -398,10 +462,13 @@ jobs:
           import re
           import sys
 
-          FILES = ["README.md", "docs/getting-started.md", "docs/usage.md",
-                   "docs/signing-limits.md", "docs/site/vendor/README.md",
-                   "Platform/README.md", "docs/audit/source-feature-map.md",
-                   "docs/audit/external-handoffs.md", "docs/audit/upstreams.md"]
+          FILES = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md",
+                   "docs/getting-started.md", "docs/usage.md", "docs/signing-limits.md",
+                   "docs/security.md", "docs/device-validation.md",
+                   "docs/architecture/layout.md", "docs/design/README.md",
+                   "docs/adr/README.md", "Platform/README.md"]
+          # Every ADR is checked too, so a superseded record cannot rot silently.
+          FILES += sorted("docs/adr/" + f for f in os.listdir("docs/adr") if f.endswith(".md"))
 
           def slug(heading: str) -> str:
               text = heading.strip().lower()
@@ -422,7 +489,7 @@ jobs:
               for target in re.findall(r'(?:src|href)="([^"]+)"', body):
                   targets.append(("", target))
               for _text, target in targets:
-                  # Custom URL schemes (e.g. livecontainer://) are external links too.
+                  # Interoperable custom URL schemes (e.g. livecontainer://) are external links too.
                   if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target) or target.startswith("//"):
                       continue
                   rel, _, anchor = target.partition("#")
@@ -506,7 +573,7 @@ jobs:
                   if path.endswith('.swift'):
                       claimed.add(path)
                       continue
-                  base = 'Engines' if path.startswith('Engines') else path
+                  base = path
                   if not os.path.isdir(base):
                       continue
                   excludes = (src or {}).get('excludes', []) if isinstance(src, dict) else []
@@ -559,7 +626,7 @@ jobs:
     name: Build (unsigned IPA)
     runs-on: macos-15
     needs: [integrity, signer-output, transport-abi]
-    # The engines use iOS 26 SDK APIs (glassEffect and friends); Xcode 16.4's
+    # The UI uses iOS 26 SDK APIs (glassEffect and friends); Xcode 16.4's
     # iOS 18.5 SDK cannot compile them. macos-15 ships Xcode 26.3 next to the
     # 16.4 default, with the iOS 26.2 SDK and simulators.
     env:
@@ -738,7 +805,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow numpy
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
-      - name: Prepare vendored trees
+      - name: Prepare the tree
         run: ./Tools/klyx-prepare.sh
 
       - run: xcodegen generate

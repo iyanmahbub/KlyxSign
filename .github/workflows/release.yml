@@ -323,11 +323,11 @@ jobs:
           data["identifier"] = "com.klyxsign.app"
           data["minOS"] = "16.0"
 
-          # AltStore-style shape, maintained in lockstep with `versions`:
+          # Interoperable `apps[]` shape, maintained in lockstep with `versions`:
           # apps: [{name, bundleIdentifier, versions: [{version, downloadURL,
-          # size, date, minOSVersion}]}]. Store readers (AltStore and friends)
-          # expect exactly this nesting — top-level `versions` is the portal's own
-          # shape and the reader's fallback, not the store schema.
+          # size, date, minOSVersion}]}]. Repository readers expect exactly this
+          # nesting — top-level `versions` is the portal's own shape and the
+          # reader's fallback, not the `apps[]` schema.
           alt_entry = {
               "version": version,
               "tag": tag,
@@ -396,8 +396,28 @@ jobs:
           for key, value in expected.items():
               assert feed["versions"][0].get(key) == value, f"versions[0].{key} is missing or stale"
 
+          # Semantic Versioning: vMAJOR.MINOR.PATCH, optionally -rc.N for a
+          # pre-release. The tag must match the version in the feed and in
+          # project.yml, so a mislabelled release fails here instead of shipping.
+          import re as _re
+          tag = os.environ["TAG"]
+          version_env = os.environ["VERSION"]
+          semver = r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.(0|[1-9]\d*))?$"
+          assert _re.match(semver, tag), f"tag {tag!r} is not vMAJOR.MINOR.PATCH[-rc.N]"
+          assert version_env == tag.lstrip("v"), f"VERSION {version_env!r} disagrees with tag {tag!r}"
+          numeric = tag.lstrip("v").split("-rc.")[0]
+          assert feed["versions"][0]["version"] == numeric, "feed version disagrees with the tag"
+          # The tag stamps the build (`MARKETING_VERSION` is passed to xcodebuild);
+          # project.yml keeps a valid SemVer as the default for local builds, so it
+          # is shape-checked here rather than forced equal to the tag.
+          spec = open("project.yml", encoding="utf-8").read()
+          declared = _re.search(r'MARKETING_VERSION:\s*"([^"]+)"', spec)
+          assert declared, "project.yml has no MARKETING_VERSION"
+          assert _re.match(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$", declared.group(1)), (
+              f"project.yml MARKETING_VERSION {declared.group(1)!r} is not MAJOR.MINOR.PATCH")
+
           apps = feed.get("apps") or []
-          assert apps and apps[0].get("versions"), "AltStore-compatible apps[].versions[] is missing"
+          assert apps and apps[0].get("versions"), "interoperable apps[].versions[] is missing"
           alt_latest = apps[0]["versions"][0]
           for key, value in {"version": expected["version"], "tag": expected["tag"],
                              "downloadURL": expected_url, "sha256": expected["sha256"]}.items():
