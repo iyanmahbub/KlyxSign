@@ -64,7 +64,7 @@
 
 <footer class="site-footer"></footer>
 
-<script src="vendor/jszip-3.10.2.min.js"></script>
+<script src="zip.js"></script>
 <script src="app.js"></script>
 <script>
 'use strict';
@@ -74,8 +74,8 @@ const { $, el, formatBytes } = window.Klyx;
 /* ======================================================================
    Minimal plist parser.
 
-   Browsers have no plist parser, and pulling one in would mean another
-   vendored dependency. Both binary and XML plists occur here:
+   Browsers have no plist parser, and KlyxSign ships no third-party code to
+   borrow one from. Both binary and XML plists occur here:
      * Info.plist inside an IPA  - usually binary
      * .mobileprovision          - CMS-wrapped XML plist
    XML is handled with DOMParser. Binary plists need a real parser, which is
@@ -318,18 +318,17 @@ function guessEncrypted(machoBytes) {
 }
 
 async function inspectIPA(file, buffer) {
-  // JSZip's loadAsync accepts String / ArrayBuffer / Uint8Array / Blob — NOT a File
-  // object. Passing the File throws "Can't read the data of 'the loaded zip file'"
-  // (verified against jszip 3.10.2), so the buffer is supplied by the caller.
-  const zip = await JSZip.loadAsync(buffer);
+  // `KlyxZip` (zip.js) takes the ArrayBuffer directly. It bounds entry count,
+  // per-entry size and total extraction, and verifies each entry's CRC-32 as it
+  // is read, so a corrupt or hostile archive fails loudly instead of silently.
+  const zip = window.KlyxZip.open(buffer);
 
-  const entries = Object.keys(zip.files);
+  const entries = zip.names;
   const report = { sections: [], warnings: [], summary: [] };
 
   // Derive the bundle from file paths rather than expecting a directory entry:
-  // zip archives frequently omit directory records, and JSZip only surfaces the
-  // entries that physically exist. Matching `Payload/<name>.app/` as a prefix works
-  // whether or not the directory entry is present.
+  // zip archives frequently omit directory records. Matching `Payload/<name>.app/`
+  // as a prefix works whether or not the directory entry is present.
   const appMatch = entries
     .map((p) => p.match(/^Payload\/([^/]+\.app)\//))
     .find(Boolean);
@@ -344,13 +343,12 @@ async function inspectIPA(file, buffer) {
 
   // ---- Info.plist
   const infoPath = appDir + 'Info.plist';
-  const infoFile = zip.file(infoPath);
   let info = null;
-  if (!infoFile) {
+  if (!zip.has(infoPath)) {
     report.warnings.push(['bad', 'Info.plist missing', 'iOS cannot run a bundle without it.']);
   } else {
     try {
-      const bytes = await infoFile.async('uint8array');
+      const bytes = await zip.bytes(infoPath);
       info = parsePlist(bytes);
     } catch (err) {
       report.warnings.push(['warn', 'Info.plist unreadable', String(err.message || err)]);
@@ -378,7 +376,7 @@ async function inspectIPA(file, buffer) {
     const rows = [];
     for (const path of extensions) {
       try {
-        const bytes = await zip.file(path).async('uint8array');
+        const bytes = await zip.bytes(path);
         const plist = parsePlist(bytes);
         const point = plist.NSExtension?.NSExtensionPointIdentifier || 'unknown';
         rows.push([extensionNames[extensions.indexOf(path)], point]);
@@ -396,11 +394,10 @@ async function inspectIPA(file, buffer) {
   // ---- encryption heuristic
   if (info && info.CFBundleExecutable) {
     const exePath = appDir + info.CFBundleExecutable;
-    const exeFile = zip.file(exePath);
-    if (exeFile) {
+    if (zip.has(exePath)) {
       try {
         // Only the header and load commands are needed.
-        const bytes = await exeFile.async('uint8array');
+        const bytes = await zip.bytes(exePath);
         const encrypted = guessEncrypted(bytes);
         if (encrypted === true) {
           report.warnings.push([

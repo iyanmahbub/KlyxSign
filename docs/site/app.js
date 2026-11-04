@@ -146,21 +146,17 @@ function normalizeSource(raw) {
 /* ------------------------------------------------------------------- QR */
 
 /**
- * Renders `text` as a QR code into `container` using the vendored MIT encoder.
- * Returns false when the library is unavailable, so callers can show a link.
+ * Renders `text` as a QR code into `container` using the portal's own encoder
+ * (`qr.js`). Returns false when the encoder is unavailable, so callers can show
+ * the link itself as a fallback.
  */
 function renderQR(container, text) {
   if (!container) return false;
-  if (typeof qrcode !== 'function') return false;
+  if (!window.KlyxQR || typeof window.KlyxQR.svg !== 'function') return false;
 
   try {
-    // Type 0 = auto-detect version; 'M' is the standard error-correction level.
-    const qr = qrcode(0, 'M');
-    qr.addData(text);
-    qr.make();
-
-    // Render as an <img> of an SVG data URI: crisp at any size, no canvas sizing bugs.
-    container.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+    // Byte mode, level M; the encoder picks the smallest version that fits.
+    container.innerHTML = window.KlyxQR.svg(text, { cellSize: 4, margin: 0 });
     const svg = container.querySelector('svg');
     if (svg) {
       svg.setAttribute('width', '100%');
