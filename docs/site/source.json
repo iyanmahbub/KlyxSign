@@ -14,5 +14,5 @@
       "versions": []
     }
   ],
-  "_note": "This file is rewritten by .github/workflows/release.yml on every v* tag. 'latest' and the newest entry in 'versions' always describe the most recent release; links point at that release's assets. 'apps' carries the same releases in the AltStore schema (apps: [{name, bundleIdentifier, versions: [{version, downloadURL, size, date, minOSVersion}]}]) — both shapes are updated together. Keep it valid JSON — the portal's app.js falls back to a 'no releases yet' state if parsing fails."
+  "_note": "This file is rewritten by .github/workflows/release.yml on every v* tag. 'latest' and the newest entry in 'versions' always describe the most recent release; links point at that release's assets. 'apps' carries the same releases in the interoperable repository schema (apps: [{name, bundleIdentifier, versions: [{version, downloadURL, size, date, minOSVersion}]}]) \u2014 both shapes are updated together. Keep it valid JSON \u2014 the portal's app.js falls back to a 'no releases yet' state if parsing fails."
 }
