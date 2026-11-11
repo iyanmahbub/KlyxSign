@@ -55,7 +55,7 @@ else's certificate and die with it. You sign it once with your own identity; see
 
 ## ✨ What it is
 
-KlyxSign is an original standalone iOS product for signing, installing and running compatible apps in a guest runtime. Its SwiftUI features use Foundation-only ports, first-party Swift services adapt those contracts, and the app is backed by first-party C11 / Objective-C modules under `Core/`. All IPA entry points converge on one review sheet; no import silently signs or installs an archive. The [capability map](docs/audit/source-feature-map.md) documents the implementation and the [device-validation checklist](docs/device-validation.md) separates implementation claims from physical-device evidence.
+KlyxSign is an original standalone iOS product for signing, installing and running compatible apps in a guest runtime. Its SwiftUI features use Foundation-only ports, first-party Swift services adapt those contracts, and the app is backed by first-party C11 / Objective-C modules under `Core/`. All IPA entry points converge on one review sheet; no import silently signs or installs an archive. The [architecture notes](docs/architecture/layout.md) document the implementation and the [device-validation checklist](docs/device-validation.md) separates implementation claims from physical-device evidence.
 
 ---
 
@@ -119,7 +119,7 @@ catalogs; the feed is branded and maintained by this project.
 Static, offline, and it uploads nothing:
 
 - **Inspector** — parses `.ipa`, `.p12` and `.mobileprovision` entirely in the
-  browser with `FileReader` + JSZip; a `.p12` is read as a structure only
+  browser with `FileReader` and the portal's own ZIP reader; a `.p12` is read as a structure only
 - **OTA generator** — builds the `itms-services://` link and the `manifest.plist`
   iOS needs
 - **KlyxSign `source.json`** — the project-owned release feed; optional source-client compatibility is documented below
@@ -138,7 +138,7 @@ Static, offline, and it uploads nothing:
   leaves 0 dirty files from a clean clone
 - **Brand artwork is generated** from geometry, with its own assertions — no alpha,
   full bleed, one connected glyph, contrast ≥ 3:1
-- **First-party Core** — native C11 and Objective-C modules under `Core/`; source and ownership details remain in the audit docs
+- **First-party Core** — native C11 and Objective-C modules under `Core/`, owned and maintained in this repository
 
 ---
 
@@ -227,7 +227,7 @@ For certificate interoperability, if an external source offers a user-facing exp
 
 ### 🔌 Pairing-tunnel install (requires a compatible device)
 
-The iPhone target builds the first-party C11 device-link implementation. A successful build is **not** proof of a valid pairing record, reachable device, compatible signed IPA, install or launch. See the [device-validation checklist](docs/device-validation.md) and [pinned upstream ledger](docs/audit/upstreams.md) before treating any route as validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are not a fallback for profiles requiring paired installation.
+The iPhone target builds the first-party C11 device-link implementation. A successful build is **not** proof of a valid pairing record, reachable device, compatible signed IPA, install or launch. See the [device-validation checklist](docs/device-validation.md) before treating any route as validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are not a fallback for profiles requiring paired installation.
 
 ### 🧰 The classic route
 
@@ -275,6 +275,7 @@ Package `Payload/KlyxSign.app` into an `.ipa` and sign it out of band.
 
 ```bash
 python3 Tools/klyx-arch-check.py     # boundaries, plists, ATS policy, Live Activity isolation
+python3 Tools/verify-provenance.py   # 100% first-party tree: no foreign names, notices or audit artefacts
 python3 Tools/test-signing-core.py   # Core/KlyxMachO (`KlyxMachO.c` + `KlyxZip.c`) C11 signing & CMS verification
 python3 Tools/test-idev-link.py      # Core/KlyxDeviceLink C11 ABI & link-map verification
 python3 Tools/test-archive-safety.py # traversal, symlink, collision, bomb & CRC bounds
@@ -289,8 +290,10 @@ python3 Tools/render-icon.py --check # icon: size, alpha, full bleed, contrast
 
 | Guide | Covers |
 |:--|:--|
-| [Reference source library](docs/audit/source-feature-map.md) | Upstream projects grouped by feature responsibility, current evidence labels and investigation order |
-| [Pinned upstream ledger](docs/audit/upstreams.md) | Immutable revisions, inspected files, licensing notes and reuse boundaries |
+| [Architecture](docs/architecture/layout.md) | Layer boundaries, target layout, and the ports each layer may reach |
+| [Decisions](docs/adr/README.md) | Architecture Decision Records — why each boundary, floor, format and gate exists |
+| [Release standards](docs/release.md) | Semantic Versioning rules, what a release publishes, how to withdraw one |
+| [Security policy](SECURITY.md) | Supported versions, private reporting, scope, and what CI enforces |
 | [Device validation](docs/device-validation.md) | Physical-device run sheet, acceptance gates and evidence record template |
 | 📘 [Getting started](docs/getting-started.md) | Bootstrapping the app, first certificate, first install, failure modes |
 | 🧭 [Using KlyxSign](docs/usage.md) | The four tabs, the unified IPA review sheet, importing, automation, backup, storage layout |
@@ -302,9 +305,15 @@ python3 Tools/render-icon.py --check # icon: size, alpha, full bleed, contrast
 
 ## 🧑‍💻 Contributing
 
-`Tools/klyx-prepare.sh` must leave a clean tree, and the gates above must pass.
-Commit messages follow Conventional Commits. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
+`Tools/klyx-prepare.sh` must leave a clean tree and every gate above must pass.
+Commits and pull-request titles follow **Conventional Commits** with a mandatory
+scope (`type(scope): imperative summary`); `main` is linear and squash-merged.
+Releases follow **Semantic Versioning**, derived from the commits since the last
+tag. Material decisions are recorded as ADRs under [`docs/adr/`](docs/adr/README.md).
+
+- [Contributing](CONTRIBUTING.md) — commit grammar, gates, release rules, ADR process
+- [Security policy](SECURITY.md) — private reporting and what is in scope
+- [Pull request template](.github/pull_request_template.md) — what a review expects
 
 ---
 
