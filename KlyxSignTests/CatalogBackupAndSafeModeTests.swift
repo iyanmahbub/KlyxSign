@@ -24,9 +24,9 @@ final class CatalogBackupAndSafeModeTests: XCTestCase {
 
     // MARK: - 1. Multi-Source Catalog Deduplication & Fault Isolation
 
-    private static let sampleAltStoreFeedJSON = """
+    private static let sampleRepositoryFeedJSON = """
     {
-      "name": "Alt Community Feed",
+      "name": "Klyx Community Feed",
       "apps": [
         {
           "name": "RetroBoy",
@@ -39,14 +39,14 @@ final class CatalogBackupAndSafeModeTests: XCTestCase {
               "version": "1.2.0",
               "date": "2026-08-01",
               "size": 14500000,
-              "downloadURL": "https://alt.example.com/retroboy-1.2.0.ipa",
+              "downloadURL": "https://cdn.example.com/retroboy-1.2.0.ipa",
               "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             },
             {
               "version": "1.10.0-beta.1",
               "date": "2026-10-01",
               "size": 15100000,
-              "downloadURL": "https://alt.example.com/retroboy-1.10.0-beta1.ipa"
+              "downloadURL": "https://cdn.example.com/retroboy-1.10.0-beta1.ipa"
             }
           ]
         },
@@ -56,16 +56,16 @@ final class CatalogBackupAndSafeModeTests: XCTestCase {
           "developerName": "Binary Tools",
           "localizedDescription": "Mach-O debugger and hex utility for developers",
           "version": "2.0.1",
-          "downloadURL": "https://alt.example.com/hex-2.0.1.ipa",
+          "downloadURL": "https://cdn.example.com/hex-2.0.1.ipa",
           "size": 5200000
         }
       ]
     }
     """
 
-    private static let sampleFeatherFeedJSON = """
+    private static let sampleAlternativeSchemaFeedJSON = """
     {
-      "name": "Feather Mirror",
+      "name": "Klyx Mirror",
       "apps": [
         {
           "name": "RetroBoy Emulator",
@@ -74,7 +74,7 @@ final class CatalogBackupAndSafeModeTests: XCTestCase {
           "version": "1.10.0",
           "versionDate": "2026-10-15",
           "size": 15250000,
-          "down": "https://feather.example.com/retroboy-1.10.0.ipa",
+          "down": "https://mirror.example.com/retroboy-1.10.0.ipa",
           "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         }
       ]
@@ -83,14 +83,14 @@ final class CatalogBackupAndSafeModeTests: XCTestCase {
 
     func testCatalogDeduplicationMergesFeedsAndRanksSemanticVersionsAccurately() throws {
         let feedA = try RepositoryCatalogService.parseFeedData(
-            Data(Self.sampleAltStoreFeedJSON.utf8),
-            sourceID: "source-alt",
-            fallbackName: "Alt"
+            Data(Self.sampleRepositoryFeedJSON.utf8),
+            sourceID: "source-klyx-main",
+            fallbackName: "Klyx Main"
         )
         let feedB = try RepositoryCatalogService.parseFeedData(
-            Data(Self.sampleFeatherFeedJSON.utf8),
-            sourceID: "source-feather",
-            fallbackName: "Feather"
+            Data(Self.sampleAlternativeSchemaFeedJSON.utf8),
+            sourceID: "source-klyx-mirror",
+            fallbackName: "Klyx Mirror"
         )
 
         let merged = RepositoryCatalogService.mergeCatalogFeeds([feedA, feedB])
@@ -105,12 +105,12 @@ final class CatalogBackupAndSafeModeTests: XCTestCase {
         // SemVer order: 1.10.0 (release) > 1.10.0-beta.1 (prerelease) > 1.2.0 (10 > 2 numerically)
         XCTAssertEqual(retro.offerings.map(\.version), ["1.10.0", "1.10.0-beta.1", "1.2.0"])
         XCTAssertEqual(retro.defaultOffering?.version, "1.10.0")
-        XCTAssertEqual(retro.defaultOffering?.sourceName, "Feather Mirror")
+        XCTAssertEqual(retro.defaultOffering?.sourceName, "Klyx Mirror")
         XCTAssertEqual(
             retro.defaultOffering?.sha256,
             "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         )
-        XCTAssertEqual(Set(retro.sourceNames), Set(["Alt Community Feed", "Feather Mirror"]))
+        XCTAssertEqual(Set(retro.sourceNames), Set(["Klyx Community Feed", "Klyx Mirror"]))
 
         // Category inference + fast search across name, developer, and bundle ID
         let hex = try XCTUnwrap(merged.first { $0.bundleIdentifier == "com.example.hexinspector" })
@@ -222,7 +222,7 @@ final class CatalogBackupAndSafeModeTests: XCTestCase {
 
         let saveFile = guestADir.appendingPathComponent("Documents/saves/slot1.sav")
         let prefFile = guestADir.appendingPathComponent("Library/Preferences/com.example.alpha.plist")
-        let containerMeta = guestADir.appendingPathComponent("LCContainerInfo.plist")
+        let containerMeta = guestADir.appendingPathComponent("KlyxContainerInfo.plist")
         let seeded: [(URL, String)] = [
             (saveFile, "player-level-99"),
             (prefFile, "pref-payload-v1"),

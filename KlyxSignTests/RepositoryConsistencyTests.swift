@@ -78,9 +78,10 @@ final class RepositoryConsistencyTests: XCTestCase {
 
     // MARK: - First-Party Engine & License Invariants
 
-    func testVendoredEnginesRemovedAndFirstPartyCoresPresent() {
+    func testFirstPartyCoresPresentAndNoForeignTrees() {
         XCTAssertTrue(exists("LICENSE"))
-        XCTAssertFalse(exists("Engines"), "Vendored engine trees must remain completely removed")
+        XCTAssertFalse(exists("Engines"), "Foreign engine trees must not exist")
+        XCTAssertFalse(exists("NOTICE"), "Foreign notice files must not exist")
         for coreHeader in [
             "Core/KlyxDeviceLink/KlyxDeviceLink.h",
             "Core/KlyxMachO/KlyxMachO.h",
@@ -144,7 +145,7 @@ final class RepositoryConsistencyTests: XCTestCase {
     func testCertificateStorageKeysMatchGuestRuntime() throws {
         let guestStore = try read("KlyxSign/Services/GuestRuntime/GuestRuntimeStore.swift")
         let sync = try read("KlyxSign/Services/CertificateSyncService.swift")
-        for key in ["LCCertificateData", "LCCertificatePassword", "LCCertificateDER", "LCCertificateKeyTag"] {
+        for key in ["KlyxCertificateData", "KlyxCertificatePassword", "KlyxCertificateDER", "KlyxCertificateKeyTag"] {
             XCTAssertTrue(guestStore.contains(key), "GuestRuntimeStore must read \(key)")
             XCTAssertTrue(sync.contains(key), "CertificateSyncService must write \(key)")
         }
@@ -169,15 +170,13 @@ final class RepositoryConsistencyTests: XCTestCase {
     ]
 
     private static let forbiddenSymbols = [
-        "AppState", "CertificateImportCoordinator", "SayoCore", "KlyxSignerShim",
+        "AppState", "CertificateImportCoordinator", "SharedModel", "DataManager",
         "RepoSource", "StoredCertificate",
-        "DataManager", "SharedModel", "LCAppInfo", "LCAppModel", "LCAppListView",
-        "LCUtils", "LCSharedUtils", "LCPath", "LCAppSortManager", "MultitaskManager",
-        "DownloadHelper", "SceneDelegate",
+        "GuestAppInfo", "GuestStore", "GuestRuntimeStore", "KlyxGuestLoader",
         "SourcesView", "LibraryView", "CertificatesView", "SettingsView",
         "BackgroundRenewalService", "CertificateSyncService", "LocalTransferService",
         "SmartInstallRouter", "EncryptedVaultService", "ScreenFactory",
-        "SayoType", "BrandMark"
+        "Theme", "BrandMark"
     ]
 
     private static let forbiddenSystemAPIs = [

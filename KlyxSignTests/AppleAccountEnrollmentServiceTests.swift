@@ -76,7 +76,7 @@ final class AppleAccountEnrollmentServiceTests: XCTestCase {
 
     private func certificate(serial: String) -> AppleDevelopmentCertificateSummary {
         AppleDevelopmentCertificateSummary(serialNumber: serial,
-                                           machineName: "SideInstaller",
+                                           machineName: "KlyxSign Dev Mac",
                                            expiresAt: Date().addingTimeInterval(86_400))
     }
 }

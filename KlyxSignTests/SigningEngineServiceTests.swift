@@ -182,7 +182,7 @@ final class SigningEngineServiceTests: XCTestCase {
         XCTAssertTrue(preserved is SigningRecoveryError)
 
         let details = SigningFailureDetails.wrapping(
-            SayoError("Core/KlyxMachO returned code 4."),
+            KlyxSignError("Core/KlyxMachO returned code 4."),
             path: "/tmp/Payload/Example.app/Example",
             bundleID: "org.example.app"
         )

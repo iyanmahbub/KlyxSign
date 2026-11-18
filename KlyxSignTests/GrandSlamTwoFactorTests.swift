@@ -305,11 +305,11 @@ final class GrandSlamTwoFactorTests: XCTestCase {
 
     func testAppleIDErrorPresenterClassifiesCredentialAndLockCodes() {
         XCTAssertEqual(
-            GrandSlamAuthDiagnostics.userFacingMessage(for: SayoError("GrandSlam error -20101")),
+            GrandSlamAuthDiagnostics.userFacingMessage(for: KlyxSignError("GrandSlam error -20101")),
             GrandSlamAuthDiagnostics.badPasswordMessage
         )
         XCTAssertEqual(
-            GrandSlamAuthDiagnostics.userFacingMessage(for: SayoError("GrandSlam error -20209")),
+            GrandSlamAuthDiagnostics.userFacingMessage(for: KlyxSignError("GrandSlam error -20209")),
             GrandSlamAuthDiagnostics.lockedAccountMessage
         )
     }

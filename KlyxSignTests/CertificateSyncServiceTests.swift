@@ -5,10 +5,10 @@ import XCTest
 @MainActor
 final class CertificateSyncServiceTests: XCTestCase {
     private let legacyKeys = [
-        "LCCertificateData",
-        "LCCertificatePassword",
-        "LCCertificateDER",
-        "LCCertificateKeyTag"
+        "KlyxCertificateData",
+        "KlyxCertificatePassword",
+        "KlyxCertificateDER",
+        "KlyxCertificateKeyTag"
     ]
 
     func testImportedP12SyncStoresOneKeychainRecordAndClearsLegacyDefaults() throws {
@@ -24,10 +24,10 @@ final class CertificateSyncServiceTests: XCTestCase {
 
         let record = try XCTUnwrap(fixture.materialStore.record())
         XCTAssertEqual(record["formatVersion"] as? Int, 1)
-        XCTAssertEqual(record["LCCertificateData"] as? Data, p12)
-        XCTAssertEqual(record["LCCertificatePassword"] as? String, "secret")
-        XCTAssertNil(record["LCCertificateDER"])
-        XCTAssertNil(record["LCCertificateKeyTag"])
+        XCTAssertEqual(record["KlyxCertificateData"] as? Data, p12)
+        XCTAssertEqual(record["KlyxCertificatePassword"] as? String, "secret")
+        XCTAssertNil(record["KlyxCertificateDER"])
+        XCTAssertNil(record["KlyxCertificateKeyTag"])
         assertNoLegacyMaterial(in: fixture.engineDefaults)
         assertNoLegacyMaterial(in: fixture.standardDefaults)
         XCTAssertTrue(fixture.service.enginesHaveCertificate)
@@ -48,10 +48,10 @@ final class CertificateSyncServiceTests: XCTestCase {
                                            certificateID: id))
 
         let record = try XCTUnwrap(fixture.materialStore.record())
-        XCTAssertEqual(record["LCCertificateDER"] as? Data, der)
-        XCTAssertEqual(record["LCCertificateKeyTag"] as? Data, tag)
-        XCTAssertNil(record["LCCertificateData"])
-        XCTAssertNil(record["LCCertificatePassword"])
+        XCTAssertEqual(record["KlyxCertificateDER"] as? Data, der)
+        XCTAssertEqual(record["KlyxCertificateKeyTag"] as? Data, tag)
+        XCTAssertNil(record["KlyxCertificateData"])
+        XCTAssertNil(record["KlyxCertificatePassword"])
         assertNoLegacyMaterial(in: fixture.engineDefaults)
         assertNoLegacyMaterial(in: fixture.standardDefaults)
         XCTAssertTrue(fixture.service.enginesHaveCertificate)
@@ -202,10 +202,10 @@ final class CertificateSyncServiceTests: XCTestCase {
     }
 
     private func seedLegacyMaterial(in defaults: UserDefaults?) {
-        defaults?.set(Data([0x01]), forKey: "LCCertificateData")
-        defaults?.set("old-password", forKey: "LCCertificatePassword")
-        defaults?.set(Data([0x02]), forKey: "LCCertificateDER")
-        defaults?.set(Data([0x03]), forKey: "LCCertificateKeyTag")
+        defaults?.set(Data([0x01]), forKey: "KlyxCertificateData")
+        defaults?.set("old-password", forKey: "KlyxCertificatePassword")
+        defaults?.set(Data([0x02]), forKey: "KlyxCertificateDER")
+        defaults?.set(Data([0x03]), forKey: "KlyxCertificateKeyTag")
     }
 
     private func assertNoLegacyMaterial(in defaults: UserDefaults?,
