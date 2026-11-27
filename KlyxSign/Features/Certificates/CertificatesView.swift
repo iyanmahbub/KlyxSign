@@ -37,7 +37,7 @@ struct EngineCertificatesView: View {
     private var statusBar: some View {
         HStack(spacing: 10) {
             Image(systemName: mirrored ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(mirrored ? Color.green : Color.orange)
+                .foregroundStyle((mirrored ? SemanticColor.positive : .warning).color)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(mirrored

@@ -99,22 +99,10 @@ struct SafeModeBanner: View {
     let onKeepOff: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "exclamationmark.shield.fill")
-                .font(.title3)
-                .foregroundStyle(.orange)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Safe Mode Active — Tweaks Disabled")
-                    .font(.subheadline.weight(.semibold))
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 8)
-
+        InlineBanner(systemImage: "exclamationmark.shield.fill",
+                     title: "Safe Mode Active — Tweaks Disabled",
+                     detail: detail,
+                     tint: .warning) {
             VStack(spacing: 6) {
                 Button("Enable", action: onDisable)
                     .buttonStyle(.bordered)
@@ -127,14 +115,6 @@ struct SafeModeBanner: View {
                     .accessibilityHint("Leaves tweaks disabled and hides this banner.")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.thinMaterial)
-        .overlay(alignment: .bottom) {
-            Divider()
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Safe Mode active. Tweaks are disabled. \(detail)")
     }
 
     private var detail: String {

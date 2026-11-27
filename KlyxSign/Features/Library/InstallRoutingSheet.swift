@@ -63,7 +63,7 @@ struct InstallRoutingSheet: View {
                     LabeledContent("Detected mode") {
                         Text(plan.mode.title)
                             .fontWeight(.semibold)
-                            .foregroundStyle(plan.mode == .container ? Color.green : Color.orange)
+                            .foregroundStyle((plan.mode == .container ? SemanticColor.positive : .warning).color)
                     }
                 }
 
@@ -94,7 +94,7 @@ struct InstallRoutingSheet: View {
                     Label(deps.signing.readinessNote,
                           systemImage: deps.signing.isReady ? "checkmark.seal" : "exclamationmark.triangle")
                         .font(.callout)
-                        .foregroundStyle(deps.signing.isReady ? Color.secondary : Color.orange)
+                        .foregroundStyle(deps.signing.isReady ? SemanticColor.neutral.color : SemanticColor.warning.color)
                 }
 
                 if let outcome {

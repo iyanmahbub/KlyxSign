@@ -19,7 +19,6 @@ enum SemanticColor {
     case positive
     case warning
     case critical
-    case accent
 
     var color: Color {
         switch self {
@@ -27,7 +26,6 @@ enum SemanticColor {
         case .positive: return .green
         case .warning: return .orange
         case .critical: return .red
-        case .accent: return .accentColor
         }
     }
 }
@@ -62,29 +60,6 @@ struct InlineBanner<Trailing: View>: View {
         .padding(.vertical, 10)
         .background(.thinMaterial)
         .overlay(alignment: .bottom) { Divider() }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-extension InlineBanner where Trailing == EmptyView {
-    init(systemImage: String, title: String, detail: String, tint: SemanticColor) {
-        self.init(systemImage: systemImage, title: title, detail: detail, tint: tint) { EmptyView() }
-    }
-}
-
-/// One-line status with a coloured dot. Replaces the ad-hoc HStacks that were duplicated
-/// across the certificate and transfer panels.
-struct StatusRow: View {
-    let text: String
-    let tone: SemanticColor
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(tone.color)
-                .frame(width: 8, height: 8)
-            Text(text).font(.caption)
-        }
         .accessibilityElement(children: .combine)
     }
 }
