@@ -44,6 +44,9 @@ bool sideStoreExist = false;
     }
     return lcSharedDefaults;
 }
++ (instancetype)lcShared {
+    return [self lcSharedDefaults];
+}
 + (NSString *)lcAppGroupPath {
     return lcAppGroupPath;
 }

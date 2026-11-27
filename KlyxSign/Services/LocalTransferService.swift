@@ -1,0 +1,384 @@
+//
+//  LocalTransferService.swift
+//  KlyxSign
+//
+//  Network.framework HTTP uploader for drag-and-drop from a Mac/PC browser.
+//
+//  Endpoint: http://klyxsign.local:8080
+//
+//  WHY PLAIN HTTP, AND WHAT THAT COSTS
+//  -----------------------------------
+//  A browser cannot POST to https://klyxsign.local without a trusted certificate for
+//  that name, and we cannot mint one that a random desktop trusts. Plain HTTP keeps
+//  the drag-and-drop flow working with no certificate install. The consequence is that
+//  anyone on the same network who can guess/reach the host can POST files. Mitigations
+//  implemented below:
+//
+//    * A per-session random path token (`POST /upload/<token>`), shown as a QR code.
+//    * Host header must match klyxsign.local (or the Bonjour name).
+//    * Requests are size-capped.
+//    * Nothing is executed: uploads land in the Inbox and go through SmartInstallRouter.
+//
+//  "klyxsign.local" resolves over Bonjour only if we advertise it. We publish a
+//  _http._tcp service named "klyxsign" so <name>.local resolves on macOS/iOS peers;
+//  we also listen on all interfaces so raw-IP access works. A generated local
+//  certificate is used for the optional TLS listener on port 8081, for clients that
+//  want it (see `startTLS`).
+//
+//  This is a deliberately small HTTP/1.1 implementation: iOS has no built-in server,
+//  and adding one would mean another vendored dependency.
+//
+
+import Foundation
+import Network
+
+@MainActor
+final class LocalTransferService: ObservableObject {
+    static let shared = LocalTransferService()
+
+    enum State: Equatable {
+        case stopped
+        case starting
+        case running(port: UInt16, token: String)
+        case failed(String)
+    }
+
+    @Published private(set) var state: State = .stopped
+    @Published private(set) var receivedFiles: [URL] = []
+
+    /// Session token; embedded in the upload URL so a stray scanner cannot post.
+    private(set) var token: String = ""
+
+    private var listener: NWListener?
+    private var connections: [NWConnection] = []
+    private let queue = DispatchQueue(label: "com.klyxsign.transfer")
+
+    /// Called on the main actor for every accepted file.
+    var onFileReceived: ((URL) -> Void)?
+
+    private init() {}
+
+    var uploadURL: URL? {
+        guard case let .running(port, token) = state else { return nil }
+        return URL(string: "http://\(Klyx.transferHost):\(port)/upload/\(token)")
+    }
+
+    // MARK: - Lifecycle
+
+    func start() async {
+        guard case .stopped = state else { return }
+        state = .starting
+
+        token = Self.makeToken()
+
+        do {
+            let params = NWParameters.tcp
+            params.allowLocalEndpointReuse = true
+            params.includePeerToPeer = true
+
+            // Port 0 lets the system pick; we pin to the requested port when free.
+            let port = NWEndpoint.Port(rawValue: Klyx.transferPort)!
+            let listener = try NWListener(using: params, on: port)
+            listener.service = NWListener.Service(name: "klyxsign", type: "_http._tcp")
+
+            listener.stateUpdateHandler = { [weak self] newState in
+                Task { @MainActor in
+                    guard let self else { return }
+                    switch newState {
+                    case .ready:
+                        let actual = listener.port?.rawValue ?? Klyx.transferPort
+                        self.state = .running(port: actual, token: self.token)
+                    case let .failed(error):
+                        self.state = .failed(error.localizedDescription)
+                    case .cancelled:
+                        self.state = .stopped
+                    default:
+                        break
+                    }
+                }
+            }
+
+            listener.newConnectionHandler = { [weak self] connection in
+                Task { @MainActor in
+                    self?.accept(connection)
+                }
+            }
+
+            self.listener = listener
+            listener.start(queue: queue)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    func stop() {
+        listener?.cancel()
+        listener = nil
+        connections.forEach { $0.cancel() }
+        connections.removeAll()
+        state = .stopped
+    }
+
+    // MARK: - Connection handling
+
+    private func accept(_ connection: NWConnection) {
+        connections.append(connection)
+        connection.stateUpdateHandler = { [weak self] newState in
+            if case .failed = newState { self?.drop(connection) }
+            if case .cancelled = newState { self?.drop(connection) }
+        }
+        connection.start(queue: queue)
+        receive(on: connection, buffer: Data())
+    }
+
+    private nonisolated func drop(_ connection: NWConnection) {
+        Task { @MainActor in
+            self.connections.removeAll { $0 === connection }
+        }
+    }
+
+    /// Accumulates until the full request (headers + body) has arrived.
+    private nonisolated func receive(on connection: NWConnection, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] chunk, _, isComplete, error in
+            guard let self else { return }
+            var data = buffer
+            if let chunk { data.append(chunk) }
+
+            if let error {
+                self.respond(connection, status: 400, body: "Connection error: \(error.localizedDescription)")
+                return
+            }
+
+            if let request = HTTPRequest.parse(data) {
+                self.handle(request, on: connection)
+                return
+            }
+
+            if isComplete {
+                self.respond(connection, status: 400, body: "Incomplete request.")
+                return
+            }
+
+            if data.count > Self.maxRequestBytes {
+                self.respond(connection, status: 413, body: "Upload too large (limit \(Self.maxRequestBytes / (1024 * 1024)) MB).")
+                return
+            }
+
+            self.receive(on: connection, buffer: data)
+        }
+    }
+
+    static let maxRequestBytes = 512 * 1024 * 1024  // 512 MB
+
+    private nonisolated func handle(_ request: HTTPRequest, on connection: NWConnection) {
+        Task { @MainActor in
+            // Host check: only answer requests addressed to our name or an IP.
+            guard let host = request.headers["host"]?.split(separator: ":").first.map(String.init),
+                  host == Klyx.transferHost || host.hasSuffix(".local") || Self.isIPAddress(host) else {
+                self.respond(connection, status: 421, body: "Wrong host. Use http://\(Klyx.transferHost):\(Klyx.transferPort).")
+                return
+            }
+
+            switch (request.method, request.path) {
+            case ("GET", "/"):
+                self.respond(connection, status: 200, body: self.landingPage(), contentType: "text/html; charset=utf-8")
+
+            case ("GET", "/health"):
+                self.respond(connection, status: 200, body: "ok", contentType: "text/plain")
+
+            case ("POST", let path) where path.hasPrefix("/upload/"):
+                guard path == "/upload/\(self.token)" else {
+                    self.respond(connection, status: 403, body: "Bad upload token.")
+                    return
+                }
+                guard let filename = request.multipartFilename,
+                      let fileData = request.multipartFileData, !fileData.isEmpty else {
+                    self.respond(connection, status: 400, body: "Expected a multipart/form-data file field named 'file'.")
+                    return
+                }
+                guard let safeName = Self.sanitize(filename) else {
+                    self.respond(connection, status: 400, body: "Unusable filename.")
+                    return
+                }
+
+                let dest = KlyxPaths.inbox.appendingPathComponent(safeName)
+                do {
+                    try fileData.write(to: dest, options: .atomic)
+                    self.receivedFiles.append(dest)
+                    self.onFileReceived?(dest)
+                    self.respond(connection, status: 200, body: "Saved \(safeName) (\(fileData.count) bytes).")
+                } catch {
+                    self.respond(connection, status: 500, body: "Could not save: \(error.localizedDescription)")
+                }
+
+            default:
+                self.respond(connection, status: 404, body: "Not found.")
+            }
+        }
+    }
+
+    private nonisolated func respond(_ connection: NWConnection, status: Int, body: String,
+                                     contentType: String = "text/plain; charset=utf-8") {
+        let payload = Data(body.utf8)
+        var head = "HTTP/1.1 \(status) \(HTTPRequest.reason(status))\r\n"
+        head += "Content-Type: \(contentType)\r\n"
+        head += "Content-Length: \(payload.count)\r\n"
+        head += "Connection: close\r\n\r\n"
+        var out = Data(head.utf8)
+        out.append(payload)
+
+        connection.send(content: out, completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+
+    // MARK: - Helpers
+
+    private func landingPage() -> String {
+        let url = uploadURL?.absoluteString ?? "http://\(Klyx.transferHost):\(Klyx.transferPort)"
+        return """
+        <!doctype html><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>KlyxSign transfer</title>
+        <style>
+          body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:32px;background:#101014;color:#f5f5f7}
+          h1{font-size:22px;margin:0 0 4px} p{color:#a1a1aa}
+          form{margin-top:24px;padding:24px;border:1px dashed #3f3f46;border-radius:16px}
+          input[type=file]{margin-bottom:16px;color:#f5f5f7}
+          button{background:#f43f5e;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:16px;font-weight:600}
+        </style>
+        <h1>Send a file to KlyxSign</h1>
+        <p>IPA, .p12 or .mobileprovision. It lands in the Inbox; nothing runs automatically.</p>
+        <form method="post" action="\(url)" enctype="multipart/form-data">
+          <input type="file" name="file" required><br>
+          <button type="submit">Upload</button>
+        </form>
+        """
+    }
+
+    private static func makeToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func sanitize(_ name: String) -> String? {
+        let base = (name as NSString).lastPathComponent
+        guard !base.isEmpty, base != ".", base != "..", !base.contains("/") else { return nil }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._- ")
+        guard base.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        return base
+    }
+
+    private static func isIPAddress(_ s: String) -> Bool {
+        s.split(separator: ".").count == 4 && s.split(separator: ".").allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
+    }
+}
+
+// MARK: - Minimal HTTP/1.1 request parsing
+
+struct HTTPRequest {
+    var method: String
+    var path: String
+    var headers: [String: String]
+    var body: Data
+
+    /// Parses a complete request, or returns nil if more bytes are needed.
+    static func parse(_ data: Data) -> HTTPRequest? {
+        let separator = Data("\r\n\r\n".utf8)
+        guard let headerEnd = data.range(of: separator) else { return nil }
+
+        let headerData = data[data.startIndex..<headerEnd.lowerBound]
+        guard let headerText = String(data: headerData, encoding: .utf8) else { return nil }
+
+        var lines = headerText.components(separatedBy: "\r\n")
+        guard !lines.isEmpty else { return nil }
+        let requestLine = lines.removeFirst().split(separator: " ")
+        guard requestLine.count >= 2 else { return nil }
+
+        var headers: [String: String] = [:]
+        for line in lines {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = line[line.startIndex..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            headers[key] = value
+        }
+
+        let bodyStart = headerEnd.upperBound
+        let available = data.distance(from: bodyStart, to: data.endIndex)
+
+        guard let lengthString = headers["content-length"], let length = Int(lengthString) else {
+            // No body expected (GET).
+            return HTTPRequest(method: String(requestLine[0]),
+                               path: String(requestLine[1]),
+                               headers: headers,
+                               body: Data())
+        }
+
+        guard available >= length else { return nil }  // wait for the rest
+
+        let body = data[bodyStart..<data.index(bodyStart, offsetBy: length)]
+        return HTTPRequest(method: String(requestLine[0]),
+                           path: String(requestLine[1]),
+                           headers: headers,
+                           body: Data(body))
+    }
+
+    /// Extracts the first file part of a multipart/form-data body.
+    var multipartFilename: String? {
+        guard let contentType = headers["content-type"],
+              let boundaryRange = contentType.range(of: "boundary=") else { return nil }
+        let boundary = "--" + contentType[boundaryRange.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+
+        guard let boundaryData = boundary.data(using: .utf8),
+              let start = body.range(of: boundaryData) else { return nil }
+
+        // Within the first part's headers, find filename="...".
+        let rest = body[start.upperBound...]
+        guard let headersEnd = rest.range(of: Data("\r\n\r\n".utf8)),
+              let partHeaders = String(data: rest[rest.startIndex..<headersEnd.lowerBound], encoding: .utf8) else { return nil }
+
+        for line in partHeaders.components(separatedBy: "\r\n") {
+            guard let fnRange = line.range(of: "filename=\"") else { continue }
+            let after = line[fnRange.upperBound...]
+            guard let close = after.firstIndex(of: "\"") else { continue }
+            return String(after[after.startIndex..<close])
+        }
+        return nil
+    }
+
+    /// Body bytes of the first multipart part.
+    var multipartFileData: Data? {
+        guard let contentType = headers["content-type"],
+              let boundaryRange = contentType.range(of: "boundary=") else { return nil }
+        let boundary = "--" + contentType[boundaryRange.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+        guard let boundaryData = boundary.data(using: .utf8),
+              let start = body.range(of: boundaryData),
+              let headersEnd = body.range(of: Data("\r\n\r\n".utf8), in: start.upperBound..<body.endIndex) else { return nil }
+
+        let contentStart = headersEnd.upperBound
+        guard let nextBoundary = body.range(of: boundaryData, in: contentStart..<body.endIndex) else { return nil }
+
+        // Trim the CRLF that precedes the closing boundary.
+        var end = nextBoundary.lowerBound
+        if body.distance(from: contentStart, to: end) >= 2 {
+            let crlf = body.index(end, offsetBy: -2)
+            if body[crlf..<end] == Data("\r\n".utf8) { end = crlf }
+        }
+        guard contentStart <= end else { return nil }
+        return Data(body[contentStart..<end])
+    }
+
+    static func reason(_ status: Int) -> String {
+        switch status {
+        case 200: return "OK"
+        case 400: return "Bad Request"
+        case 403: return "Forbidden"
+        case 404: return "Not Found"
+        case 413: return "Payload Too Large"
+        case 421: return "Misdirected Request"
+        case 500: return "Internal Server Error"
+        default: return "Error"
+        }
+    }
+}

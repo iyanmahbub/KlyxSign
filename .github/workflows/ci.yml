@@ -1,0 +1,214 @@
+name: CI
+
+# Verifies that the merged XcodeGen target still builds, that the vendored-tree
+# assumptions hold, and that commits follow Conventional Commits.
+#
+# IMPORTANT: this builds on macos-15 because the target is iOS + Swift + Mach-O.
+# Nothing here can run on ubuntu.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ---------------------------------------------------------------------------
+  # Conventional Commits
+  # ---------------------------------------------------------------------------
+  commits:
+    name: Conventional Commits
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Allowed: feat, fix, build, chore, ci, docs, refactor, perf, test, style, revert
+          # Format: type(optional scope)!: subject
+          pattern='^(feat|fix|build|chore|ci|docs|refactor|perf|test|style|revert)(\([a-z0-9._/-]+\))?!?: .{1,}'
+          failed=0
+
+          # Merge commits are exempt (GitHub's own merge commits, and PR merges).
+          while IFS= read -r sha; do
+            subject="$(git log -1 --format=%s "$sha")"
+            case "$subject" in
+              Merge\ *|Revert\ \"*) continue ;;
+            esac
+            if ! printf '%s' "$subject" | grep -qE "$pattern"; then
+              echo "::error::Non-conventional commit $sha: $subject"
+              failed=1
+            fi
+          done < <(git rev-list --no-merges "$BASE..$HEAD")
+
+          if [ "$failed" -eq 1 ]; then
+            echo ""
+            echo "Every commit must start with one of: feat, fix, build, chore, ci, docs, refactor, perf, test, style, revert"
+            echo "Example: feat(install): route IPAs without push to container mode"
+            exit 1
+          fi
+          echo "All commit messages follow Conventional Commits."
+
+  # ---------------------------------------------------------------------------
+  # Budget: keep vendored trees from silently ballooning the repo
+  # ---------------------------------------------------------------------------
+  repo-budget:
+    name: Repo budget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check repository size
+        run: |
+          # The vendored engines are ~8 MB / ~360 files at the pinned revisions.
+          # A large jump means something was copied in that should not be committed
+          # (binaries, OpenSSL.xcframework, IPAs).
+          files=$(git ls-files | wc -l)
+          bytes=$(git ls-files -z | xargs -0 du -cb 2>/dev/null | tail -1 | cut -f1)
+          mb=$((bytes / 1024 / 1024))
+          echo "Tracked files: $files, size: ${mb} MB"
+          if [ "$files" -gt 1200 ]; then echo "::error::Too many tracked files ($files)"; exit 1; fi
+          if [ "$mb" -gt 60 ]; then echo "::error::Repository too large (${mb} MB)"; exit 1; fi
+
+      - name: Reject committed binaries
+        run: |
+          # Nothing in Engines/ should be a prebuilt library or an app bundle.
+          bad=$(git ls-files | grep -E '\.(ipa|tipa|dylib|a|xcframework|appex|app|mobileprovision|p12)$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Committed binaries are not allowed:"; echo "$bad"; exit 1
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Vendored-tree integrity + lint (ubuntu is fine: these are text checks)
+  # ---------------------------------------------------------------------------
+  integrity:
+    name: Integrity & lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare vendored trees
+        run: |
+          # Applies the collision rename and the generated-header rename. Must be
+          # idempotent; running it twice is part of the check.
+          ./Tools/klyx-prepare.sh
+          ./Tools/klyx-prepare.sh
+
+      - name: Fail if preparation changed anything
+        run: |
+          # The repo must already contain the prepared state, so a fresh clone plus the
+          # script is a no-op. A diff means someone edited Engines/ by hand.
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Vendored trees are not in the prepared state. Run Tools/klyx-prepare.sh and commit."
+            git status --porcelain
+            git --no-pager diff | head -200
+            exit 1
+          fi
+
+      - name: Validate plists
+        run: |
+          for f in Config/Info.plist Config/KlyxSign.entitlements; do
+            python3 -c "import plistlib,sys; plistlib.load(open('$f','rb')); print('ok: $f')"
+          done
+
+      - name: Validate project.yml is parseable YAML
+        run: |
+          pip install --quiet pyyaml
+          python3 -c "
+          import yaml
+          d = yaml.safe_load(open('project.yml'))
+          assert 'targets' in d, 'no targets'
+          print('targets:', ', '.join(d['targets']))
+          "
+
+      - name: SwiftLint
+        uses: realm/SwiftLint@v1
+        with:
+          strict: true
+          # Vendored code is excluded in .swiftlint.yml.
+          args: --config .swiftlint.yml
+
+  # ---------------------------------------------------------------------------
+  # The real build
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build (unsigned IPA)
+    runs-on: macos-15
+    needs: [integrity]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Prepare vendored trees
+        run: ./Tools/klyx-prepare.sh
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build (no code signing)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project KlyxSign.xcodeproj \
+            -scheme KlyxSign \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build \
+            | xcpretty || xcodebuild \
+            -project KlyxSign.xcodeproj \
+            -scheme KlyxSign \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP="build/Build/Products/Release-iphoneos/KlyxSign.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::KlyxSign.app was not produced"; exit 1
+          fi
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          # Unsigned: no _CodeSignature, no embedded profile. The user signs on-device
+          # or with their own certificate.
+          rm -rf Payload/KlyxSign.app/_CodeSignature
+          rm -f  Payload/KlyxSign.app/embedded.mobileprovision
+          zip -qry KlyxSign-unsigned.ipa Payload
+          shasum -a 256 KlyxSign-unsigned.ipa | tee KlyxSign-unsigned.ipa.sha256
+          ls -lh KlyxSign-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: KlyxSign-unsigned-ipa
+          path: |
+            KlyxSign-unsigned.ipa
+            KlyxSign-unsigned.ipa.sha256
+          retention-days: 14
+          if-no-files-found: error

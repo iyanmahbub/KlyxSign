@@ -1,0 +1,10 @@
+{
+  "name": "KlyxSign",
+  "identifier": "com.klyxsign.app",
+  "subtitle": "On-device iOS signer and guest sandbox",
+  "minOS": "15.0",
+  "repository": "https://github.com/raynmahbub/KlyxSign",
+  "latest": null,
+  "versions": [],
+  "_note": "This file is rewritten by .github/workflows/release.yml on every v* tag. 'latest' and the newest entry in 'versions' always describe the most recent release; links point at that release's assets. Keep it valid JSON — the portal's app.js falls back to a 'no releases yet' state if parsing fails."
+}

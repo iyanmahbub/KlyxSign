@@ -38,6 +38,7 @@ static inline void swizzleClassMethod(Class class, SEL originalAction, SEL swizz
 @interface NSUserDefaults(LiveContainer)
 + (instancetype)lcUserDefaults;
 + (instancetype)lcSharedDefaults;
++ (instancetype)lcShared;
 + (NSString *)lcAppGroupPath;
 + (NSString *)lcAppUrlScheme;
 + (NSBundle *)lcMainBundle;

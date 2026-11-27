@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KlyxSign — on-device iOS signer</title>
+<meta name="description" content="Install KlyxSign: an on-device iOS signer and guest app sandbox. Sign IPAs with your own certificate or an Apple ID.">
+<meta name="theme-color" content="#0b0b0f">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">K</span>
+    KlyxSign
+  </a>
+  <nav class="site-nav" aria-label="Sections">
+    <a href="index.html">Install</a>
+    <a href="inspector.html">Inspector</a>
+    <a href="installer.html">OTA Generator</a>
+    <a href="https://github.com/raynmahbub/KlyxSign">GitHub</a>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <h1>Sign iOS apps on the device.</h1>
+  <p class="lede">
+    KlyxSign signs IPAs with your own certificate or an Apple ID, runs unsigned apps in a
+    sandbox without installing them, and renews before your profile expires.
+  </p>
+
+  <!-- ==================================================================
+       Platform banner: filled in by boot() below.
+       ================================================================== -->
+  <div id="platform-banner" class="notice" hidden></div>
+
+  <!-- ==================================================================
+       Install panel
+       ================================================================== -->
+  <section class="install" id="install" aria-labelledby="install-heading">
+    <div class="install-grid">
+      <div>
+        <div class="card-head">
+          <h2 id="install-heading" style="margin:0">Install</h2>
+          <span class="badge" id="version-badge">checking…</span>
+        </div>
+
+        <p id="release-line" class="muted">Looking for the latest release…</p>
+
+        <div class="actions">
+          <button class="btn btn-primary" id="install-btn" disabled>Install KlyxSign</button>
+          <a class="btn" id="download-btn" href="#" hidden>Download IPA</a>
+        </div>
+
+        <dl class="meta" id="release-meta" hidden>
+          <dt>Version</dt><dd id="meta-version">—</dd>
+          <dt>Size</dt><dd id="meta-size">—</dd>
+          <dt>Published</dt><dd id="meta-date">—</dd>
+          <dt>SHA-256</dt><dd id="meta-sha">—</dd>
+          <dt>Requires</dt><dd id="meta-os">iOS 15.0+</dd>
+        </dl>
+      </div>
+
+      <div class="qr" id="qr-box" aria-live="polite">
+        <div id="qr" style="width:168px;height:168px;display:grid;place-items:center;color:#888;font:12px system-ui">
+          QR needs a release
+        </div>
+      </div>
+    </div>
+
+    <div id="install-note" class="notice" hidden></div>
+  </section>
+
+  <!-- ==================================================================
+       Instructions — reordered by platform
+       ================================================================== -->
+  <h2 id="steps-heading">How to install</h2>
+  <ol class="steps" id="steps" aria-labelledby="steps-heading">
+    <li><strong>Get the IPA</strong><p>Download it on this device, or scan the QR code.</p></li>
+    <li><strong>Sign it</strong><p>Open KlyxSign and sign with your certificate or Apple ID.</p></li>
+    <li><strong>Install</strong><p>KlyxSign serves the signed build and hands it to iOS.</p></li>
+  </ol>
+  <p class="muted" id="steps-footnote"></p>
+
+  <!-- ==================================================================
+       What it does / honest limits
+       ================================================================== -->
+  <h2>What it does</h2>
+  <div class="inspector-grid">
+    <div class="stat">
+      <div class="stat-label">Signing</div>
+      <div class="stat-value">.p12 or Apple ID</div>
+      <p class="muted" style="margin:8px 0 0">Certificates are parsed and used on-device. Nothing is sent to a server.</p>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Guest apps</div>
+      <div class="stat-value">Container mode</div>
+      <p class="muted" style="margin:8px 0 0">Apps run inside KlyxSign without installing. Apps with push or widgets install normally instead.</p>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Tweaks</div>
+      <div class="stat-value">Deb + dylib</div>
+      <p class="muted" style="margin:8px 0 0">Extracted and injected into a copy of the app, with a hooking framework bundled.</p>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Renewal</div>
+      <div class="stat-value">Background check</div>
+      <p class="muted" style="margin:8px 0 0">iOS decides when refresh runs; it is a request, not a guarantee.</p>
+    </div>
+  </div>
+
+  <div class="notice danger" id="signing-notice">
+    <strong>The build on this page is unsigned.</strong> iOS will not install it until you sign
+    it with a certificate and matching provisioning profile. That is what KlyxSign itself is
+    for, so the very first install has to come from a signing service you already trust
+    (SideStore, AltStore, Xcode, or your own toolchain).
+  </div>
+
+  <h2>Before you install</h2>
+  <table>
+    <thead><tr><th>Requirement</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>iOS 15.0 or later</td><td>The app targets iOS 15; some guest apps need a newer OS than that.</td></tr>
+      <tr><td>A certificate, or an Apple ID</td><td>Signing needs a private key. A free Apple ID works but its certificate expires in 7 days.</td></tr>
+      <tr><td>Developer Mode on iOS 16+</td><td>Required by iOS before it will run an app signed with a development certificate.</td></tr>
+      <tr><td>A provisioning profile that matches</td><td>Mismatched profile and certificate is the most common install failure.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Licence</h2>
+  <p>
+    KlyxSign includes LiveContainer (AGPL-3.0) and SayoSign (GPL-3.0). Any binary you build or
+    receive is therefore covered by those licences, and complete corresponding source is
+    available in the repository. The App Store is generally considered incompatible with these
+    licences, so distribution is sideload-only.
+  </p>
+
+</main>
+
+<footer class="site-footer"></footer>
+
+<script src="vendor/qrcode-generator-2.0.4.js"></script>
+<script src="app.js"></script>
+<script>
+'use strict';
+
+const { KLYX, $, detectPlatform, loadSource, renderQR, manifestURL } = window.Klyx;
+
+let release = null;
+
+/* ---------------------------------------------------------------- install */
+
+function updateInstallPanel(source) {
+  release = source.latest;
+
+  const badge = $('#version-badge');
+  const note = $('#install-note');
+  const installBtn = $('#install-btn');
+  const downloadBtn = $('#download-btn');
+
+  if (!release) {
+    badge.textContent = 'no release yet';
+    badge.className = 'badge warn';
+    $('#release-line').textContent =
+      'No published build is described in source.json. Releases appear here automatically when a v* tag is pushed.';
+    note.hidden = false;
+    note.className = 'notice';
+    note.innerHTML =
+      'Nothing to install yet. Builds are published by the release workflow; see the ' +
+      '<a href="https://github.com/' + KLYX.repo + '/actions">Actions tab</a>.';
+    $('#qr').textContent = 'No build';
+    return;
+  }
+
+  badge.textContent = 'v' + release.version;
+  badge.className = 'badge ok';
+
+  $('#release-line').textContent = source.subtitle || 'Ready to download.';
+  $('#meta-version').textContent = release.version + (release.tag ? ` (${release.tag})` : '');
+  $('#meta-size').textContent = window.Klyx.formatBytes(release.size);
+  $('#meta-date').textContent = window.Klyx.formatDate(release.published);
+  $('#meta-sha').textContent = release.sha256 || 'not published';
+  $('#meta-os').textContent = 'iOS ' + (release.minOS || KLYX.minimumOS) + '+';
+  $('#release-meta').hidden = false;
+
+  if (release.url) {
+    downloadBtn.href = release.url;
+    downloadBtn.hidden = false;
+
+    // Point the install button at the OTA generator, pre-filled with this URL.
+    const params = new URLSearchParams({
+      ipa: release.url,
+      bundle: KLYX.bundleID,
+      version: release.version,
+      title: 'KlyxSign ' + release.version,
+    });
+    installBtn.disabled = false;
+    installBtn.onclick = () => { location.href = 'installer.html?' + params.toString(); };
+
+    // The QR carries the OTA generator link, so scanning it on a phone lands
+    // straight on the page that can hand the build to iOS.
+    const otaURL = new URL('installer.html?' + params.toString(), location.href).href;
+    if (!renderQR($('#qr'), otaURL)) {
+      $('#qr').textContent = 'QR unavailable';
+    }
+  } else {
+    installBtn.disabled = true;
+    $('#qr').textContent = 'No URL';
+  }
+}
+
+/* -------------------------------------------------------------- platform */
+
+function applyPlatform() {
+  const p = detectPlatform();
+  const banner = $('#platform-banner');
+  const steps = $('#steps');
+  const footnote = $('#steps-footnote');
+
+  if (p.isIOS) {
+    banner.hidden = false;
+    banner.className = 'notice';
+    banner.innerHTML = p.canOTA
+      ? 'You are on iOS in Safari, so the install button can hand the build straight to iOS.'
+      : '<strong>Open this page in Safari to install.</strong> Chrome, Firefox and Edge on iOS cannot start an OTA install; the download still works.';
+  } else if (p.desktop) {
+    banner.hidden = false;
+    banner.innerHTML =
+      'Scan the QR code with your iPhone to continue on the device. An IPA cannot be installed from a computer.';
+  }
+
+  // On iOS, lead with the on-device signing path. On desktop, lead with getting
+  // the file to the phone.
+  if (p.isIOS) {
+    steps.innerHTML = `
+      <li><strong>Install a signing app first</strong>
+        <p>This page cannot sign. Use a signing service you already trust for the initial install.</p></li>
+      <li><strong>Open KlyxSign, add a certificate</strong>
+        <p>Import a .p12 with its password, or sign in with an Apple ID to create one.</p></li>
+      <li><strong>Drop in an IPA</strong>
+        <p>Use Files, AirDrop, or the local transfer server at <code>http://klyxsign.local:8080</code>.</p></li>
+      <li><strong>Sign and install</strong>
+        <p>KlyxSign routes the app: container mode when it has no push or widgets, otherwise a normal install.</p></li>
+    `;
+    footnote.textContent =
+      'If iOS refuses the install, check that the certificate has not expired and that Developer Mode is on.';
+  } else if (p.isMac || p.isWindows) {
+    steps.innerHTML = `
+      <li><strong>Download the IPA</strong>
+        <p>The button above saves it to this computer.</p></li>
+      <li><strong>Get it to the phone</strong>
+        <p>AirDrop (Mac), or scan the QR and use the device's browser.</p></li>
+      <li><strong>Sign it on the device</strong>
+        <p>Compare the SHA-256 above with the file you received before trusting it.</p></li>
+    `;
+    footnote.textContent = 'The IPA is unsigned; signing happens on the iPhone.';
+  }
+}
+
+/* ------------------------------------------------------------------ boot */
+
+(async function boot() {
+  applyPlatform();
+  try {
+    const source = await loadSource();
+    updateInstallPanel(source);
+  } catch (err) {
+    console.error(err);
+    const badge = $('#version-badge');
+    badge.textContent = 'unavailable';
+    badge.className = 'badge bad';
+    $('#release-line').textContent = 'Could not read source.json, so no build can be offered here.';
+    const note = $('#install-note');
+    note.hidden = false;
+    note.className = 'notice danger';
+    note.innerHTML =
+      'The release manifest could not be loaded (<code>' +
+      String(err.message || err).replace(/[<>&]/g, '') +
+      '</code>). This is expected on a fresh repository with no release yet.';
+    $('#qr').textContent = 'Unavailable';
+  }
+})();
+</script>
+</body>
+</html>

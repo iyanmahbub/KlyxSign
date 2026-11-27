@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+#
+# klyx-prepare.sh — apply the minimal, deterministic patches that let
+# KlyxSandbox (Objective-C/Swift) and KlyxSignerUI (Swift) compile as ONE
+# Swift module under a single @main entry point.
+#
+# Why patches are needed at all (verified against the pinned revisions, see
+# Engines/README.md):
+#
+#   * SayoSign's `AppIconView` (Theme.swift) and LiveContainer's `AppIconView`
+#     (MultitaskSupport/MultitaskDockView.swift) are two different structs with
+#     the same name. Same module => "invalid redeclaration of 'AppIconView'".
+#     The LiveContainer one is internal to the dock, so it is renamed.
+#
+#   * Both trees declare `extension UTType` with overlapping members (`ipa`,
+#     `tipa`, `p12`, `deb`, `dylib`). This is NOT patched here: the host target
+#     simply excludes KlyxSignerUI/Sources/SayoSignApp.swift, which is where
+#     SayoSign's extension lives (and its other symbols are unused outside it).
+#     KlyxSign/App/Compat.swift re-adds the one member LiveContainer lacks.
+#
+# Everything else was checked and needs no patching. Methods that look like
+# collisions (`addSource`, `install`, `download`, ...) are methods on unrelated
+# types; `extension View` members do not overlap.
+#
+# The patches are idempotent: re-running this script is safe, and
+# `git -C Engines status` stays clean because Engines/ is vendored and
+# git-ignored for patching purposes (see .gitignore note in this script's tail).
+#
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DOCK="$ROOT/Engines/KlyxSandbox/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift"
+
+if [[ ! -f "$DOCK" ]]; then
+  echo "error: expected $DOCK — run this from a checkout with Engines/ populated" >&2
+  exit 1
+fi
+
+# 1. Rename LiveContainer's dock-local AppIconView so it cannot collide with
+#    KlyxSignerUI's AppIconView(image:size:).
+if grep -qE '\bstruct AppIconView\b' "$DOCK"; then
+  perl -0pi -e 's/\bstruct AppIconView\b/struct LCDockAppIconView/g' "$DOCK"
+  # Only the dock uses it, and only inside this same file.
+  perl -0pi -e 's/(?<![\w.])AppIconView\(app:/LCDockAppIconView(app:/g' "$DOCK"
+  echo "patched: MultitaskDockView.swift AppIconView -> LCDockAppIconView"
+else
+  echo "ok: MultitaskDockView.swift already patched"
+fi
+
+# 2. Generated Swift header name.
+#    Four Objective-C files import "LiveContainerSwiftUI-Swift.h", which is the header
+#    Xcode generates for the module named LiveContainerSwiftUI. Our module is KlyxSign
+#    (PRODUCT_NAME/PRODUCT_MODULE_NAME), so the generated header is "KlyxSign-Swift.h".
+#    Without this rewrite the ObjC side fails with "file not found" on that import.
+if ! grep -rq 'KlyxSign-Swift.h' "$ROOT/Engines/KlyxSandbox/LiveContainerSwiftUI" --include='*.m' 2>/dev/null; then
+  find "$ROOT/Engines/KlyxSandbox" -name '*.m' -print0 \
+    | xargs -0 perl -pi -e 's/"LiveContainerSwiftUI-Swift\.h"/"KlyxSign-Swift.h"/g'
+  echo "patched: *-Swift.h imports -> KlyxSign-Swift.h"
+else
+  echo "ok: *-Swift.h imports already point at KlyxSign-Swift.h"
+fi
+
+# 3. Declare +[NSUserDefaults lcShared], which the vendored Swift calls but nobody declares.
+#
+#    Found by cross-checking every UserDefaults.lc*() call in the compiled Swift against the
+#    declarations in LiveContainer/utils.h (the NSUserDefaults(LiveContainer) category):
+#
+#      lcAppUrlScheme   called in Swift  -> declared in utils.h: yes
+#      lcMainBundle     called in Swift  -> declared in utils.h: yes
+#      isSideStore      called in Swift  -> declared in utils.h: yes
+#      sideStoreExist   called in Swift  -> declared in utils.h: yes
+#      lcShared         called 6x from LCAppListView.swift and LCTabView.swift
+#                                        -> declared ANYWHERE: no
+#
+#    An exhaustive grep over Engines/KlyxSandbox (all .h/.m/.swift) finds no +lcShared
+#    implementation or declaration, and the file at the pinned upstream commit is identical,
+#    so this is not a vendoring mistake. The nearest sibling is +lcSharedDefaults, which sits
+#    immediately after +lcUserDefaults in LCBootstrap.m's category block; this looks like an
+#    upstream rename that missed the declaration and its call sites.
+#
+#    THE FIX: declare and implement `lcShared` as an alias of the existing, working
+#    `lcSharedDefaults` (same suite). Adding it next to its sibling is a smaller diff than
+#    editing 4 vendored call sites and keeps behaviour identical.
+if ! grep -q '+ (instancetype)lcShared;' "$ROOT/Engines/KlyxSandbox/LiveContainer/utils.h"; then
+  perl -0pi -e 's/(\+ \(instancetype\)lcSharedDefaults;)/$1\n+ (instancetype)lcShared;/' \
+    "$ROOT/Engines/KlyxSandbox/LiveContainer/utils.h"
+  echo "patched: utils.h declares +lcShared"
+else
+  echo "ok: utils.h already declares +lcShared"
+fi
+
+# Implement it after the lcSharedDefaults body, anchored on the end of that method.
+# (Anchoring on the method's opening brace would inject the alias into the middle of the
+#  method body -- verified to produce broken Objective-C.)
+if ! grep -q '+ (instancetype)lcShared {' "$ROOT/Engines/KlyxSandbox/LiveContainer/LCBootstrap.m"; then
+  perl -0pi -e 's/(    return lcSharedDefaults;\n\})/$1\n+ (instancetype)lcShared {\n    return [self lcSharedDefaults];\n}/' \
+    "$ROOT/Engines/KlyxSandbox/LiveContainer/LCBootstrap.m"
+  echo "patched: LCBootstrap.m implements +lcShared"
+else
+  echo "ok: LCBootstrap.m already implements +lcShared"
+fi
+
+# 2. Sanity: exactly one @main must remain reachable for the app target.
+#    LiveContainerSwiftUIApp.swift and LaunchAppExtension.swift both carry
+#    @main; the host target excludes both (KlyxSignApp.swift is the entry).
+MULTI_MAIN=$(grep -rl '@main' "$ROOT/Engines" --include='*.swift' 2>/dev/null | wc -l | tr -d ' ')
+echo "info: $MULTI_MAIN file(s) in Engines/ still declare @main; project.yml excludes them from the app target"
+
+echo "done."

@@ -846,7 +846,7 @@ public struct MultitaskDockSwiftView: View {
                             }
                         
                         ForEach(dockManager.apps) { app in
-                            AppIconView(app: app)
+                            LCDockAppIconView(app: app)
                         }
                     }
                 }
@@ -1092,7 +1092,7 @@ class IconCacheManager {
 }
 // MARK: - App Icon View
 @available(iOS 16.0, *)
-struct AppIconView: View {
+struct LCDockAppIconView: View {
     let app: DockAppModel
     @State private var isPressed = false
     @State private var appIcon: UIImage?

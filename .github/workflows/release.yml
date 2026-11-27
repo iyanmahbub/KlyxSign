@@ -1,0 +1,266 @@
+name: Release
+
+# Automated SemVer release from a v* tag:
+#   * builds the unsigned IPA
+#   * SHA-256 checksums
+#   * auto-generated changelog (Conventional Commits -> grouped sections)
+#   * GitHub Release with the IPA attached
+#   * updates docs/source.json so the Pages portal lists the new build
+#
+# Release process:
+#   git tag v1.2.0 && git push origin v1.2.0
+#
+# The tag drives the version: MARKETING_VERSION comes from the tag, so the tag and the
+# built bundle cannot disagree.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to (re)release, e.g. v1.2.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build & publish
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # changelog needs history
+
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          case "$TAG" in
+            v[0-9]*) ;;
+            *) echo "::error::Tag '$TAG' is not a SemVer tag (expected v1.2.3)"; exit 1 ;;
+          esac
+          VERSION="${TAG#v}"
+          # Basic SemVer shape check (major.minor.patch with optional pre-release).
+          if ! printf '%s' "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$VERSION' is not SemVer"; exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Releasing $TAG ($VERSION)"
+
+      - name: Ensure the tag exists locally
+        if: inputs.tag != ''
+        run: git fetch --tags --force
+
+      - name: Install tools
+        run: brew install xcodegen
+
+      - name: Prepare & generate
+        run: |
+          ./Tools/klyx-prepare.sh
+          xcodegen generate
+
+      - name: Build (unsigned, version from tag)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project KlyxSign.xcodeproj \
+            -scheme KlyxSign \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package IPA
+        id: package
+        run: |
+          APP="build/Build/Products/Release-iphoneos/KlyxSign.app"
+          [ -d "$APP" ] || { echo "::error::KlyxSign.app missing"; exit 1; }
+          NAME="KlyxSign-${{ steps.version.outputs.version }}.ipa"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          rm -rf Payload/KlyxSign.app/_CodeSignature
+          rm -f  Payload/KlyxSign.app/embedded.mobileprovision
+          zip -qry "$NAME" Payload
+          SHA=$(shasum -a 256 "$NAME" | cut -d' ' -f1)
+          SIZE=$(stat -f%z "$NAME")
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          printf '%s  %s\n' "$SHA" "$NAME" > "$NAME.sha256"
+          cat "$NAME.sha256"
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          # Previous reachable SemVer tag, if any.
+          PREV=$(git tag --list 'v*' --sort=-v:refname | grep -v -x "$TAG" | head -1 || true)
+          if [ -n "$PREV" ]; then RANGE="$PREV..$TAG"; else RANGE="$TAG"; fi
+          echo "Range: $RANGE"
+
+          python3 - "$RANGE" > CHANGELOG_SECTION.md <<'PY'
+          import subprocess, sys, collections
+          rng = sys.argv[1]
+          log = subprocess.run(
+              ["git", "log", "--no-merges", "--format=%s", rng],
+              capture_output=True, text=True, check=True).stdout.splitlines()
+
+          groups = collections.OrderedDict([
+              ("feat", "Features"), ("fix", "Fixes"), ("perf", "Performance"),
+              ("refactor", "Refactoring"), ("build", "Build"), ("ci", "CI"),
+              ("docs", "Docs"), ("test", "Tests"), ("chore", "Chores"),
+              ("style", "Style"), ("revert", "Reverts"),
+          ])
+          found = collections.OrderedDict((k, []) for k in groups)
+
+          import re
+          pat = re.compile(r'^(feat|fix|perf|refactor|build|ci|docs|test|chore|style|revert)(\([^)]*\))?!?:\s*(.+)$')
+          other = []
+          for subject in log:
+              m = pat.match(subject)
+              if m:
+                  scope = m.group(2) or ""
+                  found[m.group(1)].append(f"* {m.group(3)}{scope}")
+              else:
+                  other.append(f"* {subject}")
+
+          out = []
+          for key, title in groups.items():
+              if found[key]:
+                  out.append(f"### {title}\n" + "\n".join(found[key]) + "\n")
+          if other:
+              out.append("### Other\n" + "\n".join(other) + "\n")
+          if not out:
+              out.append("No notable changes.\n")
+          print("\n".join(out))
+          PY
+
+          {
+            echo "KlyxSign ${{ steps.version.outputs.version }}"
+            echo ""
+            echo "**SHA-256** \`${{ steps.package.outputs.sha256 }}\`"
+            echo ""
+            echo "Unsigned build. Sign with your own certificate, or sideload via the portal."
+            echo ""
+            cat CHANGELOG_SECTION.md
+          } > RELEASE_NOTES.md
+          cat RELEASE_NOTES.md
+
+      # ---------------------------------------------------------------------
+      # docs/source.json — the Pages portal reads this
+      # ---------------------------------------------------------------------
+      - name: Update docs/source.json
+        run: |
+          python3 - <<'PY'
+          import json, os, datetime
+
+          path = "docs/source.json"
+          version = os.environ["VERSION"]
+          tag = os.environ["TAG"]
+          sha = os.environ["SHA"]
+          size = int(os.environ["SIZE"])
+          name = os.environ["NAME"]
+          owner, repo = os.environ["GITHUB_REPOSITORY"].split("/")
+          url = f"https://github.com/{owner}/{repo}/releases/download/{tag}/{name}"
+
+          if os.path.exists(path):
+              with open(path) as f:
+                  data = json.load(f)
+          else:
+              data = {"name": "KlyxSign", "apps": []}
+
+          entry = {
+              "version": version,
+              "tag": tag,
+              "url": url,
+              "sha256": sha,
+              "size": size,
+              "published": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "minOS": "15.0",
+              "bundleID": "com.klyxsign.app",
+          }
+
+          versions = data.setdefault("versions", [])
+          # Replace an existing entry for the same tag, newest first.
+          versions = [v for v in versions if v.get("tag") != tag]
+          versions.insert(0, entry)
+          data["versions"] = versions[:25]
+          data["latest"] = entry
+          data["name"] = "KlyxSign"
+          data["identifier"] = "com.klyxsign.app"
+
+          with open(path, "w") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          print("updated", path)
+          PY
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.package.outputs.sha256 }}
+          SIZE: ${{ steps.package.outputs.size }}
+          NAME: ${{ steps.package.outputs.name }}
+
+      - name: Commit docs/source.json
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/source.json
+          if git diff --cached --quiet; then
+            echo "source.json unchanged"
+          else
+            git commit -m "chore(docs): publish ${{ steps.version.outputs.tag }} to source.json"
+            # Push to the default branch so Pages picks it up. Works because the
+            # release workflow runs from a tag on that branch.
+            git push origin HEAD:${GITHUB_REF_NAME%%/*} || \
+              git push origin HEAD:main
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: KlyxSign ${{ steps.version.outputs.version }}
+          body_path: RELEASE_NOTES.md
+          draft: false
+          prerelease: ${{ contains(steps.version.outputs.version, '-') }}
+          files: |
+            ${{ steps.package.outputs.name }}
+            ${{ steps.package.outputs.name }}.sha256
+          fail_on_unmatched_files: true
+
+      - name: Summary
+        run: |
+          {
+            echo "## Released ${{ steps.version.outputs.tag }}"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| IPA | \`${{ steps.package.outputs.name }}\` |"
+            echo "| SHA-256 | \`${{ steps.package.outputs.sha256 }}\` |"
+            echo "| Size | ${{ steps.package.outputs.size }} bytes |"
+            echo "| source.json | updated |"
+          } >> "$GITHUB_STEP_SUMMARY"
