@@ -11,7 +11,7 @@
 const KLYX = {
   bundleID: 'com.klyxsign.app',
   scheme: 'klyxsign',
-  minimumOS: 15,
+  minimumOS: 16,
   repo: 'raynmahbub/KlyxSign',
   sourcePath: 'source.json',
 };

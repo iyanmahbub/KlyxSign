@@ -2,7 +2,7 @@
   "name": "KlyxSign",
   "identifier": "com.klyxsign.app",
   "subtitle": "On-device iOS signer and guest sandbox",
-  "minOS": "15.0",
+  "minOS": "16.0",
   "repository": "https://github.com/raynmahbub/KlyxSign",
   "latest": null,
   "versions": [],

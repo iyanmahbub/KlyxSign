@@ -3,7 +3,7 @@
 KlyxSign is a rebranded, restructured build of two existing free-software
 projects, plus one small shim library. The application code in `Engines/` is
 their source, vendored at the revisions below. `KlyxSign/`, `Config/`, `Tools/`,
-`Tests/`, `docs/` and `.github/` are new work for this project.
+`KlyxSignTests/`, `docs/` and `.github/` are new work for this project.
 
 Renaming this app did **not** change what it is built from, and the upstream
 copyright notices, author credits, `LICENSE` files and project links are kept

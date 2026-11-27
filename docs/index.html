@@ -59,7 +59,7 @@
           <dt>Size</dt><dd id="meta-size">—</dd>
           <dt>Published</dt><dd id="meta-date">—</dd>
           <dt>SHA-256</dt><dd id="meta-sha">—</dd>
-          <dt>Requires</dt><dd id="meta-os">iOS 15.0+</dd>
+          <dt>Requires</dt><dd id="meta-os">iOS 16.0+</dd>
         </dl>
       </div>
 
@@ -122,7 +122,7 @@
   <table>
     <thead><tr><th>Requirement</th><th>Why</th></tr></thead>
     <tbody>
-      <tr><td>iOS 15.0 or later</td><td>The app targets iOS 15; some guest apps need a newer OS than that.</td></tr>
+      <tr><td>iOS 16.0 or later</td><td>The app targets iOS 16; some guest apps need a newer OS than that.</td></tr>
       <tr><td>A certificate, or an Apple ID</td><td>Signing needs a private key. A free Apple ID works but its certificate expires in 7 days.</td></tr>
       <tr><td>Developer Mode on iOS 16+</td><td>Required by iOS before it will run an app signed with a development certificate.</td></tr>
       <tr><td>A provisioning profile that matches</td><td>Mismatched profile and certificate is the most common install failure.</td></tr>
@@ -183,7 +183,10 @@ function updateInstallPanel(source) {
   $('#meta-size').textContent = window.Klyx.formatBytes(release.size);
   $('#meta-date').textContent = window.Klyx.formatDate(release.published);
   $('#meta-sha').textContent = release.sha256 || 'not published';
-  $('#meta-os').textContent = 'iOS ' + (release.minOS || KLYX.minimumOS) + '+';
+  // The constant is a Number (16) and the manifests use a String ('16.0'); normalise
+  // to major.minor so the rendered label matches the static text in the markup.
+  const os = String(release.minOS || KLYX.minimumOS);
+  $('#meta-os').textContent = 'iOS ' + (os.includes('.') ? os : os + '.0') + '+';
   $('#release-meta').hidden = false;
 
   if (release.url) {

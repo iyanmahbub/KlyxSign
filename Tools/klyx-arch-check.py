@@ -41,6 +41,11 @@ R9  Every port member a strict layer calls exists on the protocol (see R7), and 
     check signatures, but it does catch an adapter written against an invented API —
     which happened here: SigningEngineService called `KlyxSignerShim.isSigningAvailable()`
     and `signIPA(_:certificateID:)`, neither of which exists. The real type is `ZSigner`.
+R8b `minOS` in `docs/source.json`, `KLYX.minimumOS` in `docs/app.js`, the static
+    "iOS X+" strings in `docs/index.html`, and the `"minOS"` the release workflow
+    writes into `source.json` must all equal `project.yml`'s deploymentTarget.
+    Without this, raising the floor silently left the portal advertising iOS 15
+    and the release job republishing that wrong value on every tag.
 R8  The deployment floor agrees with the host code. NavigationStack, LabeledContent,
     ContentUnavailableView and ShareLink are iOS 16 types, not `#available`-able
     *uses*, so the app floor must be at least 16.0 while Features/ names them. This
@@ -282,6 +287,56 @@ def check_deployment_floor(failures: list[str]) -> str:
     return f"{floor} with {len(used)} iOS 16 type(s)"
 
 
+def check_floor_consistency(failures: list[str]) -> str:
+    """R8b: every published statement of the minimum OS matches project.yml."""
+    yml = open(os.path.join(ROOT, "project.yml"), encoding="utf-8").read()
+    m = re.search(r"\n  KlyxSign:\n    type: application\n    platform: iOS\n"
+                  r"    deploymentTarget: \"(\d+)\.(\d+)\"", yml)
+    if not m:
+        failures.append("floor-drift: cannot read KlyxSign's deploymentTarget")
+        return "unknown"
+    major, minor = m.group(1), m.group(2)
+    expected = f"{major}.{minor}"          # e.g. "16.0"
+    expected_major = major                 # e.g. "16"
+
+    sources = {
+        # path -> list of (label, regex, expected capture)
+        "docs/source.json": [('"minOS"', r'"minOS"\s*:\s*"([\d.]+)"', expected)],
+        "docs/app.js": [("minimumOS", r"minimumOS:\s*([\d.]+)", expected_major)],
+        ".github/workflows/release.yml": [('"minOS"', r'"minOS"\s*:\s*"([\d.]+)"', expected)],
+    }
+
+    checked = 0
+    for rel, patterns in sources.items():
+        path = os.path.join(ROOT, rel)
+        if not os.path.exists(path):
+            failures.append(f"floor-drift: {rel} is missing")
+            continue
+        src = open(path, encoding="utf-8").read()
+        for label, pattern, want in patterns:
+            found = re.findall(pattern, src)
+            if not found:
+                failures.append(f"floor-drift: {rel} has no {label} to compare")
+                continue
+            if len(set(found)) > 1:
+                failures.append(f"floor-drift: {rel} declares {label} more than once "
+                                f"with different values: {sorted(set(found))}")
+            for got in set(found):
+                checked += 1
+                if got != want:
+                    failures.append(f"floor-drift: {rel} {label} is {got!r}, but "
+                                    f"project.yml says {want!r}")
+
+    # The static markup in index.html states the floor in prose; catch both spellings.
+    index = open(os.path.join(ROOT, "docs/index.html"), encoding="utf-8").read()
+    for match in set(re.findall(r"iOS (\d+\.\d+)", index)):
+        checked += 1
+        if match != expected:
+            failures.append(f"floor-drift: docs/index.html says iOS {match}, "
+                            f"but project.yml says iOS {expected}")
+    return f"{expected} pinned across {checked} published reference(s)"
+
+
 def check_adapters_satisfy_ports(failures: list[str]) -> int:
     """R9: each adapter declares every member its protocol requires."""
     ports_src = open(os.path.join(ROOT, "KlyxSign/Shared/Ports.swift"), encoding="utf-8").read()
@@ -403,6 +458,7 @@ def main() -> int:
     usages = check_port_usage(failures)
     identity = check_identity(failures)
     floor = check_deployment_floor(failures)
+    drift = check_floor_consistency(failures)
     adapters = check_adapters_satisfy_ports(failures)
     seams = check_exported_test_seams(failures)
     shared = check_shared_is_inert(failures)
@@ -411,6 +467,7 @@ def main() -> int:
     print(f"checked {ports} ports and {identity} identity assertions")
     print(f"checked {usages} port usages against those protocols")
     print(f"deployment floor: {floor}")
+    print(f"floor published consistently: {drift}")
     print(f"checked {adapters} adapters against their port requirements")
     print(f"checked {seams} test-referenced app members")
     print(f"kept {shared} Shared/ file(s) inert")
