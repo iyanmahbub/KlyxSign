@@ -1,0 +1,101 @@
+# NOTICE
+
+KlyxSign is a rebranded, restructured build of two existing free-software
+projects, plus one small shim library. The application code in `Engines/` is
+their source, vendored at the revisions below. `KlyxSign/`, `Config/`, `Tools/`,
+`Tests/`, `docs/` and `.github/` are new work for this project.
+
+Renaming this app did **not** change what it is built from, and the upstream
+copyright notices, author credits, `LICENSE` files and project links are kept
+intact in the vendored trees. If you redistribute a binary built from this
+repository, the licences below apply to it in full — in particular **AGPL-3.0
+and GPL-3.0 both require that you offer the complete corresponding source of
+the build you ship.**
+
+---
+
+## LiveContainer — `Engines/KlyxSandbox/`
+
+Upstream: <https://github.com/LiveContainer/LiveContainer>
+Revision: `f7965ef83fe281f008de180c2ac4a90f093451f9`
+Licence: **AGPL-3.0** — full text at `Engines/KlyxSandbox/LICENSE`
+Copyright © the LiveContainer contributors.
+Bundles in turn: `litehook` (MIT, `Engines/KlyxSandbox/litehook/LICENSE`),
+`ZSign` and `CydiaSubstrate` framework headers (see the files themselves),
+and their own third-party notices under `Engines/KlyxSandbox/`.
+
+Used for: guest app execution (`LCAppInfo`, `LCBootstrap`, the Mach-O loader),
+tweak injection, the in-app container list, JIT-less operation and the
+multitasking views. Its UI strings are the source of the `lc.*` keys in
+`Resources/Localizable.xcstrings`; this project translates the *values* to the
+KlyxSign name and leaves the keys alone.
+
+## SayoSign — `Engines/KlyxSignerUI/`, `Engines/KlyxCoreC/`, `Engines/KlyxHook/`
+
+Upstream: <https://github.com/murk-sus/SayoSign>
+Revision: `2649fe64339af492a6e74f6350812b8a66e42c38` (tag `1.3.0`)
+Licence: **GPL-3.0** — full text at `Engines/KlyxSignerUI/LICENSE`,
+`Engines/KlyxCoreC/LICENSE` and `Engines/KlyxHook/LICENSE`
+Copyright © murk and the SayoSign contributors.
+
+Used for: the signer core in C (`KlyxCoreC`), the Objective-C hook substrate
+built here as `KlyxSubstrate.framework` (`KlyxHook`), the signing/certificate/
+Apple ID SwiftUI, the local HTTPS installer, and the pairing tunnel UI.
+
+`Engines/KlyxIdev` is the SayoSign `rust/sayoidev` crate, distributed under the
+same GPL-3.0 notice at `Engines/KlyxIdev/LICENSE`.
+
+## Assets
+
+- **App icon and launch mark** (`KlyxSign/Resources/Assets.xcassets/AppIcon.appiconset/`,
+  `Logo.imageset/`) are new artwork for KlyxSign. The upstream SayoSign icon
+  (a ribbon in the author's personal style, credited in that project as
+  "Made with 🎀 by murk" and derived from Twemoji, CC-BY 4.0) is **not**
+  redistributed in the built app. It remains in `Engines/KlyxSignerUI/Resources/`
+  as part of the vendored source.
+- Asset **names** that compiled code looks up by string — `Logo`,
+  `LaunchBackground`, `AppIconGrey`, `DefaultIcon`, `FontColor`, `BadgeColor`,
+  `32BitBadgeColor`, `JITBadgeColor`, `AppBannerBG`, `GitHub`, `Twitter` — and
+  their upstream contents are copied into the app's single catalog by
+  `Tools/klyx-rebrand.py`. `Logo` is replaced with KlyxSign's own mark because
+  it was the ribbon.
+- `AccentColor` is upstream's coral, kept because the design system
+  (`Engines/KlyxSignerUI/Sources/Theme.swift`) builds its palette on it.
+
+## Bundled JavaScript (GitHub Pages portal, `docs/`)
+
+- **JSZip 3.10.2** — MIT or GPL-3.0-or-later, © Stuart Knightley and contributors.
+  `docs/vendor/jszip-3.10.2.min.js`, notice in `docs/vendor/README.md`.
+- **qrcode-generator 2.0.4** — MIT, © Kazuhiko Arase.
+  `docs/vendor/qrcode-generator-2.0.4.js`.
+
+## What is deliberately *not* bundled
+
+- **`CydiaSubstrate`** (prebuilt binary, `Engines/KlyxSandbox/Resources/Frameworks/`)
+  is excluded from the app. It is third-party closed-ish binary redistribution
+  that this project cannot verify or support; `KlyxSubstrate.framework`, built
+  from `Engines/KlyxHook/SayoHook.c`, provides the same `MSHook*` ABI from
+  source under GPL-3.0.
+- **OpenSSL** is not vendored and `Engines/KlyxSandbox/ZSign` is not compiled;
+  signing goes through `KlyxCoreC` instead. See `README.md`, "Known gaps".
+- **Upstream's Cloudflare Worker** (`https://sayosign.afk9659-0de.workers.dev`)
+  is still the default *manifest service* value in
+  `Engines/KlyxSignerUI/Sources/Models.swift`. It is a third-party service
+  operated by the SayoSign author, not by this project: when it is used it
+  receives the install manifest for each app installed. Point
+  `Settings → Installing → Manifest service` at your own worker, or leave it
+  empty to use the on-device HTTPS installer.
+
+---
+
+## Changes made to the vendored source
+
+All of them are applied by scripts, and are re-applied after a re-vendor:
+
+| Script | Change |
+| --- | --- |
+| `Tools/klyx-prepare.sh` | Rename `AppIconView` → `LCDockAppIconView` (duplicate symbol); point four ObjC imports at the generated `KlyxSign-Swift.h`; declare and implement `+[NSUserDefaults lcShared]`, called by six compiled Swift sites but declared nowhere upstream. |
+| `Tools/klyx-rebrand.py` | User-visible brand strings (catalogue values, `CFBundleName`, the signer's `Localizable.strings` keys and values, Swift literals) and the internal identifiers that seed from the old name (keychain service with forward migration, key tags, profile identifiers, one preference key, one notification name, GCD queue labels). Also: the `klyxsign://` scheme fix in the UDID round trip, `+[LCUtils appUrlScheme]` matching on the bundle id instead of index 0, a doubled path segment under `Paths.support`, the eight colliding `InfoPlist.strings`, and staging the single asset catalog. |
+
+Nothing else in `Engines/` is edited. `Engines/README.md` records the vendoring
+procedure and the reasoning for each delta.

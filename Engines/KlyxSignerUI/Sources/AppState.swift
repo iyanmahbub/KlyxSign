@@ -8,7 +8,7 @@ enum Paths {
     static let fm = FileManager.default
     static var documents: URL { fm.urls(for: .documentDirectory, in: .userDomainMask)[0] }
     static var support: URL {
-        let u = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("SayoSign", isDirectory: true)
+        let u = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("KlyxSign", isDirectory: true)
         try? fm.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
@@ -121,7 +121,7 @@ final class AppState: ObservableObject {
             guard ok else { return }
             let content = UNMutableNotificationContent()
             content.title = LF("%@ expires tomorrow", app.name)
-            content.body = L("Re-sign it in SayoSign with your Apple ID to keep it working.")
+            content.body = L("Re-sign it in KlyxSign with your Apple ID to keep it working.")
             content.sound = .default
             let fire = app.signedAt.addingTimeInterval(6 * 24 * 3600).timeIntervalSinceNow
             guard fire > 60 else { return }
@@ -292,7 +292,7 @@ final class AppState: ObservableObject {
     }
 
     func handleOpen(_ url: URL) {
-        if url.scheme == "sayosign" {
+        if url.scheme == "klyxsign" {
             let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
             let q = comps?.queryItems ?? []
             if url.host == "udid", let v = q.first(where: { $0.name == "value" })?.value,
@@ -500,7 +500,7 @@ final class AppState: ObservableObject {
                     let info = NSDictionary(contentsOf: appCopy.appendingPathComponent("Info.plist")) as? [String: Any] ?? [:]
                     guard let exe = info["CFBundleExecutable"] as? String,
                           sayo_macho_make_dylib(appCopy.appendingPathComponent(exe).path) == 0 else {
-                        throw SayoError.last("Cannot prepare the app to run inside SayoSign")
+                        throw SayoError.last("Cannot prepare the app to run inside KlyxSign")
                     }
                 }
                 try SayoCore.signApp(app: appCopy, profile: profileData, identity: ident, options: o) { f, s in

@@ -8,7 +8,7 @@ import UIKit
 enum DeviceLink {
     static var pairingFile: URL { Paths.support.appendingPathComponent("rp_pairing_file.plist") }
     static var isPaired: Bool { FileManager.default.fileExists(atPath: pairingFile.path) }
-    static let hostName = "SayoSign"
+    static let hostName = "KlyxSign"
 
     /// Saves an RPPairing file made elsewhere (StikDebug, PhonePair, idevice_pair).
     static func importPairing(_ url: URL) throws {
@@ -20,7 +20,7 @@ enum DeviceLink {
         }
         // Lockdown pairing files (.mobiledevicepairing) carry HostCertificate; RPPairing ones do not.
         if p["HostCertificate"] != nil && p["public_key"] == nil && p["publicKey"] == nil {
-            throw SayoError(L("This is a lockdown pairing file. SayoSign needs an RPPairing file (iOS 27 pairing)."))
+            throw SayoError(L("This is a lockdown pairing file. KlyxSign needs an RPPairing file (iOS 27 pairing)."))
         }
         try? FileManager.default.removeItem(at: pairingFile)
         try data.write(to: pairingFile, options: .completeFileProtectionUntilFirstUserAuthentication)
@@ -64,7 +64,7 @@ enum DeviceLink {
 }
 
 /// Runs the pairable host: advertises SayoSign over Bonjour and waits for the user to tap
-/// "Pair with SayoSign" in Settings → Privacy & Security → Developer Mode.
+/// "Pair with KlyxSign" in Settings → Privacy & Security → Developer Mode.
 final class PairingHost: NSObject, ObservableObject, NetServiceDelegate {
     @Published var pin: String?
     @Published var state = ""
@@ -146,12 +146,12 @@ final class PairingHost: NSObject, ObservableObject, NetServiceDelegate {
         s.delegate = self
         s.publish()
         service = s
-        state = L("Open Settings → Privacy & Security → Developer Mode and tap Pair with SayoSign")
+        state = L("Open Settings → Privacy & Security → Developer Mode and tap Pair with KlyxSign")
     }
 
     func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
         let code = errorDict[NetService.errorCode]?.intValue ?? 0
-        error = L("Could not advertise on the local network. Connect to Wi-Fi, allow Local Network for SayoSign (Settings → Privacy & Security → Local Network) and try again.")
+        error = L("Could not advertise on the local network. Connect to Wi-Fi, allow Local Network for KlyxSign (Settings → Privacy & Security → Local Network) and try again.")
             + " (\(code))"
         stop()
     }
@@ -239,7 +239,7 @@ struct PairingView: View {
                 Text(paired ? L("This iPhone is paired") : L("Not paired yet"))
                     .font(SayoType.title)
                     .foregroundColor(Theme.textPrimary)
-                Text(L("Pairing lets SayoSign install apps the way SideStore does, including apps signed with a free Apple ID. It needs iOS 27, Developer Mode and LocalDevVPN (free on the App Store) connected while installing."))
+                Text(L("Pairing lets KlyxSign install apps the way SideStore does, including apps signed with a free Apple ID. It needs iOS 27, Developer Mode and LocalDevVPN (free on the App Store) connected while installing."))
                     .font(SayoType.caption)
                     .foregroundColor(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -316,7 +316,7 @@ struct PairingView: View {
                         Label(L("Pair this iPhone"), systemImage: "iphone.and.arrow.forward")
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    Text(L("Tap Pair, then open Settings → Privacy & Security → Developer Mode → Pair with SayoSign and type the code shown here."))
+                    Text(L("Tap Pair, then open Settings → Privacy & Security → Developer Mode → Pair with KlyxSign and type the code shown here."))
                         .font(SayoType.micro)
                         .foregroundColor(Theme.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)

@@ -1,13 +1,17 @@
 # Engines — vendored upstream source
 
-These directories are **verbatim copies of upstream source**, not KlyxSign-authored
-code. They are vendored (copied into the tree) rather than consumed as build-time
-dependencies because the app must build offline and reproducibly on iOS.
+These directories are **copies of upstream source**, not KlyxSign-authored code. They are
+vendored (copied into the tree) rather than consumed as build-time dependencies because the
+app must build offline and reproducibly on iOS. The copies are verbatim except for the deltas
+listed under "Deliberate differences" below, every one of which is applied by a script.
 
-Do not "improve" a vendored file in place. Fix forward by re-vendoring from a newer
-upstream commit, so the diff against upstream stays meaningful. KlyxSign's own code
-lives outside this directory — keep integration code in `KlyxSign/`, adapters in
-`KlyxSign/Services/`, and thin shims in `Engines/*/Klyx*.shim`.
+Do not "improve" a vendored file in place, and do not edit one by hand at all: `git checkout
+-- Engines` restores upstream, and a hand edit is then silently gone. Add the change to
+`Tools/klyx-prepare.sh` or `Tools/klyx-rebrand.py`; CI re-derives the tree and fails if the
+result differs from what is committed.
+
+KlyxSign's own code lives outside this directory — keep integration code in `KlyxSign/`,
+adapters in `KlyxSign/Services/`, and thin shims in `Engines/*/Klyx*.shim`.
 
 ## What is here
 
@@ -50,6 +54,20 @@ git clone --depth 1 https://github.com/murk-sus/SayoSign /tmp/sayo_src
 - `KlyxSandbox/screenshots/` omitted (2.2 MB of marketing images, no build value).
 - `app/UITests/` retained; upstream `desktop/`, `docs/`, `cli/`, `tests/` are **not**
   vendored — they are desktop/CI artefacts, not iOS client code.
+- **Branding pass** (`Tools/klyx-rebrand.py`, run by `klyx-prepare.sh`). User-visible
+  strings say KlyxSign; copyright headers, `LICENSE` files, upstream URLs and C/ObjC
+  symbols are untouched. Inside that script every rule is listed with its reason; the
+  non-cosmetic ones are the `klyxsign://` scheme in the UDID round trip,
+  `+[LCUtils appUrlScheme]` matching on the bundle id, a keychain service rename with a
+  read-through fallback, a doubled `Paths.support` segment, and the eight
+  `InfoPlist.strings` languages where both trees would have written the same file.
+- **Structural patches** in `Tools/klyx-prepare.sh`: an `AppIconView` rename (duplicate
+  symbol across the two trees), four ObjC imports of the generated Swift header, and
+  `+[NSUserDefaults lcShared]`, which six compiled Swift call sites use but upstream never
+  declares.
+
+Everything above is applied by script and is reproducible: restoring these directories and
+running `klyx-prepare.sh` must reproduce the committed tree byte for byte. CI enforces it.
 
 ## Licensing — read before shipping
 

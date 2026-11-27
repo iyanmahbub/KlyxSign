@@ -623,7 +623,7 @@ struct AppleAccountView: View {
                     if let s = s { Task { await revoke(s) } }
                 }
             } message: {
-                Text(isMine(revokeSerial ?? "") ? L("SayoSign signs with this certificate. After revoking, sign in to your Apple ID again.") : L("Apps signed with it will stop opening."))
+                Text(isMine(revokeSerial ?? "") ? L("KlyxSign signs with this certificate. After revoking, sign in to your Apple ID again.") : L("Apps signed with it will stop opening."))
             }
             .confirmationDialog(L("Remove this device?"), isPresented: Binding(get: { removeDevice != nil }, set: { if !$0 { removeDevice = nil } }),
                                 titleVisibility: .visible) {
@@ -733,7 +733,7 @@ struct AppleAccountView: View {
                                     .foregroundColor(Theme.textTertiary)
                             }
                             if isMine(serial) {
-                                Pill(text: L("Used by this SayoSign certificate"), color: Theme.coral)
+                                Pill(text: L("Used by this KlyxSign certificate"), color: Theme.coral)
                             }
                         }
                         Spacer(minLength: 6)

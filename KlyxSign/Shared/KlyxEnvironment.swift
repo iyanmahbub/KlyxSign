@@ -4,12 +4,11 @@
 //
 //  Single source of truth for app identity and on-disk layout.
 //
-//  Note on paths: KlyxSignerUI's own `Paths` (Engines/KlyxSignerUI/Sources/AppState.swift)
-//  roots itself at Application Support/SayoSign. We deliberately do NOT reuse it, so a
-//  user's existing SayoSign install is untouched; KlyxSign uses its own directory.
-//  `AppState` is still the state object the vendored views read, and it keeps its own
-//  layout internally — we only mirror where its files live so the background services
-//  can find them.
+//  Note on paths: the single source of truth is KlyxSignerUI's `Paths`
+//  (Engines/KlyxSignerUI/Sources/AppState.swift), which roots itself at
+//  Application Support/KlyxSign. We do not duplicate its layout: KlyxSandbox and
+//  KlyxSignerUI compile into this same module, so `Paths` can be used directly.
+//  `KlyxPaths` below only adds the directories `Paths` does not model.
 //
 
 import Foundation
@@ -51,19 +50,20 @@ enum KlyxPaths {
         return u
     }
 
-    /// Where KlyxSignerUI's `Paths.certificates` points (Application Support/SayoSign/Certificates).
-    /// Kept as-is so the vendored certificate views and this file's sync service agree.
+    /// Where KlyxSignerUI's `Paths.certificates` points (Application Support/KlyxSign/Certificates).
+    /// Must track Paths.support in Engines/KlyxSignerUI/Sources/AppState.swift: the signer UI
+    /// writes there and this service reads back, so the two strings have to agree.
     static var signerCertificates: URL {
         let u = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SayoSign/Certificates", isDirectory: true)
+            .appendingPathComponent("KlyxSign/Certificates", isDirectory: true)
         try? fm.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
 
-    /// SayoSign's state file, which holds the certificate list we mirror from.
+    /// The signer's state file, which holds the certificate list we mirror from.
     static var signerStateFile: URL {
         fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SayoSign/state.json")
+            .appendingPathComponent("KlyxSign/state.json")
     }
 
     /// Inbox for IPAs handed to us by iOS (AirDrop/Files/share sheet).

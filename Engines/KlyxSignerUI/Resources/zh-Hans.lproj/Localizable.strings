@@ -1,4 +1,4 @@
-/* SayoSign — curated localization. Format specifiers (%@, %d) must stay intact. */
+/* KlyxSign — curated localization. Format specifiers (%@, %d) must stay intact. */
 
 "%@ is signed" = "%@ 已签名";
 "%d days left" = "剩余 %d 天";
@@ -65,7 +65,7 @@
 "Close" = "关闭";
 "Code accepted" = "验证码已接受";
 "Compression" = "压缩";
-"Confirm the install prompt, keep SayoSign open until the icon finishes" = "确认安装提示，并保持 SayoSign 打开直到图标安装完成";
+"Confirm the install prompt, keep KlyxSign open until the icon finishes" = "确认安装提示，并保持 KlyxSign 打开直到图标安装完成";
 "Copy link" = "复制链接";
 "Debuggable" = "可调试";
 "Delete" = "删除";
@@ -94,7 +94,7 @@
 "Import" = "导入";
 "Import .p12" = "导入 .p12";
 "Import a .p12 with its .mobileprovision, or sign in with a free Apple ID." = "导入 .p12 及其 .mobileprovision，或登录免费 Apple ID。";
-"Import an .ipa from Files, open one with SayoSign, or grab apps from a source." = "从“文件”导入 .ipa，用 SayoSign 打开，或从软件源获取应用。";
+"Import an .ipa from Files, open one with KlyxSign, or grab apps from a source." = "从“文件”导入 .ipa，用 KlyxSign 打开，或从软件源获取应用。";
 "Import from Files" = "从“文件”导入";
 "Imported" = "已导入";
 "Imported %@" = "已导入 %@";
@@ -156,14 +156,14 @@
 "Revoked on %@" = "于 %@ 吊销";
 "Save profile to Files instead" = "改为将描述文件保存到“文件”";
 "Saved tweak %@" = "已保存插件 %@";
-"SayoSign installs apps through a tiny HTTPS server running on this iPhone. It uses a certificate authority created on this device only." = "SayoSign 通过在此 iPhone 上运行的小型 HTTPS 服务器安装应用，所用证书颁发机构仅在本设备上创建。";
+"KlyxSign installs apps through a tiny HTTPS server running on this iPhone. It uses a certificate authority created on this device only." = "KlyxSign 通过在此 iPhone 上运行的小型 HTTPS 服务器安装应用，所用证书颁发机构仅在本设备上创建。";
 "Search apps" = "搜索应用";
 "Send SMS instead" = "改用短信发送";
 "Serial" = "序列号";
 "Server port" = "服务器端口";
 "Settings" = "设置";
-"Settings → General → About → Certificate Trust Settings → turn on SayoSign Local CA." = "设置 → 通用 → 关于本机 → 证书信任设置 → 打开 SayoSign Local CA。";
-"Settings → General → VPN & Device Management → SayoSign Local Installer → Install." = "设置 → 通用 → VPN 与设备管理 → SayoSign Local Installer → 安装。";
+"Settings → General → About → Certificate Trust Settings → turn on KlyxSign Local CA." = "设置 → 通用 → 关于本机 → 证书信任设置 → 打开 KlyxSign Local CA。";
+"Settings → General → VPN & Device Management → KlyxSign Local Installer → Install." = "设置 → 通用 → VPN 与设备管理 → KlyxSign Local Installer → 安装。";
 "Share IPA" = "分享 IPA";
 "Sign" = "签名";
 "Sign in" = "登录";
@@ -214,7 +214,7 @@
 "Your Apple ID session expired, sign in again" = "Apple ID 会话已过期，请重新登录";
 "Your iPhone UDID is needed to register it with Apple. Find it in Finder/iTunes or on a UDID website." = "需要你的 iPhone UDID 才能在 Apple 注册设备。可在 Finder/iTunes 或 UDID 网站中查看。";
 "Your password is sent only to Apple. Free accounts get 7-day certificates and up to 3 apps at a time." = "你的密码只会发送给 Apple。免费账户的证书有效期为 7 天，同时最多 3 个应用。";
-"iOS only installs apps over HTTPS. SayoSign made a private certificate authority on this iPhone, its key never leaves the device. Trust it once and installs work offline forever." = "iOS 只通过 HTTPS 安装应用。SayoSign 在此 iPhone 上创建了私有证书颁发机构，其密钥永不离开设备。信任一次，即可永久离线安装。";
+"iOS only installs apps over HTTPS. KlyxSign made a private certificate authority on this iPhone, its key never leaves the device. Trust it once and installs work offline forever." = "iOS 只通过 HTTPS 安装应用。KlyxSign 在此 iPhone 上创建了私有证书颁发机构，其密钥永不离开设备。信任一次，即可永久离线安装。";
 "Signed apps" = "已签名应用";
 "Anisette is not provisioned for this server. Reset anisette and try again." = "此服务器的 Anisette 尚未配置。请重置 Anisette 后重试。";
 "Anisette provisioning failed" = "Anisette 配置失败";
@@ -226,7 +226,7 @@
 "Apple is limiting sign-ins right now. Try again later." = "Apple 目前限制登录，请稍后再试。";
 "Apple may reject this server. Prefer a Mac-based one." = "Apple 可能会拒绝此服务器，建议使用基于 Mac 的服务器。";
 "Apple only accepts Mac-based anisette servers since October 2026." = "自 2026 年 10 月起，Apple 只接受基于 Mac 的 Anisette 服务器。";
-"Apple only accepts Mac-based anisette servers since October 2026. Use one of these, your own server, or the one SayoSign Desktop runs on your computer (scan its QR code)." = "自 2026 年 10 月起，Apple 只接受基于 Mac 的 Anisette 服务器。请选择以下服务器、你自己的服务器，或电脑上 SayoSign Desktop 运行的服务器（扫描其二维码）。";
+"Apple only accepts Mac-based anisette servers since October 2026. Use one of these, your own server, or the one KlyxSign Desktop runs on your computer (scan its QR code)." = "自 2026 年 10 月起，Apple 只接受基于 Mac 的 Anisette 服务器。请选择以下服务器、你自己的服务器，或电脑上 KlyxSign Desktop 运行的服务器（扫描其二维码）。";
 "Apple rejected the anisette data. Choose a Mac-based anisette server and reset anisette." = "Apple 拒绝了 Anisette 数据。请选择基于 Mac 的服务器并重置 Anisette。";
 "Apple rejected this anisette server. Choose a Mac-based server like ani.iloader.app." = "Apple 拒绝了此 Anisette 服务器。请选择基于 Mac 的服务器，例如 ani.iloader.app。";
 "Black" = "黑色";
@@ -263,7 +263,7 @@
 "Refresh" = "刷新";
 "Free accounts can have only two development certificates. A revoked certificate stops working for every app signed with it." = "免费账户最多只能拥有两个开发证书。被撤销的证书会让所有用它签名的应用停止工作。";
 "Expires %@" = "%@ 到期";
-"Used by this SayoSign certificate" = "此 SayoSign 证书正在使用";
+"Used by this KlyxSign certificate" = "此 KlyxSign 证书正在使用";
 "Revoke" = "撤销";
 "Apps signed with this account install only on these devices." = "使用此账户签名的应用只能安装在这些设备上。";
 "No devices" = "没有设备";
@@ -271,7 +271,7 @@
 "Add device" = "添加设备";
 "Apple ID account" = "Apple ID 账户";
 "Revoke this certificate?" = "吊销此证书？";
-"SayoSign signs with this certificate. After revoking, sign in to your Apple ID again." = "SayoSign 正在用此证书签名。吊销后请重新登录 Apple ID。";
+"KlyxSign signs with this certificate. After revoking, sign in to your Apple ID again." = "KlyxSign 正在用此证书签名。吊销后请重新登录 Apple ID。";
 "Apps signed with it will stop opening." = "用它签名的应用将无法打开。";
 "Remove this device?" = "移除此设备？";
 "Certificate revoked" = "证书已吊销";
@@ -284,8 +284,8 @@
 "Install without re-signing" = "不重新签名直接安装";
 "Original signature" = "原始签名";
 "Ready to install, see Signed apps" = "已准备好安装，请查看已签名应用";
-"This app got SayoSign's own bundle ID (%@), so installing it would replace SayoSign and iOS refuses. Sign SayoSign with another certificate, or use an Apple ID or a wildcard certificate for this app." = "此应用的 bundle ID 与 SayoSign 本身相同（%@），安装会替换 SayoSign，iOS 会拒绝。请用其他证书签名 SayoSign，或用 Apple ID 或通配符证书签名此应用。";
-"SayoSign itself has this bundle ID. An app signed with this certificate cannot be installed while SayoSign uses the same ID." = "SayoSign 本身使用此 bundle ID。只要 SayoSign 使用相同的 ID，用此证书签名的应用就无法安装。";
+"This app got KlyxSign's own bundle ID (%@), so installing it would replace KlyxSign and iOS refuses. Sign KlyxSign with another certificate, or use an Apple ID or a wildcard certificate for this app." = "此应用的 bundle ID 与 KlyxSign 本身相同（%@），安装会替换 KlyxSign，iOS 会拒绝。请用其他证书签名 KlyxSign，或用 Apple ID 或通配符证书签名此应用。";
+"KlyxSign itself has this bundle ID. An app signed with this certificate cannot be installed while KlyxSign uses the same ID." = "KlyxSign 本身使用此 bundle ID。只要 KlyxSign 使用相同的 ID，用此证书签名的应用就无法安装。";
 "Keep the app's own bundle ID" = "保留应用自己的 Bundle ID";
 "This profile is made for %@. The app keeps its own bundle ID, so several apps can be installed side by side; app extensions are removed." = "此描述文件为 %@ 创建。应用保留自己的 bundle ID，因此可以同时安装多个应用；应用扩展会被移除。";
 "Apple's profile does not include the UDID %@. Check the UDID in Certificates → Manage Apple ID account and sign in again with the right one." = "Apple 的描述文件不包含 UDID %@。请在“证书 → 管理 Apple ID 账户”中检查 UDID，并用正确的 UDID 重新登录。";
@@ -306,7 +306,7 @@
 "Check connection" = "检查连接";
 "Connecting to this iPhone" = "正在连接此 iPhone";
 "Connection" = "连接";
-"Could not advertise on the local network. Allow Local Network for SayoSign in Settings." = "无法在本地网络上广播。请在“设置”中允许 SayoSign 使用本地网络。";
+"Could not advertise on the local network. Allow Local Network for KlyxSign in Settings." = "无法在本地网络上广播。请在“设置”中允许 KlyxSign 使用本地网络。";
 "Forget pairing" = "忘记配对";
 "Free Apple ID apps can only be installed through pairing (like SideStore): iOS 27, Developer Mode and LocalDevVPN. Certificates (.p12) install over the air." = "免费 Apple ID 签名的应用只能通过配对安装（类似 SideStore）：需要 iOS 27、开发者模式和 LocalDevVPN。证书（.p12）可无线安装。";
 "Get LocalDevVPN" = "获取 LocalDevVPN";
@@ -316,7 +316,7 @@
 "Method" = "方式";
 "Not paired" = "未配对";
 "Not paired yet" = "尚未配对";
-"Open Settings → Privacy & Security → Developer Mode and tap Pair with SayoSign" = "打开“设置 → 隐私与安全性 → 开发者模式”，然后点按“Pair with SayoSign”";
+"Open Settings → Privacy & Security → Developer Mode and tap Pair with KlyxSign" = "打开“设置 → 隐私与安全性 → 开发者模式”，然后点按“Pair with KlyxSign”";
 "Or import a pairing file" = "或导入配对文件";
 "Over the air" = "无线安装";
 "Pair on this iPhone (iOS 27)" = "在此 iPhone 上配对（iOS 27）";
@@ -327,28 +327,28 @@
 "Pairing (LocalDevVPN)" = "配对（LocalDevVPN）";
 "Pairing failed" = "配对失败";
 "Pairing file imported" = "已导入配对文件";
-"Pairing lets SayoSign install apps the way SideStore does, including apps signed with a free Apple ID. It needs iOS 27, Developer Mode and LocalDevVPN (free on the App Store) connected while installing." = "配对后，SayoSign 可以像 SideStore 一样安装应用，包括用免费 Apple ID 签名的应用。需要 iOS 27、开发者模式，并在安装时连接 LocalDevVPN（App Store 免费）。";
-"Tap Pair, then open Settings → Privacy & Security → Developer Mode → Pair with SayoSign and type the code shown here." = "点按“配对”，然后打开“设置 → 隐私与安全性 → 开发者模式 → Pair with SayoSign”，输入此处显示的代码。";
+"Pairing lets KlyxSign install apps the way SideStore does, including apps signed with a free Apple ID. It needs iOS 27, Developer Mode and LocalDevVPN (free on the App Store) connected while installing." = "配对后，KlyxSign 可以像 SideStore 一样安装应用，包括用免费 Apple ID 签名的应用。需要 iOS 27、开发者模式，并在安装时连接 LocalDevVPN（App Store 免费）。";
+"Tap Pair, then open Settings → Privacy & Security → Developer Mode → Pair with KlyxSign and type the code shown here." = "点按“配对”，然后打开“设置 → 隐私与安全性 → 开发者模式 → Pair with KlyxSign”，输入此处显示的代码。";
 "This iPhone is paired" = "此 iPhone 已配对";
-"This is a lockdown pairing file. SayoSign needs an RPPairing file (iOS 27 pairing)." = "这是 lockdown 配对文件。SayoSign 需要 RPPairing 文件（iOS 27 配对）。";
+"This is a lockdown pairing file. KlyxSign needs an RPPairing file (iOS 27 pairing)." = "这是 lockdown 配对文件。KlyxSign 需要 RPPairing 文件（iOS 27 配对）。";
 "This is not a pairing file" = "这不是配对文件";
 "Turn LocalDevVPN on, then check." = "请打开 LocalDevVPN 后检查。";
 "Type this code on the iPhone" = "在 iPhone 上输入此代码";
 "Uploading" = "正在上传";
 "Waiting for the iPhone…" = "正在等待 iPhone…";
-"Inside SayoSign" = "在 SayoSign 内";
+"Inside KlyxSign" = "在 KlyxSign 内";
 "Run" = "运行";
-"%@ starts when you open SayoSign again" = "再次打开 SayoSign 时将启动 %@";
-"Run inside SayoSign (experimental)" = "在 SayoSign 内运行（实验性）";
-"Like LiveContainer: not installed in iOS, no app limit. Use the same certificate SayoSign itself is signed with." = "类似 LiveContainer：不安装到 iOS，没有应用数量限制。请使用与 SayoSign 本身相同的证书签名。";
-"SayoSign closes; open it again and the app starts inside it. Close that app and open SayoSign again to come back." = "SayoSign 会关闭；再次打开它，应用将在其中启动。关闭该应用并再次打开 SayoSign 即可返回。";
-"Run inside SayoSign" = "在 SayoSign 内运行";
+"%@ starts when you open KlyxSign again" = "再次打开 KlyxSign 时将启动 %@";
+"Run inside KlyxSign (experimental)" = "在 KlyxSign 内运行（实验性）";
+"Like LiveContainer: not installed in iOS, no app limit. Use the same certificate KlyxSign itself is signed with." = "类似 LiveContainer：不安装到 iOS，没有应用数量限制。请使用与 KlyxSign 本身相同的证书签名。";
+"KlyxSign closes; open it again and the app starts inside it. Close that app and open KlyxSign again to come back." = "KlyxSign 会关闭；再次打开它，应用将在其中启动。关闭该应用并再次打开 KlyxSign 即可返回。";
+"Run inside KlyxSign" = "在 KlyxSign 内运行";
 "The IPA has no app inside" = "IPA 中没有应用";
-"Cannot prepare the app to run inside SayoSign" = "无法准备在 SayoSign 内运行该应用";
+"Cannot prepare the app to run inside KlyxSign" = "无法准备在 KlyxSign 内运行该应用";
 "%@ expires tomorrow" = "%@ 明天到期";
-"Re-sign it in SayoSign with your Apple ID to keep it working." = "请在 SayoSign 中用你的 Apple ID 重新签名，以保持可用。";
-"Could not advertise on the local network. Connect to Wi-Fi, allow Local Network for SayoSign (Settings → Privacy & Security → Local Network) and try again." = "无法在本地网络上广播。请连接 Wi-Fi，允许 SayoSign 使用本地网络（设置 → 隐私与安全性 → 本地网络），然后重试。";
-"SayoSign pairing code: %@" = "SayoSign 配对代码：%@";
+"Re-sign it in KlyxSign with your Apple ID to keep it working." = "请在 KlyxSign 中用你的 Apple ID 重新签名，以保持可用。";
+"Could not advertise on the local network. Connect to Wi-Fi, allow Local Network for KlyxSign (Settings → Privacy & Security → Local Network) and try again." = "无法在本地网络上广播。请连接 Wi-Fi，允许 KlyxSign 使用本地网络（设置 → 隐私与安全性 → 本地网络），然后重试。";
+"KlyxSign pairing code: %@" = "KlyxSign 配对代码：%@";
 "Type it in Settings → Developer Mode." = "请在“设置 → 开发者模式”中输入。";
 "Code copied" = "已复制代码";
 "Copy code" = "复制代码";
@@ -366,7 +366,7 @@
 "Change icon" = "更改图标";
 "Change the app language instantly" = "即时切换应用语言";
 "Changes apply immediately." = "更改会立即生效。";
-"Choose how SayoSign looks." = "选择 SayoSign 的外观。";
+"Choose how KlyxSign looks." = "选择 KlyxSign 的外观。";
 "Choose your language" = "选择语言";
 "Clear" = "清除";
 "Dark" = "深色";
@@ -391,7 +391,7 @@
 "Keeps extensions and side-by-side installs" = "保留扩展并支持共存安装";
 "Keeps the install server running in the background" = "在后台保持安装服务器运行";
 "Language" = "语言";
-"Make SayoSign feel like yours." = "让 SayoSign 更符合你的习惯。";
+"Make KlyxSign feel like yours." = "让 KlyxSign 更符合你的习惯。";
 "Manage" = "管理";
 "Manage certificates" = "管理证书";
 "On this iPhone" = "此 iPhone 上";

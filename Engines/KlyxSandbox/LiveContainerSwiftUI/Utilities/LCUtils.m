@@ -242,7 +242,19 @@
 }
 
 + (NSString *)appUrlScheme {
-    return NSBundle.mainBundle.infoDictionary[@"CFBundleURLTypes"][0][@"CFBundleURLSchemes"][0];
+    // klyx: match on our own bundle id rather than assuming index 0 is ours.
+    NSString *bundleID = NSBundle.mainBundle.bundleIdentifier;
+    NSArray *urlTypes = NSBundle.mainBundle.infoDictionary[@"CFBundleURLTypes"];
+    for (NSDictionary *type in urlTypes) {
+        if (![type[@"CFBundleURLName"] isEqualToString:bundleID]) {
+            continue;
+        }
+        NSString *scheme = [type[@"CFBundleURLSchemes"] firstObject];
+        if (scheme.length > 0) {
+            return scheme;
+        }
+    }
+    return urlTypes.firstObject[@"CFBundleURLSchemes"][0];
 }
 
 + (BOOL)isAppGroupAltStoreLike {

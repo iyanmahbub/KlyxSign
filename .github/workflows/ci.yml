@@ -99,17 +99,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Before prepare, prove every delta to the vendored trees is scripted.
+      #
+      # Engines/ is checked in verbatim from upstream, so the only legitimate way
+      # to change it is Tools/klyx-prepare.sh + Tools/klyx-rebrand.py. Restoring
+      # Engines/ and re-deriving it must land byte-for-byte on the committed tree.
+      # That is checked FIRST, because the prepare-gate below cannot see it: after
+      # the scripts have run, a hand edit to an *already patched* file looks clean.
+      - name: Re-vendored trees must be reproducible
+        run: |
+          git checkout -- Engines KlyxSign/Resources/Assets.xcassets 2>/dev/null || git checkout -- Engines
+          rm -rf KlyxSign/Resources/Assets.xcassets
+          ./Tools/klyx-prepare.sh
+          if [ -n "$(git status --porcelain -- Engines KlyxSign/Resources/Assets.xcassets)" ]; then
+            echo "::error::Engines/ or the staged asset catalog does not match what the scripts produce."
+            echo "::error::A hand edit to vendored code is not allowed: add it to the scripts instead."
+            git status --porcelain -- Engines KlyxSign/Resources/Assets.xcassets
+            git --no-pager diff -- Engines | head -200
+            exit 1
+          fi
+
       - name: Prepare vendored trees
         run: |
-          # Applies the collision rename and the generated-header rename. Must be
-          # idempotent; running it twice is part of the check.
+          # Applies the collision rename, the generated-header rename, the lcShared
+          # declaration and the brand pass. Must be idempotent: running twice is
+          # part of the check.
           ./Tools/klyx-prepare.sh
           ./Tools/klyx-prepare.sh
 
       - name: Fail if preparation changed anything
         run: |
           # The repo must already contain the prepared state, so a fresh clone plus the
-          # script is a no-op. A diff means someone edited Engines/ by hand.
+          # script is a no-op. A diff means the committed state is stale.
           if [ -n "$(git status --porcelain)" ]; then
             echo "::error::Vendored trees are not in the prepared state. Run Tools/klyx-prepare.sh and commit."
             git status --porcelain

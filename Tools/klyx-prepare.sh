@@ -107,3 +107,11 @@ MULTI_MAIN=$(grep -rl '@main' "$ROOT/Engines" --include='*.swift' 2>/dev/null | 
 echo "info: $MULTI_MAIN file(s) in Engines/ still declare @main; project.yml excludes them from the app target"
 
 echo "done."
+
+# 5. Brand pass: user-facing strings only. Scripted so a re-vendor is reproducible.
+#
+#    Engines/ is vendored verbatim, so anything done by hand here is lost the next
+#    time those directories are replaced -- verified the hard way: a git checkout
+#    of Engines/ silently reverted a dozen hand-applied patches while the tree
+#    still compiled. Everything that changes Engines/ must live in a script.
+KLYX_FROM_PREPARE=1 python3 "$ROOT/Tools/klyx-rebrand.py"

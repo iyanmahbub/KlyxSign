@@ -52,7 +52,7 @@ struct LaunchExperienceView: View {
                 .opacity(appeared ? 1 : 0)
 
                 VStack(spacing: 8) {
-                    Text("SayoSign")
+                    Text("KlyxSign")
                         .font(.system(size: 42, weight: .bold, design: .rounded))
                         .tracking(-1)
                         .foregroundStyle(Theme.gradient)
@@ -93,6 +93,6 @@ struct LaunchExperienceView: View {
             withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: false).delay(0.3)) { shimmer = true }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("SayoSign. " + L("On-device IPA signer"))
+        .accessibilityLabel("KlyxSign. " + L("On-device IPA signer"))
     }
 }

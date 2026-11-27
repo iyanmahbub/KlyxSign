@@ -113,7 +113,7 @@ struct BrandHeader: View {
         HStack(spacing: 10) {
             BrandMark(size: compact ? 32 : 38)
             VStack(alignment: .leading, spacing: 0) {
-                Text("SayoSign")
+                Text("KlyxSign")
                     .font(.system(compact ? .headline : .title3, design: .rounded).weight(.bold))
                     .foregroundStyle(Theme.gradient)
                 if !compact {

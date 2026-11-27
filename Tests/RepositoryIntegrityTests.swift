@@ -299,6 +299,125 @@ final class RepositoryIntegrityTests: XCTestCase {
         XCTAssertTrue(transfer.contains("\"_http._tcp\""))
     }
 
+
+    // MARK: - Rebrand invariants
+    //
+    // The app is a rebrand of two upstream projects. These tests pin the line
+    // between what may be renamed (what a user sees) and what may not (attribution
+    // and things compiled code looks up by name). They also pin the fixes that were
+    // needed to make the rename coherent, so a re-vendor cannot quietly undo them.
+
+    func testAttributionIsPreserved() throws {
+        // Renaming an app does not remove the licence obligations of its sources.
+        let settings = try read("Engines/KlyxSignerUI/Sources/SettingsView.swift")
+        XCTAssertTrue(settings.contains("https://github.com/murk-sus/SayoSign"),
+                      "The upstream project link must stay reachable: GPL-3.0 attribution.")
+        for engine in ["KlyxSandbox", "KlyxSignerUI", "KlyxCoreC", "KlyxHook", "KlyxIdev"] {
+            XCTAssertTrue(exists("Engines/\(engine)/LICENSE"),
+                          "Engines/\(engine)/LICENSE is required for redistribution")
+        }
+        XCTAssertTrue(exists("NOTICE"))
+    }
+
+    func testVendoredCopyrightHeadersIntact() throws {
+        // Spot-check one file per engine tree for the upstream notice.
+        for file in ["Engines/KlyxSandbox/ZSign/zsigner.cpp",
+                     "Engines/KlyxSandbox/litehook/src/litehook.c"] {
+            guard exists(file) else { continue }
+            XCTAssertTrue(try read(file).lowercased().contains("copyright"),
+                          "\(file) lost its upstream copyright header")
+        }
+    }
+
+    func testNoBrandLeaksInCompiledSignerStrings() throws {
+        // User-visible strings must say KlyxSign. URLs are exempt: they are the
+        // attribution. SayoSignApp.swift and main.swift are excluded from the
+        // target, so they are allowed to keep their own name.
+        let skipped: Set<String> = ["SayoSignApp.swift", "main.swift"]
+        for file in fileList("Engines/KlyxSignerUI/Sources", suffix: ".swift") where !skipped.contains(file) {
+            let source = try read("\(file)")
+            for match in stringLiterals(in: source) where match.contains("SayoSign")
+                && !match.contains("://") && !match.contains("github.io") {
+                XCTFail("\(file) still shows the old brand: \(match)")
+            }
+        }
+    }
+
+    func testUDIDRoundTripUsesTheRegisteredScheme() throws {
+        // Installer posts klyxsign://udid; AppState must accept that scheme, and
+        // Config/Info.plist must register it. All three have to agree.
+        let installer = try read("Engines/KlyxSignerUI/Sources/Installer.swift")
+        let appState = try read("Engines/KlyxSignerUI/Sources/AppState.swift")
+        let plist = try read("Config/Info.plist")
+        XCTAssertTrue(installer.contains("klyxsign://udid"))
+        XCTAssertTrue(appState.contains("url.scheme == \"klyxsign\""))
+        XCTAssertTrue(plist.contains("<string>klyxsign</string>"))
+        XCTAssertFalse(installer.contains("sayosign://"), "the old scheme is not registered")
+    }
+
+    func testContainerPathsAreNotDoubled() throws {
+        // Paths.support already ends in KlyxSign; a brand pass over
+        // "SayoSign/container-launch.plist" would otherwise yield KlyxSign/KlyxSign.
+        let container = try read("Engines/KlyxSignerUI/Sources/Container.swift")
+        XCTAssertFalse(container.contains("\"KlyxSign/"), "paths are already relative to Paths.support")
+        XCTAssertTrue(container.contains("\"container-launch.plist\""))
+    }
+
+    func testKeychainServiceMigrates() throws {
+        // The service name seeds from the old brand. Renaming it without a
+        // fallback would lose the stored .p12 password on an existing install.
+        let services = try read("Engines/KlyxSignerUI/Sources/Services.swift")
+        XCTAssertTrue(services.contains("static let service = \"com.klyxsign.app\""))
+        XCTAssertTrue(services.contains("legacyService"))
+    }
+
+    func testAppUrlSchemeMatchesBundleId() throws {
+        // +[LCUtils appUrlScheme] must not assume CFBundleURLTypes[0] is ours.
+        let lcUtils = try read("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.m")
+        XCTAssertTrue(lcUtils.contains("CFBundleURLName"),
+                      "appUrlScheme should match on the bundle id, not the index")
+    }
+
+    func testMergedLocalisationsCarryBothStrings() throws {
+        // Tools/klyx-rebrand.py merges NSLocalNetworkUsageDescription into the
+        // sandbox InfoPlist.strings for the eight shared languages, and
+        // project.yml excludes the signer copy. Both sides must stay in sync.
+        let yml = try read("project.yml")
+        for lang in ["ar", "de", "es", "fr", "it", "ja", "ru", "tr"] {
+            XCTAssertTrue(yml.contains("\"\(lang).lproj/**\""),
+                          "project.yml must exclude \(lang).lproj to avoid a duplicate output")
+        }
+    }
+
+    func testSingleAssetCatalogOwnsAppIconAndAccent() throws {
+        // Two catalogs both defining AppIcon would collide in actool; the app
+        // compiles exactly one, staged by the rebrand script.
+        let yml = try read("project.yml")
+        XCTAssertTrue(yml.contains("KlyxSign/Resources/Assets.xcassets"))
+        XCTAssertTrue(yml.contains("\"Assets.xcassets/**\""), "upstream catalogs must be excluded")
+        XCTAssertTrue(exists("KlyxSign/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json"))
+        XCTAssertTrue(exists("KlyxSign/Resources/Brand/AppIcon1024.png"),
+                      "brand art is source and must not live only in the generated catalog")
+        XCTAssertTrue(yml.contains("ASSETCATALOG_COMPILER_APPICON_NAME: \"AppIcon\""))
+    }
+
+    func testNoFolderReferenceCarriesExcludes() throws {
+        // XcodeGen computes excludes for a `type: folder` source and then ignores
+        // them (SourceGenerator.swift, .folder branch), so an excluded binary
+        // ships anyway. Every resource that needs an exclude must be a group.
+        let yml = try read("project.yml")
+        var current: [String] = []
+        var inFolder = false
+        for line in yml.split(separator: "\n", omittingEmptySubsequences: false) {
+            let text = String(line)
+            if text.contains("- path:") { current = [text]; inFolder = false }
+            if text.contains("type: folder") { inFolder = true }
+            if text.contains("excludes:") && inFolder {
+                XCTFail("A folder reference cannot exclude files: \(current)")
+            }
+        }
+    }
+
     func testCertificateStorageKeysMatchSandbox() throws {
         // CertificateSyncService writes the keys the vendored LCUtils.m reads.
         let lcUtils = try read("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.m")
@@ -307,5 +426,32 @@ final class RepositoryIntegrityTests: XCTestCase {
             XCTAssertTrue(lcUtils.contains(key), "Sandbox no longer reads \(key)")
             XCTAssertTrue(sync.contains(key), "CertificateSyncService must write \(key)")
         }
+    }
+
+    // MARK: - Small file helpers
+
+    private func fileList(_ directory: String, suffix: String) -> [String] {
+        let root = root.appendingPathComponent(directory)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        return names.filter { $0.hasSuffix(suffix) }.map { "\(directory)/\($0)" }.sorted()
+    }
+
+    /// String literals in a Swift source, ignoring line comments.
+    private func stringLiterals(in source: String) -> [String] {
+        var out: [String] = []
+        for line in source.split(separator: "\n", omittingEmptySubsequences: false) {
+            let text = String(line)
+            guard !text.trimmingCharacters(in: .whitespaces).hasPrefix("//") else { continue }
+            var current = ""
+            var inside = false
+            var escaped = false
+            for character in text {
+                if escaped { current.append(character); escaped = false; continue }
+                if character == "\\" && inside { escaped = true; continue }
+                if character == "\"" { if inside { out.append(current); current = "" }; inside.toggle(); continue }
+                if inside { current.append(character) }
+            }
+        }
+        return out
     }
 }

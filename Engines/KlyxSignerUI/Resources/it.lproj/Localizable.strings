@@ -1,4 +1,4 @@
-/* SayoSign — curated localization. Format specifiers (%@, %d) must stay intact. */
+/* KlyxSign — curated localization. Format specifiers (%@, %d) must stay intact. */
 
 "%@ is signed" = "%@ è firmato";
 "%d days left" = "%d giorni rimasti";
@@ -65,7 +65,7 @@
 "Close" = "Chiudi";
 "Code accepted" = "Codice accettato";
 "Compression" = "Compressione";
-"Confirm the install prompt, keep SayoSign open until the icon finishes" = "Conferma la richiesta di installazione, mantieni SayoSign aperto finché l'icona non termina";
+"Confirm the install prompt, keep KlyxSign open until the icon finishes" = "Conferma la richiesta di installazione, mantieni KlyxSign aperto finché l'icona non termina";
 "Copy link" = "Copia collegamento";
 "Debuggable" = "Debug";
 "Delete" = "Elimina";
@@ -94,7 +94,7 @@
 "Import" = "Importare";
 "Import .p12" = "Importa .p12";
 "Import a .p12 with its .mobileprovision, or sign in with a free Apple ID." = "Importa un .p12 con il relativo .mobileprovision oppure accedi con un Apple ID gratuito.";
-"Import an .ipa from Files, open one with SayoSign, or grab apps from a source." = "Importa un .ipa da File, aprine uno con SayoSign o prendi app da una fonte.";
+"Import an .ipa from Files, open one with KlyxSign, or grab apps from a source." = "Importa un .ipa da File, aprine uno con KlyxSign o prendi app da una fonte.";
 "Import from Files" = "Importa da file";
 "Imported" = "Importate";
 "Imported %@" = "Importato %@";
@@ -156,14 +156,14 @@
 "Revoked on %@" = "Revocato il %@";
 "Save profile to Files instead" = "Salva invece il profilo in File";
 "Saved tweak %@" = "Modifica salvata %@";
-"SayoSign installs apps through a tiny HTTPS server running on this iPhone. It uses a certificate authority created on this device only." = "SayoSign installa le app tramite un piccolo server HTTPS in esecuzione su questo iPhone. Utilizza un'autorità di certificazione creata solo su questo dispositivo.";
+"KlyxSign installs apps through a tiny HTTPS server running on this iPhone. It uses a certificate authority created on this device only." = "KlyxSign installa le app tramite un piccolo server HTTPS in esecuzione su questo iPhone. Utilizza un'autorità di certificazione creata solo su questo dispositivo.";
 "Search apps" = "Cerca app";
 "Send SMS instead" = "Invia un SMS";
 "Serial" = "Numero di serie";
 "Server port" = "Porta server";
 "Settings" = "Impostazioni";
-"Settings → General → About → Certificate Trust Settings → turn on SayoSign Local CA." = "Impostazioni → Generale → Informazioni → Impostazioni attendibilità certificato → attiva SayoSign Local CA.";
-"Settings → General → VPN & Device Management → SayoSign Local Installer → Install." = "Impostazioni → Generali → Gestione VPN e dispositivo → SayoSign Local Installer → Installa.";
+"Settings → General → About → Certificate Trust Settings → turn on KlyxSign Local CA." = "Impostazioni → Generale → Informazioni → Impostazioni attendibilità certificato → attiva KlyxSign Local CA.";
+"Settings → General → VPN & Device Management → KlyxSign Local Installer → Install." = "Impostazioni → Generali → Gestione VPN e dispositivo → KlyxSign Local Installer → Installa.";
 "Share IPA" = "Condividi l'IPA";
 "Sign" = "Firma";
 "Sign in" = "Accedi";
@@ -214,7 +214,7 @@
 "Your Apple ID session expired, sign in again" = "La tua sessione Apple ID è scaduta, accedi di nuovo";
 "Your iPhone UDID is needed to register it with Apple. Find it in Finder/iTunes or on a UDID website." = "Il tuo iPhone UDID è necessario per registrarlo con Apple. Puoi trovarlo in Finder/iTunes o su un sito web UDID.";
 "Your password is sent only to Apple. Free accounts get 7-day certificates and up to 3 apps at a time." = "La tua password viene inviata solo a Apple. Gli account gratuiti ricevono certificati di 7 giorni e fino a 3 app alla volta.";
-"iOS only installs apps over HTTPS. SayoSign made a private certificate authority on this iPhone, its key never leaves the device. Trust it once and installs work offline forever." = "iOS installa solo app su HTTPS. SayoSign ha creato un'autorità di certificazione privata su questo iPhone, la sua chiave non lascia mai il dispositivo. Fidati una volta e le installazioni funzioneranno offline per sempre.";
+"iOS only installs apps over HTTPS. KlyxSign made a private certificate authority on this iPhone, its key never leaves the device. Trust it once and installs work offline forever." = "iOS installa solo app su HTTPS. KlyxSign ha creato un'autorità di certificazione privata su questo iPhone, la sua chiave non lascia mai il dispositivo. Fidati una volta e le installazioni funzioneranno offline per sempre.";
 "Signed apps" = "App firmate";
 "Anisette is not provisioned for this server. Reset anisette and try again." = "Anisette non è predisposto per questo server. Reimposta anisette e riprova.";
 "Anisette provisioning failed" = "Provisioning Anisette non riuscito";
@@ -226,7 +226,7 @@
 "Apple is limiting sign-ins right now. Try again later." = "Apple sta limitando gli accessi al momento. Riprova più tardi.";
 "Apple may reject this server. Prefer a Mac-based one." = "Apple potrebbe rifiutare questo server. Preferisco uno Mac-based.";
 "Apple only accepts Mac-based anisette servers since October 2026." = "Apple accetta solo server Mac-based anisette da ottobre 2026.";
-"Apple only accepts Mac-based anisette servers since October 2026. Use one of these, your own server, or the one SayoSign Desktop runs on your computer (scan its QR code)." = "Apple accetta solo server Mac-based anisette da ottobre 2026. Utilizza uno di questi, il tuo server o quello che SayoSign Desktop esegue sul tuo computer (scansiona il suo codice QR).";
+"Apple only accepts Mac-based anisette servers since October 2026. Use one of these, your own server, or the one KlyxSign Desktop runs on your computer (scan its QR code)." = "Apple accetta solo server Mac-based anisette da ottobre 2026. Utilizza uno di questi, il tuo server o quello che KlyxSign Desktop esegue sul tuo computer (scansiona il suo codice QR).";
 "Apple rejected the anisette data. Choose a Mac-based anisette server and reset anisette." = "Apple ha rifiutato i dati anisette. Scegli un server Mac-based anisette e ripristina anisette.";
 "Apple rejected this anisette server. Choose a Mac-based server like ani.iloader.app." = "Apple ha rifiutato questo server anisette. Scegli un server Mac-based come ani.iloader.app.";
 "Black" = "Nero";
@@ -263,7 +263,7 @@
 "Refresh" = "Aggiorna";
 "Free accounts can have only two development certificates. A revoked certificate stops working for every app signed with it." = "Gli account gratuiti possono avere solo due certificati di sviluppo. Un certificato revocato smette di funzionare per ogni app firmata con esso.";
 "Expires %@" = "Scadenza %@";
-"Used by this SayoSign certificate" = "Utilizzato da questo certificato SayoSign";
+"Used by this KlyxSign certificate" = "Utilizzato da questo certificato KlyxSign";
 "Revoke" = "Revoca";
 "Apps signed with this account install only on these devices." = "Le app firmate con questo account vengono installate solo su questi dispositivi.";
 "No devices" = "Nessun dispositivo";
@@ -271,7 +271,7 @@
 "Add device" = "Aggiungi dispositivo";
 "Apple ID account" = "conto Apple ID";
 "Revoke this certificate?" = "Revocare questo certificato?";
-"SayoSign signs with this certificate. After revoking, sign in to your Apple ID again." = "SayoSign firma con questo certificato. Dopo la revoca, accedi nuovamente al tuo Apple ID.";
+"KlyxSign signs with this certificate. After revoking, sign in to your Apple ID again." = "KlyxSign firma con questo certificato. Dopo la revoca, accedi nuovamente al tuo Apple ID.";
 "Apps signed with it will stop opening." = "Le app firmate con esso smetteranno di aprirsi.";
 "Remove this device?" = "Rimuovere questo dispositivo?";
 "Certificate revoked" = "Certificato revocato";
@@ -284,8 +284,8 @@
 "Install without re-signing" = "Installa senza firmare nuovamente";
 "Original signature" = "Firma originale";
 "Ready to install, see Signed apps" = "Pronta per l'installazione, vedi App firmate";
-"This app got SayoSign's own bundle ID (%@), so installing it would replace SayoSign and iOS refuses. Sign SayoSign with another certificate, or use an Apple ID or a wildcard certificate for this app." = "Questa app ha il proprio ID bundle SayoSign's (%@), quindi installarla sostituirebbe SayoSign e iOS rifiuta. Firma SayoSign con un altro certificato oppure utilizza un Apple ID o un certificato con caratteri jolly per questa app.";
-"SayoSign itself has this bundle ID. An app signed with this certificate cannot be installed while SayoSign uses the same ID." = "SayoSign stesso ha questo ID pacchetto. Non è possibile installare un'app firmata con questo certificato mentre SayoSign utilizza lo stesso ID.";
+"This app got KlyxSign's own bundle ID (%@), so installing it would replace KlyxSign and iOS refuses. Sign KlyxSign with another certificate, or use an Apple ID or a wildcard certificate for this app." = "Questa app ha il proprio ID bundle KlyxSign's (%@), quindi installarla sostituirebbe KlyxSign e iOS rifiuta. Firma KlyxSign con un altro certificato oppure utilizza un Apple ID o un certificato con caratteri jolly per questa app.";
+"KlyxSign itself has this bundle ID. An app signed with this certificate cannot be installed while KlyxSign uses the same ID." = "KlyxSign stesso ha questo ID pacchetto. Non è possibile installare un'app firmata con questo certificato mentre KlyxSign utilizza lo stesso ID.";
 "Keep the app's own bundle ID" = "Conserva l'ID bundle dell'app";
 "This profile is made for %@. The app keeps its own bundle ID, so several apps can be installed side by side; app extensions are removed." = "Questo profilo è stato creato per %@. L'app mantiene il proprio ID bundle, quindi è possibile installare più app affiancate; le estensioni dell'app vengono rimosse.";
 "Apple's profile does not include the UDID %@. Check the UDID in Certificates → Manage Apple ID account and sign in again with the right one." = "Il profilo Apple's non include UDID %@. Controlla UDID in Certificati → Gestisci account Apple ID e accedi nuovamente con quello giusto.";
@@ -306,7 +306,7 @@
 "Check connection" = "Controlla la connessione";
 "Connecting to this iPhone" = "Connessione a questo iPhone";
 "Connection" = "Connessione";
-"Could not advertise on the local network. Allow Local Network for SayoSign in Settings." = "Impossibile fare pubblicità sulla rete locale. Consenti rete locale per SayoSign nelle Impostazioni.";
+"Could not advertise on the local network. Allow Local Network for KlyxSign in Settings." = "Impossibile fare pubblicità sulla rete locale. Consenti rete locale per KlyxSign nelle Impostazioni.";
 "Forget pairing" = "Dimentica l'accoppiamento";
 "Free Apple ID apps can only be installed through pairing (like SideStore): iOS 27, Developer Mode and LocalDevVPN. Certificates (.p12) install over the air." = "Le app Apple ID gratuite possono essere installate solo tramite accoppiamento (come SideStore): iOS 27, Modalità sviluppatore e LocalDevVPN. I certificati (.p12) vengono installati via etere.";
 "Get LocalDevVPN" = "Ottieni LocalDevVPN";
@@ -316,7 +316,7 @@
 "Method" = "Metodo";
 "Not paired" = "Non associato";
 "Not paired yet" = "Non ancora accoppiato";
-"Open Settings → Privacy & Security → Developer Mode and tap Pair with SayoSign" = "Apri Impostazioni → Privacy e sicurezza → Modalità sviluppatore e tocca Accoppia con SayoSign";
+"Open Settings → Privacy & Security → Developer Mode and tap Pair with KlyxSign" = "Apri Impostazioni → Privacy e sicurezza → Modalità sviluppatore e tocca Accoppia con KlyxSign";
 "Or import a pairing file" = "Oppure importa un file di abbinamento";
 "Over the air" = "Senza fili (OTA)";
 "Pair on this iPhone (iOS 27)" = "Accoppia su questo iPhone (iOS 27)";
@@ -327,28 +327,28 @@
 "Pairing (LocalDevVPN)" = "Associazione (LocalDevVPN)";
 "Pairing failed" = "Associazione non riuscita";
 "Pairing file imported" = "File di abbinamento importato";
-"Pairing lets SayoSign install apps the way SideStore does, including apps signed with a free Apple ID. It needs iOS 27, Developer Mode and LocalDevVPN (free on the App Store) connected while installing." = "L'associazione consente a SayoSign di installare le app come fa SideStore, incluse le app firmate con un Apple ID gratuito. È necessario che iOS 27, modalità sviluppatore e LocalDevVPN (gratuito su App Store) siano collegati durante l'installazione.";
-"Tap Pair, then open Settings → Privacy & Security → Developer Mode → Pair with SayoSign and type the code shown here." = "Tocca Accoppia, quindi apri Impostazioni → Privacy e sicurezza → Modalità sviluppatore → Accoppia con SayoSign e digita il codice mostrato qui.";
+"Pairing lets KlyxSign install apps the way SideStore does, including apps signed with a free Apple ID. It needs iOS 27, Developer Mode and LocalDevVPN (free on the App Store) connected while installing." = "L'associazione consente a KlyxSign di installare le app come fa SideStore, incluse le app firmate con un Apple ID gratuito. È necessario che iOS 27, modalità sviluppatore e LocalDevVPN (gratuito su App Store) siano collegati durante l'installazione.";
+"Tap Pair, then open Settings → Privacy & Security → Developer Mode → Pair with KlyxSign and type the code shown here." = "Tocca Accoppia, quindi apri Impostazioni → Privacy e sicurezza → Modalità sviluppatore → Accoppia con KlyxSign e digita il codice mostrato qui.";
 "This iPhone is paired" = "Questo iPhone è accoppiato";
-"This is a lockdown pairing file. SayoSign needs an RPPairing file (iOS 27 pairing)." = "Questo è un file di abbinamento di blocco. SayoSign necessita di un file RPPairing (abbinamentoiOS 27).";
+"This is a lockdown pairing file. KlyxSign needs an RPPairing file (iOS 27 pairing)." = "Questo è un file di abbinamento di blocco. KlyxSign necessita di un file RPPairing (abbinamentoiOS 27).";
 "This is not a pairing file" = "Questo non è un file di abbinamento";
 "Turn LocalDevVPN on, then check." = "Attiva LocalDevVPN, quindi controlla.";
 "Type this code on the iPhone" = "Digita questo codice su iPhone";
 "Uploading" = "Caricamento";
 "Waiting for the iPhone…" = "In attesa del iPhone…";
-"Inside SayoSign" = "All'interno SayoSign";
+"Inside KlyxSign" = "All'interno KlyxSign";
 "Run" = "Correre";
-"%@ starts when you open SayoSign again" = "%@ si avvia quando riapri SayoSign";
-"Run inside SayoSign (experimental)" = "Corri all'interno di SayoSign (sperimentale)";
-"Like LiveContainer: not installed in iOS, no app limit. Use the same certificate SayoSign itself is signed with." = "Come LiveContainer: non installato in iOS, nessun limite di app. Utilizza lo stesso certificato con cui SayoSign è firmato.";
-"SayoSign closes; open it again and the app starts inside it. Close that app and open SayoSign again to come back." = "SayoSign chiude; aprilo di nuovo e l'app si avvia al suo interno. Chiudi l'app e apri di nuovo SayoSign per tornare indietro.";
-"Run inside SayoSign" = "Corri dentro SayoSign";
+"%@ starts when you open KlyxSign again" = "%@ si avvia quando riapri KlyxSign";
+"Run inside KlyxSign (experimental)" = "Corri all'interno di KlyxSign (sperimentale)";
+"Like LiveContainer: not installed in iOS, no app limit. Use the same certificate KlyxSign itself is signed with." = "Come LiveContainer: non installato in iOS, nessun limite di app. Utilizza lo stesso certificato con cui KlyxSign è firmato.";
+"KlyxSign closes; open it again and the app starts inside it. Close that app and open KlyxSign again to come back." = "KlyxSign chiude; aprilo di nuovo e l'app si avvia al suo interno. Chiudi l'app e apri di nuovo KlyxSign per tornare indietro.";
+"Run inside KlyxSign" = "Corri dentro KlyxSign";
 "The IPA has no app inside" = "L'IPA non ha app al suo interno";
-"Cannot prepare the app to run inside SayoSign" = "Impossibile preparare l'app per l'esecuzione all'interno di SayoSign";
+"Cannot prepare the app to run inside KlyxSign" = "Impossibile preparare l'app per l'esecuzione all'interno di KlyxSign";
 "%@ expires tomorrow" = "%@ scade domani";
-"Re-sign it in SayoSign with your Apple ID to keep it working." = "Accedi nuovamente a SayoSign con il tuo Apple ID per mantenerlo funzionante.";
-"Could not advertise on the local network. Connect to Wi-Fi, allow Local Network for SayoSign (Settings → Privacy & Security → Local Network) and try again." = "Impossibile fare pubblicità sulla rete locale. Connettiti al Wi-Fi, consenti la rete locale per SayoSign (Impostazioni → Privacy e sicurezza → Rete locale) e riprova.";
-"SayoSign pairing code: %@" = "SayoSign codice di abbinamento: %@";
+"Re-sign it in KlyxSign with your Apple ID to keep it working." = "Accedi nuovamente a KlyxSign con il tuo Apple ID per mantenerlo funzionante.";
+"Could not advertise on the local network. Connect to Wi-Fi, allow Local Network for KlyxSign (Settings → Privacy & Security → Local Network) and try again." = "Impossibile fare pubblicità sulla rete locale. Connettiti al Wi-Fi, consenti la rete locale per KlyxSign (Impostazioni → Privacy e sicurezza → Rete locale) e riprova.";
+"KlyxSign pairing code: %@" = "KlyxSign codice di abbinamento: %@";
 "Type it in Settings → Developer Mode." = "Digitalo in Impostazioni → Modalità sviluppatore.";
 "Code copied" = "Codice copiato";
 "Copy code" = "Copia il codice";
@@ -366,7 +366,7 @@
 "Change icon" = "Cambia icona";
 "Change the app language instantly" = "Cambia subito la lingua dell'app";
 "Changes apply immediately." = "Le modifiche si applicano subito.";
-"Choose how SayoSign looks." = "Scegli l'aspetto di SayoSign.";
+"Choose how KlyxSign looks." = "Scegli l'aspetto di KlyxSign.";
 "Choose your language" = "Scegli la lingua";
 "Clear" = "Cancella";
 "Dark" = "Scuro";
@@ -391,7 +391,7 @@
 "Keeps extensions and side-by-side installs" = "Conserva le estensioni e l'installazione affiancata";
 "Keeps the install server running in the background" = "Mantiene attivo il server di installazione in background";
 "Language" = "Lingua";
-"Make SayoSign feel like yours." = "Rendi SayoSign la tua app.";
+"Make KlyxSign feel like yours." = "Rendi KlyxSign la tua app.";
 "Manage" = "Gestisci";
 "Manage certificates" = "Gestisci i certificati";
 "On this iPhone" = "Su questo iPhone";

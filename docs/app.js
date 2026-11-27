@@ -237,10 +237,12 @@ function injectFooter() {
   if (!footer) return;
   footer.innerHTML = `
     <p>
-      KlyxSign is built on <a href="https://github.com/LiveContainer/LiveContainer">LiveContainer</a>
-      (AGPL-3.0) and <a href="https://github.com/murk-sus/SayoSign">SayoSign</a> (GPL-3.0).
-      Distribution is subject to those licences: complete corresponding source is available at
-      <a href="https://github.com/${KLYX.repo}">github.com/${KLYX.repo}</a>.
+      KlyxSign is a rebrand of <a href="https://github.com/LiveContainer/LiveContainer">LiveContainer</a>
+      (AGPL-3.0) and <a href="https://github.com/murk-sus/SayoSign">SayoSign</a> (GPL-3.0), whose
+      copyright notices and licences are preserved. Distribution is subject to those licences:
+      complete corresponding source is available at
+      <a href="https://github.com/${KLYX.repo}">github.com/${KLYX.repo}</a>. Attribution for
+      both upstream projects is in <code>NOTICE</code>.
     </p>
     <p>
       This portal runs entirely in your browser. Files you inspect are never uploaded.

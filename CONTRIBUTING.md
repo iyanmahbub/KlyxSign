@@ -133,6 +133,57 @@ git clone --depth 1 https://github.com/murk-sus/SayoSign /tmp/sayo
 xcodegen generate
 ```
 
-Afterwards, run the full test suite: a re-vendor can invalidate any exclusion in
-`project.yml`, and the integrity tests are how that shows up as a red check instead of a
-confusing compiler error.
+`klyx-prepare.sh` also runs the brand pass, so re-vendoring restores both the structural
+patches and the KlyxSign naming. Afterwards, run the full test suite: a re-vendor can
+invalidate any exclusion in `project.yml`, and the integrity tests are how that shows up as a
+red check instead of a confusing compiler error.
+
+To check the scripts reproduce the committed tree without running the full suite:
+
+```bash
+git checkout -- Engines && rm -rf KlyxSign/Resources/Assets.xcassets
+./Tools/klyx-prepare.sh
+git status --porcelain -- Engines KlyxSign/Resources/Assets.xcassets   # must be empty
+```
+
+## The rebrand boundary
+
+The app was rebranded from LiveContainer/SayoSign to KlyxSign. Two rules follow, and CI
+enforces the first one:
+
+**1. Never edit `Engines/` by hand.** It is vendored verbatim. Every delta goes in
+`Tools/klyx-prepare.sh` (structural) or `Tools/klyx-rebrand.py` (branding and the coherence
+fixes that follow from it), and both must be idempotent. CI restores `Engines/`, re-runs the
+scripts, and fails if the result differs from the committed tree — that check exists because
+this exact mistake happened: a `git checkout -- Engines` silently reverted a dozen hand
+applied patches while everything still looked fine.
+
+**2. Never strip attribution.** Renaming is legitimate; deleting other people's copyright
+headers, `LICENSE` files or project links is not, and would make the repository
+undistributable under GPL-3.0/AGPL-3.0. Specifically:
+
+| Do | Don't |
+| --- | --- |
+| rename user-visible strings | remove `Copyright` headers or `Engines/*/LICENSE` |
+| rename our bundle id, app group, scheme | rewrite upstream URLs (they are the credit) |
+| rename internal identifiers that seed from the old name | rename C symbols, ObjC classes, file names |
+| rename the `lc.*` catalogue **values** | rename the `lc.*` catalogue **keys** |
+| replace our icon and launch mark | ship upstream's icon assets in the built app |
+
+A PR that removes a licence notice, a copyright header, or an upstream link will be closed
+without discussion. If you think an attribution is wrong, fix it by adding correct
+information to `NOTICE`, not by deleting.
+
+## What changed, and why it is in the scripts
+
+`Tools/klyx-rebrand.py` documents each rule inline. The non-cosmetic ones exist because the
+old brand was load-bearing:
+
+- the UDID round trip posted `sayosign://udid` while `AppState.handleOpen` tested for that
+  scheme — both ends now use the registered `klyxsign://`;
+- `+[LCUtils appUrlScheme]` read `CFBundleURLTypes[0]` instead of matching our bundle id;
+- the keychain service name is renamed with a read-through `legacyService`, so an existing
+  install keeps its stored `.p12` password;
+- eight languages collided on `<lang>.lproj/InfoPlist.strings`; the permission string is
+  merged into the sandbox file, which becomes the sole owner for those languages.
+

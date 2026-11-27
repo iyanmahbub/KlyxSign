@@ -16,11 +16,11 @@ enum Container {
     static var requestFile: URL {
         // Plain path math: this runs before anything else in the process.
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("SayoSign/container-launch.plist")
+        return support.appendingPathComponent("container-launch.plist")
     }
     static var lastErrorFile: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("SayoSign/container-last-error.txt")
+        return support.appendingPathComponent("container-last-error.txt")
     }
 
     /// The unpacked .app for a signed app (unzipped from its IPA on first run).
@@ -76,14 +76,14 @@ enum Container {
         // falls back cleanly into SayoSign's own sandbox rather than opening an empty copy.
         guard let handle = dlopen(exe, RTLD_NOW | RTLD_GLOBAL) else {
             let err = dlerror().map { String(cString: $0) } ?? "unknown error"
-            NSLog("SayoSign container: dlopen failed: %@", err)
+            NSLog("KlyxSign container: dlopen failed: %@", err)
             try? "dlopen failed: \(err)".write(to: lastErrorFile, atomically: true, encoding: .utf8)
             return false
         }
         _ = handle
 
         guard let entry = entryPoint(ofImageAt: exe) else {
-            NSLog("SayoSign container: no LC_MAIN in %@", exe)
+            NSLog("KlyxSign container: no LC_MAIN in %@", exe)
             try? "no LC_MAIN in \(exe)".write(to: lastErrorFile, atomically: true, encoding: .utf8)
             return false
         }

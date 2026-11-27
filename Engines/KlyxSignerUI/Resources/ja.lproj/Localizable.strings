@@ -1,4 +1,4 @@
-/* SayoSign — localized resources. Format specifiers (%@, %d) must stay intact. */
+/* KlyxSign — localized resources. Format specifiers (%@, %d) must stay intact. */
 
 "%@ is signed" = "%@ は署名されています";
 "%d days left" = "残り%d日";
@@ -65,7 +65,7 @@
 "Close" = "閉じる";
 "Code accepted" = "コードが受け入れられました";
 "Compression" = "圧縮";
-"Confirm the install prompt, keep SayoSign open until the icon finishes" = "インストール プロンプトを確認し、アイコンが終了するまで SayoSign を開いたままにします";
+"Confirm the install prompt, keep KlyxSign open until the icon finishes" = "インストール プロンプトを確認し、アイコンが終了するまで KlyxSign を開いたままにします";
 "Copy link" = "リンクをコピー";
 "Debuggable" = "デバッグ可能";
 "Delete" = "削除";
@@ -94,7 +94,7 @@
 "Import" = "輸入";
 "Import .p12" = ".p12を読み込む";
 "Import a .p12 with its .mobileprovision, or sign in with a free Apple ID." = ".p12 をその .mobileprovision とともにインポートするか、無料の Apple ID を使用してサインインします。";
-"Import an .ipa from Files, open one with SayoSign, or grab apps from a source." = "ファイルから .ipa をインポートするか、SayoSign で開くか、ソースからアプリを取得します。";
+"Import an .ipa from Files, open one with KlyxSign, or grab apps from a source." = "ファイルから .ipa をインポートするか、KlyxSign で開くか、ソースからアプリを取得します。";
 "Import from Files" = "ファイルからインポート";
 "Imported" = "読み込み済み";
 "Imported %@" = "%@ をインポートしました";
@@ -156,14 +156,14 @@
 "Revoked on %@" = "%@ 日に取り消されました";
 "Save profile to Files instead" = "代わりにプロファイルをファイルに保存します";
 "Saved tweak %@" = "保存された調整 %@";
-"SayoSign installs apps through a tiny HTTPS server running on this iPhone. It uses a certificate authority created on this device only." = "SayoSign は、この iPhone 上で実行されている小さな HTTPS サーバーを介してアプリをインストールします。このデバイス上でのみ作成された認証局を使用します。";
+"KlyxSign installs apps through a tiny HTTPS server running on this iPhone. It uses a certificate authority created on this device only." = "KlyxSign は、この iPhone 上で実行されている小さな HTTPS サーバーを介してアプリをインストールします。このデバイス上でのみ作成された認証局を使用します。";
 "Search apps" = "アプリを検索";
 "Send SMS instead" = "代わりにSMSを送信";
 "Serial" = "シリアル番号";
 "Server port" = "サーバポート";
 "Settings" = "設定";
-"Settings → General → About → Certificate Trust Settings → turn on SayoSign Local CA." = "「設定」→「一般」→「バージョン情報」→「証明書の信頼設定」→「SayoSign Local CA」をオンにします。";
-"Settings → General → VPN & Device Management → SayoSign Local Installer → Install." = "設定 → 一般 → VPN とデバイス管理 → SayoSign Local Installer → インストール。";
+"Settings → General → About → Certificate Trust Settings → turn on KlyxSign Local CA." = "「設定」→「一般」→「バージョン情報」→「証明書の信頼設定」→「KlyxSign Local CA」をオンにします。";
+"Settings → General → VPN & Device Management → KlyxSign Local Installer → Install." = "設定 → 一般 → VPN とデバイス管理 → KlyxSign Local Installer → インストール。";
 "Share IPA" = "IPAをシェアする";
 "Sign" = "署名";
 "Sign in" = "サインイン";
@@ -214,7 +214,7 @@
 "Your Apple ID session expired, sign in again" = "Apple ID セッションの有効期限が切れました。もう一度サインインしてください";
 "Your iPhone UDID is needed to register it with Apple. Find it in Finder/iTunes or on a UDID website." = "Apple に登録するには、iPhone UDID が必要です。 Finder/iTunes または UDID Web サイトで見つけてください。";
 "Your password is sent only to Apple. Free accounts get 7-day certificates and up to 3 apps at a time." = "あなたのパスワードは Apple にのみ送信されます。無料アカウントでは、7 日間の証明書と一度に最大 3 つのアプリを取得できます。";
-"iOS only installs apps over HTTPS. SayoSign made a private certificate authority on this iPhone, its key never leaves the device. Trust it once and installs work offline forever." = "iOS は、HTTPS 上にアプリのみをインストールします。 SayoSign は、この iPhone にプライベート認証局を作成しました。そのキーはデバイスから離れることはありません。一度信頼すると、インストールは永久にオフラインで機能します。";
+"iOS only installs apps over HTTPS. KlyxSign made a private certificate authority on this iPhone, its key never leaves the device. Trust it once and installs work offline forever." = "iOS は、HTTPS 上にアプリのみをインストールします。 KlyxSign は、この iPhone にプライベート認証局を作成しました。そのキーはデバイスから離れることはありません。一度信頼すると、インストールは永久にオフラインで機能します。";
 "Signed apps" = "署名済みアプリ";
 "Anisette is not provisioned for this server. Reset anisette and try again." = "Anisette はこのサーバー用にプロビジョニングされていません。 anisette をリセットして、再試行してください。";
 "Anisette provisioning failed" = "Anisette プロビジョニングに失敗しました";
@@ -226,7 +226,7 @@
 "Apple is limiting sign-ins right now. Try again later." = "Apple は現在サインインを制限しています。後でもう一度試してください。";
 "Apple may reject this server. Prefer a Mac-based one." = "Apple はこのサーバーを拒否する可能性があります。 Prefer a Mac-based one.";
 "Apple only accepts Mac-based anisette servers since October 2026." = "Apple は、2026 年 10 月以降、Mac-based anisette サーバーのみを受け入れます。";
-"Apple only accepts Mac-based anisette servers since October 2026. Use one of these, your own server, or the one SayoSign Desktop runs on your computer (scan its QR code)." = "Apple は、2026 年 10 月以降、Mac-based anisette サーバーのみを受け入れます。これらのいずれか、独自のサーバー、またはコンピューター上で SayoSign Desktop が実行されているサーバー (QR コードをスキャン) を使用してください。";
+"Apple only accepts Mac-based anisette servers since October 2026. Use one of these, your own server, or the one KlyxSign Desktop runs on your computer (scan its QR code)." = "Apple は、2026 年 10 月以降、Mac-based anisette サーバーのみを受け入れます。これらのいずれか、独自のサーバー、またはコンピューター上で KlyxSign Desktop が実行されているサーバー (QR コードをスキャン) を使用してください。";
 "Apple rejected the anisette data. Choose a Mac-based anisette server and reset anisette." = "Apple は anisette データを拒否しました。 Mac-based anisette サーバーを選択し、anisette をリセットします。";
 "Apple rejected this anisette server. Choose a Mac-based server like ani.iloader.app." = "Apple はこの anisette サーバーを拒否しました。 ani.iloader.app のような Mac-based サーバーを選択します。";
 "Black" = "黒";
@@ -263,7 +263,7 @@
 "Refresh" = "更新";
 "Free accounts can have only two development certificates. A revoked certificate stops working for every app signed with it." = "無料アカウントでは開発証明書を 2 つだけ持つことができます。取り消された証明書は、その証明書で署名されたすべてのアプリで機能しなくなります。";
 "Expires %@" = "%@ に期限切れになります";
-"Used by this SayoSign certificate" = "この SayoSign 証明書によって使用されます";
+"Used by this KlyxSign certificate" = "この KlyxSign 証明書によって使用されます";
 "Revoke" = "失効";
 "Apps signed with this account install only on these devices." = "このアカウントで署名されたアプリは、これらのデバイスにのみインストールされます。";
 "No devices" = "デバイスなし";
@@ -271,7 +271,7 @@
 "Add device" = "デバイスを追加";
 "Apple ID account" = "Apple ID アカウント";
 "Revoke this certificate?" = "この証明書を取り消しますか?";
-"SayoSign signs with this certificate. After revoking, sign in to your Apple ID again." = "SayoSign はこの証明書で署名します。取り消した後、Apple ID に再度サインインします。";
+"KlyxSign signs with this certificate. After revoking, sign in to your Apple ID again." = "KlyxSign はこの証明書で署名します。取り消した後、Apple ID に再度サインインします。";
 "Apps signed with it will stop opening." = "これで署名されたアプリは開かなくなります。";
 "Remove this device?" = "このデバイスを削除しますか?";
 "Certificate revoked" = "証明書が取り消されました";
@@ -284,8 +284,8 @@
 "Install without re-signing" = "再署名せずにインストールする";
 "Original signature" = "オリジナルサイン";
 "Ready to install, see Signed apps" = "インストールの準備ができました。「署名済みアプリ」を参照してください。";
-"This app got SayoSign's own bundle ID (%@), so installing it would replace SayoSign and iOS refuses. Sign SayoSign with another certificate, or use an Apple ID or a wildcard certificate for this app." = "このアプリは SayoSign's 独自のバンドル ID (%@) を取得しているため、これをインストールすると SayoSign が置き換えられ、iOS は拒否されます。別の証明書で SayoSign に署名するか、このアプリに Apple ID またはワイルドカード証明書を使用してください。";
-"SayoSign itself has this bundle ID. An app signed with this certificate cannot be installed while SayoSign uses the same ID." = "SayoSign 自体がこのバンドル ID を持ちます。 SayoSign が同じ ID を使用している間は、この証明書で署名されたアプリをインストールできません。";
+"This app got KlyxSign's own bundle ID (%@), so installing it would replace KlyxSign and iOS refuses. Sign KlyxSign with another certificate, or use an Apple ID or a wildcard certificate for this app." = "このアプリは KlyxSign's 独自のバンドル ID (%@) を取得しているため、これをインストールすると KlyxSign が置き換えられ、iOS は拒否されます。別の証明書で KlyxSign に署名するか、このアプリに Apple ID またはワイルドカード証明書を使用してください。";
+"KlyxSign itself has this bundle ID. An app signed with this certificate cannot be installed while KlyxSign uses the same ID." = "KlyxSign 自体がこのバンドル ID を持ちます。 KlyxSign が同じ ID を使用している間は、この証明書で署名されたアプリをインストールできません。";
 "Keep the app's own bundle ID" = "アプリ独自のバンドル ID を保持する";
 "This profile is made for %@. The app keeps its own bundle ID, so several apps can be installed side by side; app extensions are removed." = "このプロフィールは %@ 用に作成されました。アプリは独自のバンドル ID を保持するため、複数のアプリを並べてインストールできます。アプリの拡張機能は削除されます。";
 "Apple's profile does not include the UDID %@. Check the UDID in Certificates → Manage Apple ID account and sign in again with the right one." = "Apple's プロファイルには UDID %@ は含まれません。 [証明書] → [Apple ID アカウントの管理] で UDID を確認し、正しいアカウントで再度サインインします。";
@@ -306,7 +306,7 @@
 "Check connection" = "接続を確認してください";
 "Connecting to this iPhone" = "この iPhone に接続しています";
 "Connection" = "接続";
-"Could not advertise on the local network. Allow Local Network for SayoSign in Settings." = "ローカル ネットワーク上でアドバタイズできませんでした。設定で SayoSign のローカル ネットワークを許可します。";
+"Could not advertise on the local network. Allow Local Network for KlyxSign in Settings." = "ローカル ネットワーク上でアドバタイズできませんでした。設定で KlyxSign のローカル ネットワークを許可します。";
 "Forget pairing" = "ペアリングを忘れる";
 "Free Apple ID apps can only be installed through pairing (like SideStore): iOS 27, Developer Mode and LocalDevVPN. Certificates (.p12) install over the air." = "無料の Apple ID アプリは、ペアリングを通じてのみインストールできます (SideStore など): iOS 27、開発者モード、LocalDevVPN。証明書 (.p12) は無線でインストールされます。";
 "Get LocalDevVPN" = "LocalDevVPN を入手";
@@ -316,7 +316,7 @@
 "Method" = "方法";
 "Not paired" = "未ペアリング";
 "Not paired yet" = "まだペアリングされていません";
-"Open Settings → Privacy & Security → Developer Mode and tap Pair with SayoSign" = "「設定」→「プライバシーとセキュリティ」→「開発者モード」を開き、「SayoSign とペアリング」をタップします";
+"Open Settings → Privacy & Security → Developer Mode and tap Pair with KlyxSign" = "「設定」→「プライバシーとセキュリティ」→「開発者モード」を開き、「KlyxSign とペアリング」をタップします";
 "Or import a pairing file" = "またはペアリングファイルをインポートします";
 "Over the air" = "ワイヤレス (OTA)";
 "Pair on this iPhone (iOS 27)" = "この iPhone (iOS 27) をペアリングします";
@@ -327,28 +327,28 @@
 "Pairing (LocalDevVPN)" = "ペアリング (LocalDevVPN)";
 "Pairing failed" = "ペアリングに失敗しました";
 "Pairing file imported" = "ペアリングファイルをインポートしました";
-"Pairing lets SayoSign install apps the way SideStore does, including apps signed with a free Apple ID. It needs iOS 27, Developer Mode and LocalDevVPN (free on the App Store) connected while installing." = "ペアリングにより、SayoSign は、無料の Apple ID で署名されたアプリを含む、SideStore と同じ方法でアプリをインストールできます。インストール中に iOS 27、開発者モード、および LocalDevVPN (App Store では無料) が接続されている必要があります。";
-"Tap Pair, then open Settings → Privacy & Security → Developer Mode → Pair with SayoSign and type the code shown here." = "「ペアリング」をタップし、設定 → プライバシーとセキュリティ → デベロッパーモード → SayoSignとペアリング を開き、ここに表示されたコードを入力してください。";
+"Pairing lets KlyxSign install apps the way SideStore does, including apps signed with a free Apple ID. It needs iOS 27, Developer Mode and LocalDevVPN (free on the App Store) connected while installing." = "ペアリングにより、KlyxSign は、無料の Apple ID で署名されたアプリを含む、SideStore と同じ方法でアプリをインストールできます。インストール中に iOS 27、開発者モード、および LocalDevVPN (App Store では無料) が接続されている必要があります。";
+"Tap Pair, then open Settings → Privacy & Security → Developer Mode → Pair with KlyxSign and type the code shown here." = "「ペアリング」をタップし、設定 → プライバシーとセキュリティ → デベロッパーモード → KlyxSignとペアリング を開き、ここに表示されたコードを入力してください。";
 "This iPhone is paired" = "この iPhone はペアになっています";
-"This is a lockdown pairing file. SayoSign needs an RPPairing file (iOS 27 pairing)." = "これはロックダウン ペアリング ファイルです。 SayoSign needs an RPPairing file (iOS 27 pairing).";
+"This is a lockdown pairing file. KlyxSign needs an RPPairing file (iOS 27 pairing)." = "これはロックダウン ペアリング ファイルです。 KlyxSign needs an RPPairing file (iOS 27 pairing).";
 "This is not a pairing file" = "これはペアリングファイルではありません";
 "Turn LocalDevVPN on, then check." = "LocalDevVPN をオンにして確認してください。";
 "Type this code on the iPhone" = "iPhone にこのコードを入力します。";
 "Uploading" = "アップロード中";
 "Waiting for the iPhone…" = "iPhone を待っています…";
-"Inside SayoSign" = "SayoSign の中";
+"Inside KlyxSign" = "KlyxSign の中";
 "Run" = "走る";
-"%@ starts when you open SayoSign again" = "SayoSign を再度開くと %@ が開始されます";
-"Run inside SayoSign (experimental)" = "SayoSign 内で実行 (実験的)";
-"Like LiveContainer: not installed in iOS, no app limit. Use the same certificate SayoSign itself is signed with." = "LiveContainer と同様: iOS にはインストールされておらず、アプリ制限はありません。 SayoSign 自体が署名されているのと同じ証明書を使用します。";
-"SayoSign closes; open it again and the app starts inside it. Close that app and open SayoSign again to come back." = "SayoSign は閉じます。もう一度開くと、その中でアプリが起動します。アプリを閉じて、SayoSign を再度開くと、元に戻ります。";
-"Run inside SayoSign" = "SayoSign の中を走る";
+"%@ starts when you open KlyxSign again" = "KlyxSign を再度開くと %@ が開始されます";
+"Run inside KlyxSign (experimental)" = "KlyxSign 内で実行 (実験的)";
+"Like LiveContainer: not installed in iOS, no app limit. Use the same certificate KlyxSign itself is signed with." = "LiveContainer と同様: iOS にはインストールされておらず、アプリ制限はありません。 KlyxSign 自体が署名されているのと同じ証明書を使用します。";
+"KlyxSign closes; open it again and the app starts inside it. Close that app and open KlyxSign again to come back." = "KlyxSign は閉じます。もう一度開くと、その中でアプリが起動します。アプリを閉じて、KlyxSign を再度開くと、元に戻ります。";
+"Run inside KlyxSign" = "KlyxSign の中を走る";
 "The IPA has no app inside" = "IPAにはアプリが入っていない";
-"Cannot prepare the app to run inside SayoSign" = "SayoSign 内で実行するアプリを準備できません";
+"Cannot prepare the app to run inside KlyxSign" = "KlyxSign 内で実行するアプリを準備できません";
 "%@ expires tomorrow" = "%@ は明日期限切れになります";
-"Re-sign it in SayoSign with your Apple ID to keep it working." = "動作を継続するには、Apple ID を使用して SayoSign で再署名してください。";
-"Could not advertise on the local network. Connect to Wi-Fi, allow Local Network for SayoSign (Settings → Privacy & Security → Local Network) and try again." = "ローカル ネットワーク上でアドバタイズできませんでした。 Wi-Fi に接続し、SayoSign のローカル ネットワークを許可して ([設定] → [プライバシーとセキュリティ] → [ローカル ネットワーク])、もう一度お試しください。";
-"SayoSign pairing code: %@" = "SayoSign ペアリング コード: %@";
+"Re-sign it in KlyxSign with your Apple ID to keep it working." = "動作を継続するには、Apple ID を使用して KlyxSign で再署名してください。";
+"Could not advertise on the local network. Connect to Wi-Fi, allow Local Network for KlyxSign (Settings → Privacy & Security → Local Network) and try again." = "ローカル ネットワーク上でアドバタイズできませんでした。 Wi-Fi に接続し、KlyxSign のローカル ネットワークを許可して ([設定] → [プライバシーとセキュリティ] → [ローカル ネットワーク])、もう一度お試しください。";
+"KlyxSign pairing code: %@" = "KlyxSign ペアリング コード: %@";
 "Type it in Settings → Developer Mode." = "「設定」→「開発者モード」に入力します。";
 "Code copied" = "コードをコピーしました";
 "Copy code" = "コードをコピーする";
@@ -366,7 +366,7 @@
 "Change icon" = "アイコンの変更";
 "Change the app language instantly" = "アプリの言語をすぐに変更";
 "Changes apply immediately." = "変更はすぐに反映されます。";
-"Choose how SayoSign looks." = "SayoSignの外観を選択します。";
+"Choose how KlyxSign looks." = "KlyxSignの外観を選択します。";
 "Choose your language" = "言語を選択";
 "Clear" = "消去";
 "Dark" = "ダーク";
@@ -391,7 +391,7 @@
 "Keeps extensions and side-by-side installs" = "拡張機能と並行インストールを保持";
 "Keeps the install server running in the background" = "インストールサーバをバックグラウンドで維持";
 "Language" = "言語";
-"Make SayoSign feel like yours." = "SayoSignを自分らしく。";
+"Make KlyxSign feel like yours." = "KlyxSignを自分らしく。";
 "Manage" = "管理";
 "Manage certificates" = "証明書の管理";
 "On this iPhone" = "このiPhone上";

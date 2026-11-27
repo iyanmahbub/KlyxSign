@@ -90,11 +90,11 @@ struct SettingsView: View {
                         BrandHeader(compact: true)
                         PageTitle(eyebrow: L("Personalize"),
                                   title: L("Settings"),
-                                  subtitle: L("Make SayoSign feel like yours."))
+                                  subtitle: L("Make KlyxSign feel like yours."))
                             .padding(.top, 2)
                         identityCard
 
-                        SettingsPanel(title: L("Appearance"), subtitle: L("Choose how SayoSign looks."), symbol: "paintbrush.fill") {
+                        SettingsPanel(title: L("Appearance"), subtitle: L("Choose how KlyxSign looks."), symbol: "paintbrush.fill") {
                             HStack(spacing: 8) {
                                 AppearanceOption(title: L("System"), symbol: "circle.lefthalf.filled",
                                                  selected: state.settings.appearance == 0,
@@ -211,7 +211,7 @@ struct SettingsView: View {
                         }
 
                         SettingsPanel(title: L("Anisette server"), symbol: "server.rack",
-                                      footer: L("Apple only accepts Mac-based anisette servers since October 2026. Use one of these, your own server, or the one SayoSign Desktop runs on your computer (scan its QR code).")) {
+                                      footer: L("Apple only accepts Mac-based anisette servers since October 2026. Use one of these, your own server, or the one KlyxSign Desktop runs on your computer (scan its QR code).")) {
                             Menu {
                                 ForEach(Anisette.presets, id: \.url) { p in
                                     Button {
@@ -362,7 +362,7 @@ struct SettingsView: View {
 
                         SettingsPanel(title: L("About"), symbol: "info.circle.fill") {
                             SettingsLinkRow(title: L("About & credits"),
-                                            subtitle: "SayoSign " + version,
+                                            subtitle: "KlyxSign " + version,
                                             symbol: "heart.text.square.fill",
                                             tint: Theme.coral,
                                             accessibilityID: "settings.about") { about = true }
@@ -419,7 +419,7 @@ struct SettingsView: View {
                 BrandMark(size: 62)
                     .shadow(color: Theme.rose.opacity(0.22), radius: 12, y: 6)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("SayoSign")
+                    Text("KlyxSign")
                         .font(.system(.title2, design: .rounded).weight(.bold))
                         .foregroundStyle(Theme.gradient)
                     Text(L("On-device IPA signer"))
@@ -572,7 +572,7 @@ struct PageFooter: View {
                 Image(systemName: "heart.fill")
                     .font(.system(size: 8))
                     .foregroundColor(Theme.coral.opacity(0.7))
-                Text("SayoSign " + version)
+                Text("KlyxSign " + version)
                 Text("·")
                 Text("GPL-3.0")
             }
@@ -674,7 +674,7 @@ struct AboutView: View {
                             BrandMark(size: 88)
                                 .shadow(color: Theme.rose.opacity(0.3), radius: 24, y: 12)
                             VStack(spacing: 3) {
-                                Text("SayoSign")
+                                Text("KlyxSign")
                                     .font(.system(size: 34, weight: .bold, design: .rounded))
                                     .foregroundStyle(Theme.gradient)
                                 Text(L("On-device IPA signer"))
@@ -716,7 +716,7 @@ struct AboutView: View {
                             Text(L("Sign. Install. Create."))
                                 .font(.system(.footnote, design: .rounded).weight(.semibold))
                                 .foregroundColor(Theme.textTertiary)
-                            Text("SayoSign " + version)
+                            Text("KlyxSign " + version)
                                 .font(SayoType.micro)
                                 .foregroundColor(Theme.textTertiary.opacity(0.8))
                         }
@@ -876,7 +876,7 @@ struct InstallSetupView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
 
-                        Text(L("iOS only installs apps over HTTPS. SayoSign made a private certificate authority on this iPhone, its key never leaves the device. Trust it once and installs work offline forever."))
+                        Text(L("iOS only installs apps over HTTPS. KlyxSign made a private certificate authority on this iPhone, its key never leaves the device. Trust it once and installs work offline forever."))
                             .font(SayoType.callout)
                             .foregroundColor(Theme.textSecondary)
                             .lineSpacing(3)
@@ -897,7 +897,7 @@ struct InstallSetupView: View {
                                 .buttonStyle(SmallButtonStyle())
                             }
                             stepConnect
-                            setupStep(2, L("Install it"), L("Settings → General → VPN & Device Management → SayoSign Local Installer → Install.")) {
+                            setupStep(2, L("Install it"), L("Settings → General → VPN & Device Management → KlyxSign Local Installer → Install.")) {
                                 Button {
                                     Haptics.light()
                                     if let u = URL(string: "App-prefs:General&path=ManagedConfigurationList") ?? URL(string: UIApplication.openSettingsURLString) {
@@ -909,7 +909,7 @@ struct InstallSetupView: View {
                                 .buttonStyle(SmallButtonStyle(filled: false))
                             }
                             stepConnect
-                            setupStep(3, L("Enable full trust"), L("Settings → General → About → Certificate Trust Settings → turn on SayoSign Local CA.")) {
+                            setupStep(3, L("Enable full trust"), L("Settings → General → About → Certificate Trust Settings → turn on KlyxSign Local CA.")) {
                                 EmptyView()
                             }
                         }
@@ -931,7 +931,7 @@ struct InstallSetupView: View {
 
                         Button(L("Save profile to Files instead")) {
                             if let d = LocalCA.mobileconfig() {
-                                let u = Paths.work.appendingPathComponent("SayoSign.mobileconfig")
+                                let u = Paths.work.appendingPathComponent("KlyxSign.mobileconfig")
                                 try? d.write(to: u)
                                 share = u
                             }
