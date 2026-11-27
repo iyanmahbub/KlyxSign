@@ -153,10 +153,10 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
             .map(\.appInfo)
 
         // 2. Only when the model has not loaded this guest yet (early startup, before the
-        //    list is built) fall back to the on-disk copies. Guests live at
-        //    Documents/Applications/<uuid>.app, so the directory name is NOT the bundle
-        //    id: match on the plist inside, not on the file name.
-        let disk = live.isEmpty ? onDiskGuests().filter { matches($0, bundleID) } : []
+        //    list is built) fall back to the on-disk copies. `GuestStore` sets
+        //    `relativeBundlePath`, which the earlier version of this method did not, so
+        //    matching by path never worked here.
+        let disk = live.isEmpty ? GuestStore.guests(matching: bundleID) : []
         if live.isEmpty && disk.isEmpty {
             NSLog("[KlyxSign] Safe Mode: no guest matches %@; nothing to patch.", bundleID)
             return
@@ -170,25 +170,6 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
         }
         NSLog("[KlyxSign] Safe Mode: tweak injection %@ for %d copy/copies of %@",
               enabled ? "disabled" : "enabled", patched, bundleID)
-    }
-
-    /// A guest matches by bundle id or by bundle path: either may be what was recorded.
-    private func matches(_ info: LCAppInfo, _ bundleID: String) -> Bool {
-        info.bundleIdentifier() == bundleID || info.relativeBundlePath == bundleID
-    }
-
-    private func onDiskGuests() -> [LCAppInfo] {
-        var found: [LCAppInfo] = []
-        for base in [LCPath.bundlePath, LCPath.lcGroupBundlePath] {
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
-            for name in names where name.hasSuffix(".app") {
-                let path = base.appendingPathComponent(name).path
-                if let info = LCAppInfo(bundlePath: path) {
-                    found.append(info)
-                }
-            }
-        }
-        return found
     }
 
     // MARK: - Dual-suite read/write

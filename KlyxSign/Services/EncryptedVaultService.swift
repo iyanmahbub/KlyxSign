@@ -103,13 +103,33 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
 
     /// The serialised state. Versioned so an older app can refuse a newer archive rather
     /// than silently dropping fields it does not understand.
+    ///
+    /// The two defaulted fields have an explicit initialiser rather than inline defaults.
+    /// Both spellings compile, but a memberwise init called with *defaulted* arguments
+    /// (`Payload(schema: 2, …)`) is rejected unless the initialiser is written out, and
+    /// this type is versioned by `schema`, so the ability to override it is the point.
+    /// `createdAt` is defaulted at call time, which is also the intent.
     struct Payload: Codable {
-        var schema = 1
-        var createdAt = Date()
+        var schema: Int
+        var createdAt: Date
         var appVersion: String
         var sources: [SourceRecord]
         var tweaks: [String]
         var certificates: [CertificateRecord]
+
+        init(schema: Int = 1,
+             createdAt: Date = Date(),
+             appVersion: String,
+             sources: [SourceRecord],
+             tweaks: [String],
+             certificates: [CertificateRecord]) {
+            self.schema = schema
+            self.createdAt = createdAt
+            self.appVersion = appVersion
+            self.sources = sources
+            self.tweaks = tweaks
+            self.certificates = certificates
+        }
 
         struct SourceRecord: Codable {
             var name: String

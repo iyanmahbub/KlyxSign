@@ -135,40 +135,37 @@ enum KlyxBootstrap {
     }
 
     /// From LiveContainerSwiftUI/App/LiveContainerSwiftUIApp.swift (init()).
+    /// The directory walk itself lives in GuestStore, which also fills in
+    /// `relativeBundlePath` and skips directories that are not valid guests.
     private static func loadContainerApps() {
-        let fm = FileManager()
         var apps: [LCAppModel] = []
         var arm32: [LCAppModel] = []
         var hidden: [LCAppModel] = []
         var schemes: Set<String>? = DataManager.shared.model.multiLCStatus != 2 ? Set() : nil
 
-        func scan(_ base: URL, shared: Bool) {
-            let names = (try? fm.contentsOfDirectory(atPath: base.path)) ?? []
-            for name in names where name.hasSuffix(".app") {
-                guard let info = LCAppInfo(bundlePath: base.appendingPathComponent(name).path) else { continue }
-                info.relativeBundlePath = name
-                info.isShared = shared
-                let model = LCAppModel(appInfo: info)
-                if info.isHidden {
-                    hidden.append(model)
-                } else {
-                    apps.append(model)
-                    if let s = info.urlSchemes() as? [String] { schemes?.formUnion(s) }
-                }
-                if info.is32bitEmulator { arm32.append(model) }
-            }
+        do {
+            try FileManager.default.createDirectory(at: LCPath.bundlePath,
+                                                    withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: LCPath.lcGroupBundlePath,
+                                                    withIntermediateDirectories: true)
+        } catch {
+            NSLog("[KlyxSign] could not create container directories: %@",
+                  error.localizedDescription)
         }
 
-        do {
-            try fm.createDirectory(at: LCPath.bundlePath, withIntermediateDirectories: true)
-            scan(LCPath.bundlePath, shared: false)
-
-            if LCPath.lcGroupDocPath != LCPath.docPath {
-                try fm.createDirectory(at: LCPath.lcGroupBundlePath, withIntermediateDirectories: true)
-                scan(LCPath.lcGroupBundlePath, shared: true)
+        for info in GuestStore.allGuests() {
+            let model = LCAppModel(appInfo: info)
+            if info.isHidden {
+                hidden.append(model)
+            } else {
+                apps.append(model)
+                // `urlSchemes` returns `NSMutableArray<NSString *>*`, imported as
+                // `[String]` with no optionality, so it is merged directly.
+                schemes?.formUnion(info.urlSchemes())
             }
-        } catch {
-            NSLog("[KlyxSign] container scan failed: %@", error.localizedDescription)
+            if info.is32bitEmulator {
+                arm32.append(model)
+            }
         }
 
         DataManager.shared.model.apps = apps
