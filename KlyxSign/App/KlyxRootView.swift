@@ -6,6 +6,11 @@
 //  AppState.tab (4 tabs) or SharedModel.selectedTab (LiveContainer's own tabs),
 //  so neither vendored view can fight the host for selection.
 //
+//  This file is also the single place the vendored environment is set up. The feature
+//  tabs receive `DependencyContainer`; the screens it hands back (ScreenFactory) read
+//  AppState / DataManager / LCAppSortManager, which is why those are injected here and
+//  nowhere else.
+//
 
 import SwiftUI
 
@@ -15,21 +20,26 @@ final class KlyxWorkspace: ObservableObject {
     @Published var tab: KlyxTab = .containers
     /// Set when a file arrives from the Inbox/AirDrop and needs a routing decision.
     @Published var pendingInstall: URL?
-    @Published var installPlan: InstallPlan?
+    @Published var decision: RouteDecision?
     @Published var routerError: String?
     /// Live text shown in the transfer panel.
     @Published var transferURL: URL?
 
     private init() {}
 
-    /// Runs SmartInstallRouter on an IPA and surfaces the result as a sheet.
+    /// Runs the router on an IPA and surfaces the result as a sheet.
     func evaluate(_ ipa: URL) {
         routerError = nil
-        installPlan = nil
+        decision = nil
         pendingInstall = ipa
         do {
             let plan = try SmartInstallRouter.plan(for: ipa)
-            installPlan = plan
+            decision = RouteDecision(mode: plan.mode == .container ? .container : .springboard,
+                                     displayName: plan.displayName,
+                                     bundleID: plan.bundleID,
+                                     hasPush: plan.hasPush,
+                                     hasExtensions: plan.hasExtensions,
+                                     reasons: plan.reasons)
             tab = plan.mode == .container ? .containers : .library
         } catch {
             routerError = error.localizedDescription
@@ -38,23 +48,24 @@ final class KlyxWorkspace: ObservableObject {
 }
 
 struct KlyxRootView: View {
+    @EnvironmentObject private var deps: DependencyContainer
     @EnvironmentObject private var workspace: KlyxWorkspace
 
     var body: some View {
         TabView(selection: $workspace.tab) {
-            ContainersTab()
+            ContainersView()
                 .tabItem { Label(KlyxTab.containers.title, systemImage: KlyxTab.containers.systemImage) }
                 .tag(KlyxTab.containers)
 
-            DiscoverTab()
+            DiscoverView()
                 .tabItem { Label(KlyxTab.discover.title, systemImage: KlyxTab.discover.systemImage) }
                 .tag(KlyxTab.discover)
 
-            LibraryTab()
+            SignedLibraryView()
                 .tabItem { Label(KlyxTab.library.title, systemImage: KlyxTab.library.systemImage) }
                 .tag(KlyxTab.library)
 
-            CertificatesTab()
+            EngineCertificatesView()
                 .tabItem { Label(KlyxTab.certificates.title, systemImage: KlyxTab.certificates.systemImage) }
                 .tag(KlyxTab.certificates)
 
@@ -62,11 +73,10 @@ struct KlyxRootView: View {
                 .tabItem { Label(KlyxTab.settings.title, systemImage: KlyxTab.settings.systemImage) }
                 .tag(KlyxTab.settings)
         }
-        .sheet(item: Binding(
-            get: { workspace.installPlan.map(InstallPlanBox.init) },
-            set: { if $0 == nil { workspace.installPlan = nil; workspace.pendingInstall = nil } }
-        )) { box in
-            InstallRoutingSheet(plan: box.plan, ipa: workspace.pendingInstall)
+        .sheet(item: $workspace.decision) { decision in
+            InstallRoutingSheet(plan: decision, ipa: workspace.pendingInstall) { ipa in
+                try await deps.signing.sign(ipa: ipa)
+            }
         }
         .alert("Could not read that IPA",
                isPresented: Binding(get: { workspace.routerError != nil },
@@ -75,12 +85,15 @@ struct KlyxRootView: View {
         } message: {
             Text(workspace.routerError ?? "")
         }
+        .onReceive(NotificationCenter.default.publisher(for: .klyxIPAImported)) { note in
+            guard let url = note.object as? URL else { return }
+            workspace.evaluate(url)
+        }
     }
 }
 
-/// Identifiable wrapper so a non-Identifiable plan can drive `.sheet(item:)`.
-struct InstallPlanBox: Identifiable {
-    let id = UUID()
-    let plan: InstallPlan
-    init(_ plan: InstallPlan) { self.plan = plan }
+extension Notification.Name {
+    /// Posted when a file has been copied into the inbox. The shell owns routing, so the
+    /// Containers feature only reports that a file arrived.
+    static let klyxIPAImported = Notification.Name("KlyxSign.ipaImported")
 }

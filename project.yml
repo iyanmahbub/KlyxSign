@@ -33,8 +33,23 @@ name: KlyxSign
 
 options:
   bundleIdPrefix: com.klyxsign
+  # The host layer (KlyxSign/App, Features, Services) uses NavigationStack,
+  # ContentUnavailableView, LabeledContent and ShareLink. Those are iOS 16 APIs and,
+  # unlike `#available` type references, they cannot be back-deployed: NavigationStack
+  # is a *type*, so a 15.0 floor fails to compile rather than degrading. The floor is
+  # therefore 16.0, and everything that needs a higher one is separately guarded:
+  #   iOS 16.0 -> AppIntents, ShortcutsLink, NavigationStack (compiler floor)
+  #   iOS 16.1 -> ActivityKit (Services/LiveActivityCoordinator, Platform/ extension)
+  #   iOS 17.0 -> @Observable, if ever adopted
+  # The vendored `Engines/` trees are unaffected; they were written against 14.0 and
+  # compile fine at a higher floor.
+  #
+  # RAISING THIS IS A PRODUCT DECISION, not a workaround: real devices below 15.0 do
+  # not exist in practice and 15.x is a small tail. Reverting to 15.0 requires
+  # replacing every NavigationStack with NavigationView and inlining the other three
+  # APIs, in this repo's own files only.
   deploymentTarget:
-    iOS: "15.0"
+    iOS: "16.0"
   createIntermediateGroups: true
   groupSortPosition: top
   generateEmptyDirectories: true
@@ -44,7 +59,7 @@ settings:
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
-    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
     CODE_SIGN_IDENTITY: ""
@@ -58,7 +73,7 @@ targets:
   KlyxSubstrate:
     type: framework
     platform: iOS
-    deploymentTarget: "15.0"
+    deploymentTarget: "15.0"   # vendored C: builds at the old floor unchanged
     sources:
       - path: Engines/KlyxHook/SayoHook.c
     # No Info.plist is vendored for this framework: Engines/KlyxHook/Info.plist is
@@ -95,7 +110,7 @@ targets:
   KlyxSign:
     type: application
     platform: iOS
-    deploymentTarget: "15.0"
+    deploymentTarget: "16.0"
 
     sources:
       # ---- Host ------------------------------------------------------------
@@ -227,7 +242,20 @@ targets:
           - "ru.lproj/**"
           - "tr.lproj/**"
 
-      # ---- KlyxSign: our own resources -------------------------------------
+      # ---- KlyxSign: host layers -------------------------------------------
+      # The hexagonal split. `KlyxSign` is listed as a folder, which includes
+      # App/ Features/ Services/ Storage/ Shared/ System/ DesignSystem/; they are
+      # documented here because the boundary rule is about these directories.
+      # RepositoryIntegrityTests enforces the arrow: Features/ and DesignSystem/
+      # may import Foundation and SwiftUI only, and may name nothing from Engines/.
+      #
+      # ---- Shared ActivityKit contract --------------------------------------
+      # Compiled into BOTH this target and KlyxSignLiveActivity: ActivityKit
+      # requires the same ActivityAttributes declaration on both sides, and a
+      # widget extension is not importable from the app.
+      - path: Platform/KlyxSignLiveActivity/KlyxJobAttributes.swift
+
+    # ---- KlyxSign: our own resources -------------------------------------
       # One asset catalog for the whole app. An .xcassets is a single file
       # reference to XcodeGen, so assets cannot be excluded one by one; instead
       # Tools/klyx-rebrand.py stages the exact set this app uses (see its
@@ -353,6 +381,54 @@ targets:
       - sdk: BackgroundTasks.framework
       - sdk: UniformTypeIdentifiers.framework
       - sdk: Intents.framework
+      - sdk: ActivityKit.framework
+      # The Live Activity extension, embedded in PlugIns/. `codeSign: false` keeps the
+      # unsigned-IPA build working in CI: the extension is not signed independently, the
+      # app's signature covers the bundle, and a signed build only needs the app's
+      # identity. Removing this dependency would silently disable every Live Activity.
+      - target: KlyxSignLiveActivity
+        embed: true
+        codeSign: false
+
+  # ===========================================================================
+  #  Platform/KlyxSignLiveActivity -- WidgetKit extension (Lock Screen + Island)
+  # ===========================================================================
+  # Separate target on purpose: a Live Activity has to be declared by a widget
+  # extension, and keeping it out of the app means the app's entitlements do not
+  # grow an ActivityKit capability. See Platform/KlyxSignLiveActivity/README.md.
+  KlyxSignLiveActivity:
+    type: app-extension
+    platform: iOS
+    # 16.0 like the app it is embedded in: an extension may not declare a lower floor
+    # than its host. ActivityKit's live-activity API is 16.1, so below that the bundle
+    # installs and registers no activity.
+    deploymentTarget: "16.0"
+    sources:
+      - path: Platform/KlyxSignLiveActivity
+        excludes:
+          - "README.md"
+          - "Info.plist"
+          - "*.entitlements"
+    settings:
+      base:
+        PRODUCT_NAME: KlyxSignLiveActivity
+        PRODUCT_BUNDLE_IDENTIFIER: com.klyxsign.app.liveactivity
+        INFOPLIST_FILE: Platform/KlyxSignLiveActivity/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        CODE_SIGN_ENTITLEMENTS: Platform/KlyxSignLiveActivity/KlyxSignLiveActivity.entitlements
+        SKIP_INSTALL: "YES"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        SWIFT_EMIT_LOC_STRINGS: "YES"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          ONLY_ACTIVE_ARCH: "YES"
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: "wholemodule"
 
   # ===========================================================================
   #  Tests
@@ -360,9 +436,10 @@ targets:
   KlyxSignTests:
     type: bundle.unit-test
     platform: iOS
-    deploymentTarget: "15.0"
+    # Must match the host app: a unit-test bundle is loaded into it.
+    deploymentTarget: "16.0"
     sources:
-      - path: Tests
+      - path: KlyxSignTests
     dependencies:
       - target: KlyxSign
     settings:

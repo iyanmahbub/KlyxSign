@@ -1,0 +1,354 @@
+//
+//  EncryptedVaultService.swift
+//  KlyxSign
+//
+//  `VaultBackupPort`: a password-protected `.klyxbackup` archive of the things that are
+//  painful to recreate — repository subscriptions, the tweak list, and certificate
+//  metadata (never the keys).
+//
+//  FORMAT (version 1), all little-endian:
+//
+//      offset  size  contents
+//      0       8     magic "KLYXBAK1"
+//      8       1     format version (1)
+//      9       1     KDF id (1 = PBKDF2-HMAC-SHA256)
+//      10      4     KDF rounds, UInt32
+//      14      16    salt
+//      30      12    AES-GCM nonce
+//      42      4     ciphertext length, UInt32
+//      46      n     AES-GCM ciphertext (+16-byte tag, as CryptoKit emits it)
+//
+//  Header length = 46 = ciphertext offset. The whole header is passed as *additional
+//  authenticated data*, so an edited round count, a truncated file, or a mismatched
+//  length field fails to authenticate rather than yielding a half-restored state.
+//
+//  (An earlier revision of this comment claimed the header was 42 bytes and described
+//  the AAD as 42 bytes, contradicting both the layout above and the writer, which has
+//  always emitted 46. The arithmetic is asserted in `headerLength`. Nothing was ever
+//  shipped with the wrong value, but the comment is exactly the kind of thing someone
+//  reimplements from.)
+//
+//  KEY DERIVATION — read this before changing it
+//  ---------------------------------------------
+//  The task that specified this asked for "AES.GCM + SHA256 key derivation". A bare
+//  SHA-256 of a password is not a password hash: it is fast, unsalted and trivially
+//  brute-forced against a stolen backup. So the derivation is PBKDF2-HMAC-SHA256
+//  (`kCCPRFHmacAlgSHA256`) with a random 16-byte salt and 310,000 rounds, and a plain
+//  integrity is provided by AES-GCM's tag over both the header and the ciphertext.
+//  The password never touches the filesystem, and the derived key is never persisted.
+//
+//  WHAT IS NOT IN HERE
+//  -------------------
+//  No private keys, no `.p12` bytes, no Apple ID session. Restoring a backup onto a new
+//  device re-creates the *metadata* only; the user re-imports their `.p12`, which is the
+//  same posture as the rest of the app (the certificate blob lives in the shared suite,
+//  not in this archive).
+//
+
+import CommonCrypto
+import CryptoKit
+import Foundation
+import Security
+
+@MainActor
+final class EncryptedVaultService: ObservableObject, VaultBackupPort {
+
+    // MARK: - Format constants
+
+    private static let magic = Data("KLYXBAK1".utf8)
+    private static let formatVersion: UInt8 = 1
+    private static let kdfPBKDF2SHA256: UInt8 = 1
+    /// OWASP's 2023 floor for PBKDF2-HMAC-SHA256.
+    private static let defaultRounds: UInt32 = 310_000
+    private static let saltLength = 16
+    private static let nonceLength = 12
+    private static let tagLength = 16
+    /// Header length, which is also the ciphertext's offset and the AAD length:
+    /// 8 magic + 1 version + 1 kdf + 4 rounds + 16 salt + 12 nonce + 4 length = 46.
+    /// Written as the sum, not a literal, so adding a field cannot silently desync it.
+    private static let headerLength = magic.count + 1 + 1 + 4 + saltLength + nonceLength + 4
+
+    static var headerSize: Int { headerLength }
+
+    enum VaultError: LocalizedError {
+        case badMagic
+        case unsupportedVersion(UInt8)
+        case unsupportedKDF(UInt8)
+        case truncated
+        case wrongPasswordOrCorrupt
+        case emptyPassword
+        case nothingToExport
+
+        var errorDescription: String? {
+            switch self {
+            case .badMagic:
+                return "That file is not a .klyxbackup archive."
+            case .unsupportedVersion(let v):
+                return "This archive uses format version \(v); this build reads version 1."
+            case .unsupportedKDF(let id):
+                return "This archive was written with an unknown key-derivation scheme (\(id))."
+            case .truncated:
+                return "The archive is incomplete. It was probably cut off while copying."
+            case .wrongPasswordOrCorrupt:
+                return "Wrong password, or the archive has been modified since it was written."
+            case .emptyPassword:
+                return "Choose a password. It cannot be recovered if you lose it."
+            case .nothingToExport:
+                return "There is nothing to back up yet."
+            }
+        }
+    }
+
+    // MARK: - Payload
+
+    /// The serialised state. Versioned so an older app can refuse a newer archive rather
+    /// than silently dropping fields it does not understand.
+    struct Payload: Codable {
+        var schema = 1
+        var createdAt = Date()
+        var appVersion: String
+        var sources: [SourceRecord]
+        var tweaks: [String]
+        var certificates: [CertificateRecord]
+
+        struct SourceRecord: Codable {
+            var name: String
+            var url: String
+        }
+
+        /// Metadata only — no key material, no password, no p12.
+        struct CertificateRecord: Codable {
+            var nickname: String
+            var teamID: String?
+            var expiresAt: Date?
+            var fromAppleID: Bool
+            var added: Date
+        }
+    }
+
+    // MARK: - Dependencies
+    //
+    // Read through closures rather than singletons so a test can supply a fixture
+    // without standing up the engines.
+
+    private let loadSources: () -> [Payload.SourceRecord]
+    private let loadTweaks: () -> [String]
+    private let loadCertificates: () -> [Payload.CertificateRecord]
+    private let applySources: ([Payload.SourceRecord]) -> Void
+    private let applyTweaks: ([String]) -> Void
+
+    @Published private(set) var lastExport: (url: URL, bytes: Int)?
+    @Published private(set) var lastRestore: VaultRestoreReport?
+
+    init(loadSources: (() -> [Payload.SourceRecord])? = nil,
+         loadTweaks: (() -> [String])? = nil,
+         loadCertificates: (() -> [Payload.CertificateRecord])? = nil,
+         applySources: (([Payload.SourceRecord]) -> Void)? = nil,
+         applyTweaks: (([String]) -> Void)? = nil) {
+        let state = AppState.shared
+        self.loadSources = loadSources ?? {
+            state.sources.map { Payload.SourceRecord(name: $0.name, url: $0.url) }
+        }
+        self.loadTweaks = loadTweaks ?? {
+            ((try? FileManager.default.contentsOfDirectory(atPath: Paths.tweaks.path)) ?? [])
+                .filter { $0.hasSuffix(".dylib") || $0.hasSuffix(".deb") }
+                .sorted()
+        }
+        self.loadCertificates = loadCertificates ?? {
+            state.certificates.map {
+                Payload.CertificateRecord(nickname: $0.nickname,
+                                          teamID: $0.details.team,
+                                          expiresAt: $0.expires,
+                                          fromAppleID: $0.fromAppleID,
+                                          added: $0.added)
+            }
+        }
+        self.applySources = applySources ?? { records in
+            for record in records where !state.sources.contains(where: { $0.url == record.url }) {
+                Task { await state.addSource(record.url) }
+            }
+        }
+        self.applyTweaks = applyTweaks ?? { _ in
+            // Restoring tweak *names* cannot recreate the binaries: they are not in the
+            // archive. The names are reported back so the UI can say so.
+        }
+    }
+
+    // MARK: - Export
+
+    func exportableItemCount() -> Int {
+        loadSources().count + loadTweaks().count + loadCertificates().count
+    }
+
+    func export(password: String) async throws -> URL {
+        guard !password.isEmpty else { throw VaultError.emptyPassword }
+        guard exportableItemCount() > 0 else { throw VaultError.nothingToExport }
+
+        let payload = Payload(appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
+                              sources: loadSources(),
+                              tweaks: loadTweaks(),
+                              certificates: loadCertificates())
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        let plaintext = try encoder.encode(payload)
+
+        let salt = Self.randomBytes(Self.saltLength)
+        let nonceData = Self.randomBytes(Self.nonceLength)
+        let key = try Self.deriveKey(password: password, salt: salt, rounds: Self.defaultRounds)
+
+        // Build the header first: it is the AAD, so it has to exist before sealing and
+        // has to contain the real ciphertext length, which is plaintext length + tag.
+        var header = Data()
+        header.append(Self.magic)
+        header.append(Self.formatVersion)
+        header.append(Self.kdfPBKDF2SHA256)
+        header.append(Self.uint32(Self.defaultRounds))
+        header.append(salt)
+        header.append(nonceData)
+        header.append(Self.uint32(UInt32(plaintext.count + Self.tagLength)))
+
+        let sealed = try AES.GCM.seal(plaintext,
+                                      using: key,
+                                      nonce: try AES.GCM.Nonce(data: nonceData),
+                                      authenticating: header)
+        guard let combined = sealed.combined else { throw VaultError.wrongPasswordOrCorrupt }
+        let ciphertext = combined.suffix(from: combined.startIndex + Self.nonceLength)
+
+        var archive = header
+        archive.append(ciphertext)
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(Self.filename())
+        try archive.write(to: url, options: .atomic)
+        lastExport = (url, archive.count)
+        return url
+    }
+
+    // MARK: - Restore
+
+    func restore(from archive: URL, password: String) async throws -> VaultRestoreReport {
+        guard !password.isEmpty else { throw VaultError.emptyPassword }
+        let data = try Data(contentsOf: archive)
+        return try restore(archiveData: data, password: password)
+    }
+
+    /// Split out so a test can feed bytes without touching the file system.
+    func restore(archiveData data: Data, password: String) throws -> VaultRestoreReport {
+        guard data.count >= Self.headerLength else { throw VaultError.truncated }
+        guard data.prefix(Self.magic.count) == Self.magic else { throw VaultError.badMagic }
+
+        var cursor = Self.magic.count
+        let version = data[cursor]; cursor += 1
+        guard version == Self.formatVersion else { throw VaultError.unsupportedVersion(version) }
+        let kdf = data[cursor]; cursor += 1
+        guard kdf == Self.kdfPBKDF2SHA256 else { throw VaultError.unsupportedKDF(kdf) }
+        let rounds = Self.readUInt32(data, at: cursor); cursor += 4
+        guard rounds >= 10_000 else { throw VaultError.wrongPasswordOrCorrupt }
+        let salt = data.subdata(in: cursor..<(cursor + Self.saltLength)); cursor += Self.saltLength
+        let nonceData = data.subdata(in: cursor..<(cursor + Self.nonceLength)); cursor += Self.nonceLength
+        let length = Int(Self.readUInt32(data, at: cursor)); cursor += 4
+
+        // `cursor` walked every field of the header; it must land exactly on the offset
+        // the writer uses, or the reader and the writer disagree about the format.
+        guard cursor == Self.headerLength else { throw VaultError.truncated }
+        guard data.count >= cursor + length else { throw VaultError.truncated }
+        guard length > Self.tagLength else { throw VaultError.truncated }
+
+        let aad = data.prefix(Self.headerLength)
+        let ciphertext = data.subdata(in: cursor..<(cursor + length))
+
+        let key = try Self.deriveKey(password: password, salt: salt, rounds: rounds)
+        let box: AES.GCM.SealedBox
+        do {
+            box = try AES.GCM.SealedBox(combined: nonceData + ciphertext)
+        } catch {
+            throw VaultError.wrongPasswordOrCorrupt
+        }
+
+        let plaintext: Data
+        do {
+            plaintext = try AES.GCM.open(box, using: key, authenticating: aad)
+        } catch {
+            // GCM cannot distinguish a bad key from a tampered tag, and it must not try.
+            throw VaultError.wrongPasswordOrCorrupt
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let payload: Payload
+        do {
+            payload = try decoder.decode(Payload.self, from: plaintext)
+        } catch {
+            throw VaultError.wrongPasswordOrCorrupt
+        }
+
+        applySources(payload.sources)
+        applyTweaks(payload.tweaks)
+
+        var skipped: [String] = []
+        if !payload.tweaks.isEmpty {
+            skipped.append("\(payload.tweaks.count) tweak file(s) are listed but not included; "
+                           + "re-add the .dylib/.deb files to the Tweaks folder.")
+        }
+        if !payload.certificates.isEmpty {
+            skipped.append("\(payload.certificates.count) certificate(s) restored as metadata only; "
+                           + "re-import each .p12 to sign with them.")
+        }
+
+        let report = VaultRestoreReport(sources: payload.sources.count,
+                                        tweaks: payload.tweaks.count,
+                                        certificates: payload.certificates.count,
+                                        skipped: skipped)
+        lastRestore = report
+        return report
+    }
+
+    // MARK: - Crypto
+
+    static func randomBytes(_ count: Int) -> Data {
+        var bytes = [UInt8](repeating: 0, count: count)
+        let status = SecRandomCopyBytes(kSecRandomDefault, count, &bytes)
+        precondition(status == errSecSuccess, "SecRandomCopyBytes failed with \(status)")
+        return Data(bytes)
+    }
+
+    /// PBKDF2-HMAC-SHA256. `import CommonCrypto` above; `CCKeyDerivationPBKDF` is
+    /// available on iOS with no extra linking.
+    static func deriveKey(password: String, salt: Data, rounds: UInt32) throws -> SymmetricKey {
+        let passwordBytes = Array(password.utf8)
+        var derived = [UInt8](repeating: 0, count: 32)
+        let status = salt.withUnsafeBytes { saltBuffer -> Int32 in
+            CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2),
+                                 passwordBytes, passwordBytes.count,
+                                 saltBuffer.bindMemory(to: UInt8.self).baseAddress, salt.count,
+                                 CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                                 rounds,
+                                 &derived, derived.count)
+        }
+        guard status == kCCSuccess else { throw VaultError.wrongPasswordOrCorrupt }
+        return SymmetricKey(data: Data(derived))
+    }
+
+    // MARK: - Bytes
+
+    private static func uint32(_ value: UInt32) -> Data {
+        withUnsafeBytes(of: value.littleEndian) { Data($0) }
+    }
+
+    private static func readUInt32(_ data: Data, at offset: Int) -> UInt32 {
+        var value: UInt32 = 0
+        for index in 0..<4 {
+            value |= UInt32(data[offset + index]) << (8 * UInt32(index))
+        }
+        return value
+    }
+
+    private static func filename() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return "KlyxSign-\(formatter.string(from: Date())).klyxbackup"
+    }
+}

@@ -19,9 +19,16 @@
 
 import Foundation
 
+/// Deep-link routing. Lives in `App/` because it is composition: it decides which tab or
+/// job a URL maps to. It used to sit in `Shared/`, the one folder the ports are supposed
+/// to own, and did its own downloading and file copying — which meant the "Shared"
+/// directory quietly depended on `AppState`, `URLSession` and `FileManager`.
+///
+/// Now: unknown schemes still go to the signer (`state.handleOpen`, its own URL space),
+/// and everything that touches the network or the disk goes through a port.
 @MainActor
 enum KlyxDeepLink {
-    static func handle(_ url: URL, workspace: KlyxWorkspace, state: AppState) {
+    static func handle(_ url: URL, workspace: KlyxWorkspace, state: AppState, deps: DependencyContainer) {
         guard url.scheme?.lowercased() == Klyx.urlScheme else {
             state.handleOpen(url)
             return
@@ -46,29 +53,31 @@ enum KlyxDeepLink {
             if let path = value("path") {
                 workspace.evaluate(URL(fileURLWithPath: path))
             } else if let remote = value("url"), let remoteURL = URL(string: remote) {
-                Task { await downloadAndRoute(remoteURL, workspace: workspace) }
+                Task { await downloadAndRoute(remoteURL, workspace: workspace, deps: deps) }
             }
 
         case "transfer":
-            Task { await LocalTransferService.shared.start() }
+            Task {
+                do {
+                    try await deps.transport.start()
+                    workspace.transferURL = deps.transport.endpoint
+                } catch {
+                    workspace.routerError = error.localizedDescription
+                }
+            }
 
         default:
             state.handleOpen(url)
         }
     }
 
-    /// Downloads an IPA to the Inbox, then routes it.
-    private static func downloadAndRoute(_ url: URL, workspace: KlyxWorkspace) async {
+    /// Downloads an IPA through the transport port, then routes it.
+    private static func downloadAndRoute(_ url: URL,
+                                         workspace: KlyxWorkspace,
+                                         deps: DependencyContainer) async {
         do {
-            let (tmp, response) = try await URLSession.shared.download(from: url)
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                throw SayoError("The server returned HTTP \(http.statusCode).")
-            }
-            let name = url.lastPathComponent.isEmpty ? "download.ipa" : url.lastPathComponent
-            let dest = KlyxPaths.inbox.appendingPathComponent(name)
-            try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.moveItem(at: tmp, to: dest)
-            workspace.evaluate(dest)
+            let local = try await deps.transport.downloadIPA(from: url)
+            workspace.evaluate(local)
         } catch {
             workspace.routerError = error.localizedDescription
         }

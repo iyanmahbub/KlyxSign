@@ -24,6 +24,9 @@ import UIKit
 struct KlyxSignApp: App {
     @UIApplicationDelegateAdaptor(KlyxAppDelegate.self) private var appDelegate
 
+    /// Composition root: the only owner of the concrete adapters. Every feature reads
+    /// the ports off this object, never the adapters themselves.
+    @StateObject private var deps = DependencyContainer.shared
     @StateObject private var workspace = KlyxWorkspace.shared
     @StateObject private var state = AppState.shared
     @StateObject private var certImport = CertificateImportCoordinator.shared
@@ -32,6 +35,7 @@ struct KlyxSignApp: App {
     var body: some Scene {
         WindowGroup {
             KlyxRootView()
+                .environmentObject(deps)
                 .environmentObject(workspace)
                 .environmentObject(state)
                 .environmentObject(certImport)
@@ -46,7 +50,10 @@ struct KlyxSignApp: App {
                 .tint(Theme.rose)
                 .preferredColorScheme(preferredScheme)
                 .onOpenURL { url in
-                    KlyxDeepLink.handle(url, workspace: workspace, state: state)
+                    KlyxDeepLink.handle(url,
+                                        workspace: workspace,
+                                        state: state,
+                                        deps: DependencyContainer.shared)
                 }
         }
     }
@@ -68,8 +75,10 @@ final class KlyxAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         KlyxBootstrap.bootstrap()
-        BackgroundRenewalService.shared.register()
-        BackgroundRenewalService.shared.schedule()
+        // Escalate to Safe Mode if the previous launch never reported healthy, before
+        // the first container screen is built.
+        SafeModeGuard.shared.evaluateAtStartup()
+        DependencyContainer.shared.start()
         return true
     }
 
@@ -92,13 +101,17 @@ final class KlyxAppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
-        BackgroundRenewalService.shared.schedule()
+        // Re-arm the refresh request; iOS coalesces these.
+        DependencyContainer.shared.start()
     }
 
     func application(_ app: UIApplication,
                      open url: URL,
                      options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-        KlyxDeepLink.handle(url, workspace: KlyxWorkspace.shared, state: AppState.shared)
+        KlyxDeepLink.handle(url,
+                            workspace: KlyxWorkspace.shared,
+                            state: AppState.shared,
+                            deps: DependencyContainer.shared)
         return true
     }
 }

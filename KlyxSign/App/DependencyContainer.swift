@@ -1,0 +1,138 @@
+//
+//  DependencyContainer.swift
+//  KlyxSign
+//
+//  The composition root. The only place in the app that knows both the ports
+//  (`Shared/Ports.swift`) and the concrete adapters (`Services/`, `Storage/`).
+//
+//  Rules:
+//    * Features/ and DesignSystem/ receive this object through the SwiftUI
+//      environment and read `.ports.<something>`; they never name an adapter.
+//    * Nothing in Ports.swift may import this file, and no port implementation may
+//      be referenced from Features/ (RepositoryIntegrityTests checks both).
+//    * Construction is explicit and ordered here, so "who starts the background
+//      services" has exactly one answer.
+//
+
+import Foundation
+import SwiftUI
+
+@MainActor
+final class DependencyContainer: ObservableObject {
+
+    static let shared = DependencyContainer()
+
+    // Adapters. Held as protocols so a preview or a test can substitute one
+    // without dragging in the engines.
+    let signing: SigningEnginePort
+    let containers: ContainerRuntimePort
+    let transport: DeviceTransportPort
+    let vault: VaultBackupPort
+    let repository: RepositoryCatalogPort
+    let certificates: CertificatePort
+    let library: LibraryPort
+    let screens: ScreenFactoryPort
+
+    /// Concrete, because `ContainerRuntimeService` needs the launch-bookkeeping half that
+    /// the port does not expose. Features get `safeModePort` instead. Not protocol-typed
+    /// like the rest: `Features/` never sees this property, and the arch checker fails
+    /// the build if one ever names it.
+    let safeMode: SafeModeGuard
+
+    /// Download/sign progress that the Live Activity mirrors.
+    @Published private(set) var activeJob: KlyxJob?
+    @Published private(set) var jobProgress: Double = 0
+
+    private var didStart = false
+
+    /// `init` is `@MainActor` because every adapter is; the two plain-`init` services
+    /// below are spelled out in full rather than defaulted, so a reader can see which
+    /// ones the container owns outright and which ones are process singletons.
+    init(signing: SigningEnginePort? = nil,
+         containers: ContainerRuntimePort? = nil,
+         transport: DeviceTransportPort? = nil,
+         vault: VaultBackupPort? = nil,
+         repository: RepositoryCatalogPort? = nil,
+         certificates: CertificatePort? = nil,
+         library: LibraryPort? = nil,
+         screens: ScreenFactoryPort? = nil,
+         safeMode: SafeModeGuard? = nil) {
+
+        let guardService = safeMode ?? SafeModeGuard.shared
+        self.safeMode = guardService
+        self.signing = signing ?? SigningEngineService()
+        self.containers = containers ?? ContainerRuntimeService(safeMode: guardService)
+        self.transport = transport ?? DeviceTransportService()
+        self.vault = vault ?? EncryptedVaultService()
+        self.repository = repository ?? RepositoryCatalogService()
+        self.certificates = certificates ?? CertificateService()
+        self.library = library ?? LibraryService()
+        self.screens = screens ?? ScreenFactory()
+    }
+
+    /// Called once from the app delegate. Kept separate from `init` so the
+    /// container can be built in a preview or a test without starting listeners.
+    func start() {
+        guard !didStart else { return }
+        didStart = true
+        BackgroundRenewalService.shared.register()
+        BackgroundRenewalService.shared.schedule()
+        Task { await certificates.refresh() }
+    }
+
+    /// Publishes job progress to the Live Activity and the in-app views.
+    func report(job: KlyxJob?, progress: Double, subject: String = "", status: String = "") {
+        let clamped = max(0, min(1, progress))
+        activeJob = job
+        jobProgress = clamped
+
+        guard let job else {
+            LiveActivityCoordinator.shared.finish(status: status.isEmpty ? "Done" : status)
+            return
+        }
+        if jobProgress <= 0 {
+            LiveActivityCoordinator.shared.begin(kind: Self.kind(for: job),
+                                                 subject: subject,
+                                                 status: status.isEmpty ? job.title : status)
+        } else {
+            LiveActivityCoordinator.shared.publish(progress: clamped, status: status)
+        }
+    }
+
+    private static func kind(for job: KlyxJob) -> KlyxJobKind {
+        switch job {
+        case .download: return .download
+        case .sign: return .sign
+        case .install: return .install
+        case .renewal: return .renewal
+        }
+    }
+
+    /// Exposed to the intents in `System/KlyxAppIntents.swift`, which must not
+    /// touch an adapter directly either.
+    func runRenewal() async -> RenewalReport {
+        report(job: .renewal, progress: 0)
+        let report = await certificates.refresh()
+        self.report(job: nil, progress: 1)
+        return report
+    }
+
+    func runUpdateCheck() async -> UpdateReport {
+        report(job: .download, progress: 0)
+        let report = await repository.checkForUpdates()
+        self.report(job: nil, progress: 1)
+        return report
+    }
+}
+
+// MARK: - Environment plumbing
+
+/// One environment key, so a feature takes `@EnvironmentObject var deps:
+/// DependencyContainer` and reads everything through it.
+extension DependencyContainer {
+    /// What `Features/` sees. Deliberately the protocol, not `SafeModeGuard`: a view
+    /// must not be able to call `evaluateAtStartup()` or reach the defaults suites.
+    var safeModePort: SafeModePort { safeMode }
+
+    var safeModeActive: Bool { safeMode.isActive }
+}

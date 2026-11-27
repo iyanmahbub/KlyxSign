@@ -154,6 +154,54 @@ jobs:
           print('targets:', ', '.join(d['targets']))
           "
 
+      - name: Architectural boundaries
+        run: |
+          # The hexagonal rule, checkable without Xcode. The same assertions also exist
+          # in KlyxSignTests/RepositoryIntegrityTests.swift, where they run next to the
+          # build; this step is the one that works on a runner without a toolchain.
+          python3 Tools/klyx-arch-check.py
+
+      - name: Every .swift file is in a target's sources
+        run: |
+          # A new file under KlyxSign/ or Platform/ that no target compiles is invisible:
+          # the build stays green and the feature is silently missing. Catch it here.
+          python3 - <<'PY'
+          import subprocess, yaml, os
+          d = yaml.safe_load(open('project.yml'))
+          claimed = set()
+          for name, t in d['targets'].items():
+              for src in t.get('sources', []):
+                  path = src['path'] if isinstance(src, dict) else src
+                  if path.endswith('.swift'):
+                      claimed.add(path)
+                      continue
+                  base = 'Engines' if path.startswith('Engines') else path
+                  if not os.path.isdir(base):
+                      continue
+                  excludes = (src or {}).get('excludes', []) if isinstance(src, dict) else []
+                  for dirpath, _, files in os.walk(base):
+                      for f in files:
+                          if not f.endswith('.swift'):
+                              continue
+                          rel = os.path.join(dirpath, f).replace(os.sep, '/')
+                          if not any(rel.startswith(p) for p in ('KlyxSign', 'Platform', 'KlyxSignTests')):
+                              continue
+                          claimed.add(rel)
+          missing = []
+          for top in ('KlyxSign', 'Platform', 'KlyxSignTests'):
+              for dirpath, _, files in os.walk(top):
+                  for f in files:
+                      if f.endswith('.swift'):
+                          rel = os.path.join(dirpath, f).replace(os.sep, '/')
+                          if rel not in claimed:
+                              missing.append(rel)
+          if missing:
+              print('::error::These Swift files are compiled by no target:')
+              print('\n'.join(missing))
+              raise SystemExit(1)
+          print(f'{len(claimed)} Swift files are all claimed by a target')
+          PY
+
       - name: SwiftLint
         uses: realm/SwiftLint@v1
         with:

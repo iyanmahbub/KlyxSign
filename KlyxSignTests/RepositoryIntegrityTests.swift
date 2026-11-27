@@ -428,7 +428,235 @@ final class RepositoryIntegrityTests: XCTestCase {
         }
     }
 
+    // MARK: - Architectural boundary (hexagonal)
+
+    /// Mirrors Tools/klyx-arch-check.py. The Python script runs in CI on Linux too; these
+    /// cases make the same failure visible in Xcode, next to the code it protects.
+    private static let strictLayers = ["KlyxSign/Features", "KlyxSign/DesignSystem"]
+
+    private static let allowedImports: Set<String> = [
+        "SwiftUI", "Foundation", "Combine", "CoreGraphics", "Charts",
+        "UniformTypeIdentifiers", "AppIntents", "AppIntentsUI", "WidgetKit",
+        "CoreTransferable", "Observation", "PhotosUI",
+    ]
+
+    private static let forbiddenSymbols = [
+        // vendored signer
+        "AppState", "CertificateImportCoordinator", "SayoCore", "KlyxSignerShim",
+        "RepoSource", "StoredCertificate",
+        // vendored sandbox
+        "DataManager", "SharedModel", "LCAppInfo", "LCAppModel", "LCAppListView",
+        "LCUtils", "LCSharedUtils", "LCPath", "LCAppSortManager", "MultitaskManager",
+        "DownloadHelper", "SceneDelegate",
+        // vendored views that ScreenFactory alone may name
+        "SourcesView", "LibraryView", "CertificatesView", "SettingsView",
+        // host internals reachable only through a port
+        "BackgroundRenewalService", "CertificateSyncService", "LocalTransferService",
+        "SmartInstallRouter", "EncryptedVaultService", "ScreenFactory",
+        // engine-owned design tokens
+        "SayoType", "BrandMark",
+    ]
+
+    private static let forbiddenSystemAPIs = [
+        "FileManager", "UserDefaults", "Keychain", "SecItem", "UIApplication",
+        "URLSession", "CryptoKit",
+    ]
+
+    private func strictLayerFiles() -> [String] {
+        var out: [String] = []
+        for directory in Self.strictLayers {
+            let base = root.appendingPathComponent(directory)
+            let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)
+            while let url = walker?.nextObject() as? URL where url.pathExtension == "swift" {
+                out.append(url.path.replacingOccurrences(of: root.path + "/", with: ""))
+            }
+        }
+        return out.sorted()
+    }
+
+    /// Drops // and /* */ comments so a doc comment mentioning `AppState` does not fail
+    /// the build while a real reference would.
+    private func withoutComments(_ source: String) -> String {
+        var out = ""
+        var index = source.startIndex
+        var inString = false
+        while index < source.endIndex {
+            let character = source[index]
+            if inString {
+                out.append(character)
+                if character == "\\" {
+                    let next = source.index(after: index)
+                    if next < source.endIndex { out.append(source[next]); index = next }
+                } else if character == "\"" {
+                    inString = false
+                }
+                index = source.index(after: index)
+                continue
+            }
+            if character == "\"" { inString = true; out.append(character); index = source.index(after: index); continue }
+            if source[index...].hasPrefix("//") {
+                while index < source.endIndex && source[index] != "\n" { index = source.index(after: index) }
+                continue
+            }
+            if source[index...].hasPrefix("/*") {
+                if let end = source.range(of: "*/", range: index..<source.endIndex) {
+                    index = end.upperBound
+                } else {
+                    index = source.endIndex
+                }
+                continue
+            }
+            out.append(character)
+            index = source.index(after: index)
+        }
+        return out
+    }
+
+    func testFeatureLayersImportOnlyGenericModules() throws {
+        for file in strictLayerFiles() {
+            let source = withoutComments(try read(file))
+            for line in source.split(separator: "\n") {
+                let text = line.trimmingCharacters(in: .whitespaces)
+                guard text.hasPrefix("import ") else { continue }
+                let module = text.dropFirst("import ".count).trimmingCharacters(in: .whitespaces)
+                XCTAssertTrue(Self.allowedImports.contains(module),
+                              "\(file) imports \(module); Features/ and DesignSystem/ may import only generic SDK modules")
+            }
+        }
+    }
+
+    func testFeatureLayersNeverNameAnEngineSymbol() throws {
+        for file in strictLayerFiles() {
+            let source = withoutComments(try read(file))
+            for symbol in Self.forbiddenSymbols + Self.forbiddenSystemAPIs {
+                if let range = source.range(of: symbol) {
+                    let line = source[source.startIndex..<range.lowerBound].filter { $0 == "\n" }.count + 1
+                    XCTFail("\(file):\(line) names \(symbol); it must go through a port in Shared/Ports.swift")
+                }
+            }
+        }
+    }
+
+    func testEveryPortHasExactlyOneImplementation() throws {
+        let ports = try read("KlyxSign/Shared/Ports.swift")
+        let declared = stringLiterals(in: "")
+            + ports.components(separatedBy: "protocol ")
+                .dropFirst()
+                .map { $0.prefix { $0.isLetter || $0.isNumber || $0 == "_" } }
+                .map(String.init)
+                .filter { !$0.isEmpty }
+        XCTAssertGreaterThanOrEqual(declared.count, 8, "Shared/Ports.swift should declare the full port set")
+
+        let hostFiles = fileListRecursive("KlyxSign").filter {
+            !$0.hasPrefix("KlyxSign/Features") && !$0.hasPrefix("KlyxSign/Shared")
+        }
+        for port in declared {
+            let implementers = hostFiles.filter { file in
+                let source = (try? withoutComments(read(file))) ?? ""
+                // A declaration, not a usage: `struct X: Port` / `final class X: A, Port`.
+                return source.range(of: "\\b(struct|final class|class|enum|actor)\\s+\\w+[^\\{\\n]*[:][^\\{\\n]*\\b\(port)\\b",
+                                    options: .regularExpression) != nil
+            }
+            XCTAssertEqual(implementers.count, 1,
+                           "\(port) must have exactly one implementation outside Features/; found \(implementers)")
+        }
+    }
+
+    func testDependencyContainerWiresEveryPort() throws {
+        let ports = try read("KlyxSign/Shared/Ports.swift")
+        let container = try read("KlyxSign/App/DependencyContainer.swift")
+        for piece in ports.components(separatedBy: "protocol ").dropFirst() {
+            let name = String(piece.prefix { $0.isLetter || $0.isNumber || $0 == "_" })
+            guard !name.isEmpty else { continue }
+            XCTAssertTrue(container.contains(name), "DependencyContainer does not wire \(name)")
+        }
+    }
+
+    // MARK: - Live Activity target
+
+    func testLiveActivityTargetIsRegistered() throws {
+        let yml = try read("project.yml")
+        XCTAssertTrue(yml.contains("KlyxSignLiveActivity:"), "the extension target must be declared")
+        XCTAssertTrue(yml.contains("PRODUCT_BUNDLE_IDENTIFIER: com.klyxsign.app.liveactivity"),
+                      "the extension bundle id must be com.klyxsign.app.liveactivity")
+        XCTAssertTrue(yml.contains("com.apple.widgetkit-extension") || exists("Platform/KlyxSignLiveActivity/Info.plist"),
+                      "the extension must declare the widgetkit extension point")
+        XCTAssertTrue(yml.contains("- target: KlyxSignLiveActivity"),
+                      "the app must embed the extension; without it no Live Activity can start")
+    }
+
+    func testLiveActivityExtensionPointIsWidgetKit() throws {
+        let plist = try read("Platform/KlyxSignLiveActivity/Info.plist")
+        XCTAssertTrue(plist.contains("com.apple.widgetkit-extension"))
+        XCTAssertFalse(plist.contains("NSExtensionPrincipalClass"),
+                       "WidgetKit extensions are driven by @main on a WidgetBundle")
+    }
+
+    func testLiveActivitySharesTheAppGroup() throws {
+        let entitlements = try read("Platform/KlyxSignLiveActivity/KlyxSignLiveActivity.entitlements")
+        XCTAssertTrue(entitlements.contains("group.com.klyxsign.app"),
+                      "the extension must share the app group declared in Config/KlyxSign.entitlements")
+    }
+
+    func testSharedAttributesFileIsCompiledIntoBothTargets() throws {
+        let yml = try read("project.yml")
+        let shared = "Platform/KlyxSignLiveActivity/KlyxJobAttributes.swift"
+        XCTAssertTrue(yml.contains(shared), "the attributes type must be listed for shared compilation")
+        // ActivityKit needs the same declaration on both sides; the app cannot import the
+        // extension, so the file has to be inside the app target's source list.
+        let appSection = yml.components(separatedBy: "KlyxSignLiveActivity:").first ?? ""
+        XCTAssertTrue(appSection.contains(shared), "\(shared) must also be in the app target")
+    }
+
+    // MARK: - Identity constants
+
+    func testBundleAndGroupAreConsistentAcrossTheProject() throws {
+        let bundle = "com.klyxsign.app"
+        let group = "group.com.klyxsign.app"
+        XCTAssertTrue(try read("project.yml").contains("PRODUCT_BUNDLE_IDENTIFIER: \(bundle)"))
+        XCTAssertTrue(try read("Config/KlyxSign.entitlements").contains(group))
+        XCTAssertTrue(try read("Config/Info.plist").contains(bundle))
+        XCTAssertTrue(try read("KlyxSign/Shared/KlyxEnvironment.swift").contains("\"\(bundle)\""))
+        XCTAssertTrue(try read("KlyxSign/Shared/KlyxEnvironment.swift").contains("\"\(group)\""))
+    }
+
+    func testBrandIsNeverTransposed() throws {
+        // The typo class this repo hit for real: kylxsign instead of klyxsign.
+        var files = fileListRecursive("KlyxSign") + fileListRecursive("Platform")
+        files += ["project.yml", "Config/Info.plist", "Config/KlyxSign.entitlements"]
+        for file in files {
+            let source = (try? read(file)) ?? ""
+            XCTAssertFalse(source.contains("kylxsign"), "\(file) contains a transposed brand")
+        }
+    }
+
+    // MARK: - Safe Mode
+
+    func testSafeModeDrivesTheKeysTheSandboxActuallyReads() throws {
+        let guardSource = try read("KlyxSign/App/SafeModeGuard.swift")
+        for key in ["dontLoadTweakLoader", "dontInjectTweakLoader"] {
+            XCTAssertTrue(guardSource.contains(key), "SafeModeGuard must set \(key)")
+        }
+        // Those keys are read by the vendored bootstrap; if a re-vendor renames them the
+        // guard silently stops working, so pin the reader.
+        let bootstrap = try read("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCBootstrap.m")
+        for key in ["dontLoadTweakLoader", "dontInjectTweakLoader"] {
+            XCTAssertTrue(bootstrap.contains(key), "LCBootstrap.m no longer reads \(key)")
+        }
+    }
+
     // MARK: - Small file helpers
+
+    /// Every .swift path under a directory, relative to the checkout root, sorted.
+    private func fileListRecursive(_ directory: String) -> [String] {
+        let base = root.appendingPathComponent(directory)
+        let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)
+        var out: [String] = []
+        while let url = walker?.nextObject() as? URL where url.pathExtension == "swift" {
+            out.append(url.path.replacingOccurrences(of: root.path + "/", with: ""))
+        }
+        return out.sorted()
+    }
 
     private func fileList(_ directory: String, suffix: String) -> [String] {
         let root = root.appendingPathComponent(directory)

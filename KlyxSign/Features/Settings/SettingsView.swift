@@ -1,0 +1,210 @@
+//
+//  SettingsView.swift
+//  KlyxSign/Features/Settings
+//
+//  Host settings: services, vault backup, Siri & Automation, and About.
+//
+//  The vendored settings screen (Anisette, appearance, pairing) is embedded as a
+//  navigation destination through `ScreenFactoryPort` so nothing here names it.
+//  This file is `SettingsTab`'s content; the tab shell stays in SettingsTab.swift.
+//
+
+import SwiftUI
+#if canImport(AppIntentsUI)
+import AppIntentsUI
+#endif
+import UniformTypeIdentifiers
+
+struct HostSettingsView: View {
+    @EnvironmentObject private var deps: DependencyContainer
+
+    var body: some View {
+        Form {
+            Section {
+                NavigationLink {
+                    deps.screens.signingSettingsScreen()
+                        .navigationTitle("Signing")
+                } label: {
+                    Label("Signing & Anisette", systemImage: "signature")
+                }
+
+                NavigationLink {
+                    ServicesSettingsView()
+                } label: {
+                    Label("Background & Transfer", systemImage: "arrow.triangle.2.circlepath")
+                }
+            } header: {
+                Text("Signing")
+            }
+
+            Section {
+                NavigationLink {
+                    VaultBackupView()
+                } label: {
+                    Label("Encrypted backup", systemImage: "lock.doc")
+                }
+                SiriAutomationSection()
+            } header: {
+                Text("Data & Automation")
+            } footer: {
+                Text("KlyxSign builds on LiveContainer (AGPL-3.0) and SayoSign (GPL-3.0). "
+                     + "Attribution is in NOTICE at the repository root.")
+            }
+
+            Section {
+                NavigationLink {
+                    KlyxAboutView()
+                } label: {
+                    Label("About KlyxSign", systemImage: "info.circle")
+                }
+            }
+        }
+        .navigationTitle("Settings")
+    }
+}
+
+// MARK: - Siri & Automation
+
+struct SiriAutomationSection: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Siri & Automation", systemImage: "mic.badge.plus")
+                .font(.subheadline.weight(.semibold))
+
+            Text("Two Shortcuts actions are available. Add them to a Personal Automation "
+                 + "to renew certificates nightly while the phone is on power.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            // ShortcutsLink opens the app's Shortcuts page, where the intents below are
+            // discoverable. Guarded for iOS 16 because AppIntents is unavailable before.
+            ShortcutsButton()
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+private struct ShortcutsButton: View {
+    var body: some View {
+        if #available(iOS 16.0, *) {
+            // `ShortcutsLink` is an AppIntentsUI view introduced in iOS 16, so it cannot
+            // be named in a type that has to exist at the 15.0 deployment floor; it is
+            // reached through this available-guarded wrapper.
+            ModernShortcutsLink()
+        } else {
+            Text("Shortcuts actions need iOS 16 or later.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+@available(iOS 16.0, *)
+private struct ModernShortcutsLink: View {
+    var body: some View { ShortcutsLink() }
+}
+
+// MARK: - Vault backup
+
+struct VaultBackupView: View {
+    @EnvironmentObject private var deps: DependencyContainer
+
+    @State private var password = ""
+    @State private var confirming = ""
+    @State private var busy = false
+    @State private var exported: URL?
+    @State private var restoring = false
+    @State private var report: VaultRestoreReport?
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Items to back up",
+                               value: "\(deps.vault.exportableItemCount())")
+            } footer: {
+                Text("Repositories, the tweak list and certificate metadata. Private keys and "
+                     + ".p12 files are never included: re-import them after a restore.")
+            }
+
+            Section("New archive") {
+                SecureField("Password", text: $password)
+                    .textContentType(.newPassword)
+                SecureField("Repeat password", text: $confirming)
+                    .textContentType(.newPassword)
+
+                Button(busy ? "Encrypting…" : "Export .klyxbackup") {
+                    Task { await exportArchive() }
+                }
+                .disabled(busy || !canExport)
+
+                if let exported {
+                    ShareLink(item: exported) {
+                        Label("Share \(exported.lastPathComponent)", systemImage: "square.and.arrow.up")
+                    }
+                }
+            }
+
+            Section {
+                Button("Restore from file") { restoring = true }
+                    .disabled(busy)
+            } footer: {
+                if let report {
+                    Text("Restored \(report.sources) source(s), \(report.tweaks) tweak reference(s), "
+                         + "\(report.certificates) certificate metadata record(s)."
+                         + (report.skipped.isEmpty ? "" : "\n\n" + report.skipped.joined(separator: "\n")))
+                } else {
+                    Text("Restoring replaces nothing: sources are merged, and tweaks must be re-added manually.")
+                }
+            }
+        }
+        .navigationTitle("Encrypted backup")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $restoring,
+                      allowedContentTypes: [.data],
+                      allowsMultipleSelection: false) { result in
+            guard case let .success(urls) = result, let url = urls.first else { return }
+            Task { await restore(url) }
+        }
+        .alert("Backup error",
+               isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK", role: .cancel) { error = nil }
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private var canExport: Bool {
+        password.count >= 8 && password == confirming
+    }
+
+    private func exportArchive() async {
+        busy = true
+        defer { busy = false }
+        do {
+            exported = try await deps.vault.export(password: password)
+            password = ""
+            confirming = ""
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func restore(_ url: URL) async {
+        // Restoring needs the same password, so the user is prompted for it via the
+        // field above; an empty field is a real error, not a silent no-op.
+        guard !password.isEmpty else {
+            error = "Type the archive's password above, then choose the file."
+            return
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            report = try await deps.vault.restore(from: url, password: password)
+            password = ""
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

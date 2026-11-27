@@ -9,7 +9,8 @@
 
 included:
   - KlyxSign
-  - Tests
+  - KlyxSignTests
+  - Platform
 
 excluded:
   - Engines

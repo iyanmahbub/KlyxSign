@@ -37,7 +37,7 @@ KlyxSign/           the host app
   Features/         Containers, Discover, Library, Certificates, Settings
   Shared/           app identity, paths, deep links, bridging header
 Config/             Info.plist, entitlements
-Tests/              repository-integrity tests
+KlyxSignTests/      repository-integrity + architecture tests
 Tools/              klyx-prepare.sh (vendored-tree patches) + klyx-rebrand.py (brand pass)
 docs/               GitHub Pages portal
 NOTICE              upstream attribution and pinned revisions — keep it
@@ -82,8 +82,18 @@ cc -O2 -D_GNU_SOURCE -Iinclude -Isrc -c src/*.c    # needs zlib headers
   (`cargo build --release --target aarch64-apple-ios` in `Engines/KlyxIdev`), place the archive
   under `Engines/KlyxIdev/lib/`, and add `-lsayoidev` plus `LIBRARY_SEARCH_PATHS` in
   `project.yml`. Until then the link fails on `sayo_idev_*`.
-- **Signing is not wired to the install sheet.** The engine path exists (`ZSigner` shim →
-  `sayo_sign_app`); the UI stops short of calling it and says so.
+- **Signing is wired but gated on a certificate, not a profile.** The install sheet now
+  calls `SigningEngineService.sign(ipa:)`, which unlocks the mirrored `.p12` through
+  `+[ZSigner checkCert:pass:completionHandler:]` and refuses with the engine's own reason
+  when there is none. Two limits remain: the shim passes `NULL` for the
+  `.mobileprovision` on purpose (so the app keeps its own entitlements) and there is no
+  profile picker; and the `.p12` must have been mirrored into the app-group suite by
+  `CertificateSyncService` first.
+- **`SafeModeGuard` cannot see a guest crash.** The heartbeat fires when KlyxSign's
+  hand-off to the guest returns, so it catches "the launch threw" and "KlyxSign died
+  mid-launch", and it always honours the manual switch. It cannot detect "the guest
+  started and then crashed on its own" — that needs a probe inside the guest process,
+  which the vendored substrate does not provide.
 - **Multitasking is not embedded.** `LCAppListView` is embedded, not LiveContainer's
   `LCTabView`, which needs a `SceneDelegate` and its own tab bar. The scene-activation
   swizzle is intentionally omitted — it recurses without the exchange in the excluded
@@ -108,8 +118,18 @@ cc -O2 -D_GNU_SOURCE -Iinclude -Isrc -c src/*.c    # needs zlib headers
 - **Nothing has been compiled.** No macOS toolchain was available while this was written, so
   the SwiftLint `--strict` audit and a real `xcodebuild` are still outstanding. What *is*
   verified: YAML/plist/JSON parse, every header and source path exists, the 105-check
-  structural sweep passes, and `Engines/` + the asset catalog re-derive byte-for-byte from a
-  clean checkout.
+  structural sweep passes, `Engines/` + the asset catalog re-derive byte-for-byte from a
+  clean checkout, `Tools/klyx-arch-check.py` passes and was negative-tested against six
+  planted violations, and the `.klyxbackup` format round-trips under an independent Python
+  implementation (`Tools/klyx-vault-vector.py`, 7/7).
+- **The deployment floor is 16.0, not 15.0.** `NavigationStack`, `ContentUnavailableView`,
+  `LabeledContent` and `ShareLink` are types, so they cannot be `#available`-guarded the way
+  the vendored code guards its own newer APIs. Dropping back to 15.0 means replacing those
+  four in this repo's own files; it is a product decision, not a one-line change.
+- **The Live Activity extension has never been built.** `Platform/KlyxSignLiveActivity/` is a
+  WidgetKit extension target with its own bundle id and the shared app group. It compiles
+  `KlyxJobAttributes.swift` in both targets (ActivityKit requires the identical declaration
+  on both sides); nothing has validated the embedding or the ActivityKit calls on a device.
 
 ## Licensing — read this before shipping
 
@@ -142,3 +162,26 @@ All of it is scripted (`Tools/klyx-rebrand.py`, called by `klyx-prepare.sh`) bec
 `Engines/` is vendored verbatim. CI restores `Engines/`, re-runs the script, and fails if the
 result differs from the committed tree — so a hand edit cannot survive unnoticed.
 
+
+## Architecture
+
+`KlyxSign/` is layered one way only:
+
+```
+Features/  DesignSystem/     presentation; Foundation + SwiftUI, nothing else
+        |  (Shared/Ports.swift: DTOs + 9 protocols)
+App/                         composition root: DependencyContainer, ScreenFactory, SafeModeGuard
+Services/  Storage/          adapters that touch engines, files, keychain, network
+Engines/                     vendored upstream trees, untouched
+```
+
+Features may not import an engine header, name an engine symbol, or touch `FileManager`,
+`UserDefaults` or the keychain. Both the XCTest suite and `Tools/klyx-arch-check.py`
+enforce it; the script also runs where there is no Xcode:
+
+```
+python3 Tools/klyx-arch-check.py
+```
+
+`Platform/KlyxSignLiveActivity/` is a WidgetKit extension (own bundle id, shares the app
+group) that shows signing and renewal progress on the Lock Screen and Dynamic Island.

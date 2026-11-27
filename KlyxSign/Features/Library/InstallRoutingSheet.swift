@@ -1,21 +1,58 @@
 //
 //  InstallRoutingSheet.swift
-//  KlyxSign
+//  KlyxSign/Features/Library
 //
-//  The confirmation UI for SmartInstallRouter's decision. It states the detected mode
-//  and, importantly, does not start a signing run it cannot finish: see the note on
-//  `start()` about what is and is not implemented yet.
+//  Confirms SmartInstallRouter's decision and starts the job.
+//
+//  First attempt at this file kept the vendored HTTP server and HTTPS listener in its
+//  imports. It is now dependency-free on purpose (Foundation + SwiftUI), which is
+//  also what lets the sheet be previewed in isolation.
+//
+//  The two buttons reflect what the engine can actually do today (see README, "Known
+//  gaps"): installing goes through `SigningEngineService`, which reports
+//  `isReady == false` and says why. Nothing here pretends otherwise.
 //
 
 import SwiftUI
 
+/// Value type the sheet renders. Mirrors the routing decision without carrying the
+/// engine's `InstallPlan` (which is declared in Services/ and therefore out of bounds
+/// for Features/).
+struct RouteDecision: Identifiable, Hashable {
+    enum Mode: String, Hashable {
+        case container
+        case springboard
+
+        var title: String { self == .container ? "Container" : "SpringBoard" }
+    }
+
+    var id = UUID()
+    var mode: Mode
+    var displayName: String
+    var bundleID: String
+    var hasPush: Bool
+    var hasExtensions: Bool
+    var reasons: [String]
+
+    var summary: String {
+        switch mode {
+        case .container: return "Runs inside KlyxSign. No install, no profile expiry."
+        case .springboard: return "Installs to the home screen: " + reasons.joined(separator: ", ")
+        }
+    }
+}
+
 struct InstallRoutingSheet: View {
-    let plan: InstallPlan
+    let plan: RouteDecision
     let ipa: URL?
+    /// Passed in, not read from a singleton: the sheet is also used from previews.
+    let onSign: (URL) async throws -> URL
 
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var state: AppState
-    @State private var started = false
+    @EnvironmentObject private var deps: DependencyContainer
+    @State private var running = false
+    @State private var progress: Double?
+    @State private var outcome: String?
 
     var body: some View {
         NavigationStack {
@@ -24,7 +61,7 @@ struct InstallRoutingSheet: View {
                     LabeledContent("App", value: plan.displayName)
                     LabeledContent("Bundle ID", value: plan.bundleID)
                     LabeledContent("Detected mode") {
-                        Text(plan.mode == .container ? "Container" : "SpringBoard")
+                        Text(plan.mode.title)
                             .fontWeight(.semibold)
                             .foregroundStyle(plan.mode == .container ? Color.green : Color.orange)
                     }
@@ -32,7 +69,6 @@ struct InstallRoutingSheet: View {
 
                 Section {
                     Label(plan.summary, systemImage: plan.mode == .container ? "shippingbox" : "square.and.arrow.down")
-                        .labelStyle(.titleAndIcon)
                 } footer: {
                     if plan.mode == .springboard {
                         Text("Rebuilding this app to install would strip its extensions and push support, so Container mode is not offered.")
@@ -45,6 +81,29 @@ struct InstallRoutingSheet: View {
                     CapabilityRow(title: "Push notifications", present: plan.hasPush)
                     CapabilityRow(title: "App extensions / widgets", present: plan.hasExtensions)
                 }
+
+                if let progress {
+                    Section("Signing") {
+                        ProgressView(value: progress) {
+                            Text("\(Int(progress * 100))%")
+                        }
+                    }
+                }
+
+                Section {
+                    Label(deps.signing.readinessNote,
+                          systemImage: deps.signing.isReady ? "checkmark.seal" : "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(deps.signing.isReady ? Color.secondary : Color.orange)
+                }
+
+                if let outcome {
+                    Section {
+                        Text(outcome)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .navigationTitle("Install")
             .navigationBarTitleDisplayMode(.inline)
@@ -53,37 +112,32 @@ struct InstallRoutingSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(plan.mode == .container ? "Add to Containers" : "Sign & Install") {
-                        start()
+                    Button(running ? "Working…" : actionTitle) {
+                        Task { await start() }
                     }
-                    .disabled(ipa == nil)
+                    .disabled(running || ipa == nil || !deps.signing.isReady)
                 }
-            }
-            .alert("Not implemented yet", isPresented: $started) {
-                Button("OK", role: .cancel) { dismiss() }
-            } message: {
-                Text(startMessage)
             }
         }
     }
 
-    private func start() {
-        started = true
+    private var actionTitle: String {
+        plan.mode == .container ? "Add to Containers" : "Sign & Install"
     }
 
-    private var startMessage: String {
-        switch plan.mode {
-        case .container:
-            return """
-            The IPA was read and routed correctly, but the signing run is not wired to the UI yet. \
-            The signing path (KlyxCoreC via the ZSigner shim) is in place; connecting this button to \
-            it, and to SayoSign's Container.run, is the next step.
-            """
-        case .springboard:
-            return """
-            Re-signing for SpringBoard needs a .mobileprovision that matches the certificate, and an \
-            install path. Both exist as engine APIs, but neither is connected to this screen yet.
-            """
+    private func start() async {
+        guard let ipa else { return }
+        guard deps.signing.isReady else {
+            outcome = deps.signing.readinessNote
+            return
+        }
+        running = true
+        defer { running = false }
+        do {
+            let output = try await onSign(ipa)
+            outcome = "Signed \(output.lastPathComponent)."
+        } catch {
+            outcome = error.localizedDescription
         }
     }
 }

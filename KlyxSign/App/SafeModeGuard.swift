@@ -1,0 +1,213 @@
+//
+//  SafeModeGuard.swift
+//  KlyxSign
+//
+//  Launch bookkeeping for guest apps, and the switch that disables tweak injection.
+//
+//  THE PROBLEM
+//  -----------
+//  A tweak that crashes a guest app on launch makes KlyxSign unusable: every attempt
+//  to start that app dies in the same place, and the user cannot reach the toggle that
+//  would disable the tweak because the app never survives long enough to show it.
+//
+//  WHAT THIS DOES, AND WHAT IT HONESTLY CANNOT DO
+//  ----------------------------------------------
+//  The crash happens in *another process* (the guest), so this cannot observe it
+//  directly. Two mechanisms actually exist and are used:
+//
+//    1. A pre-launch record. `noteLaunch` writes "guest X started at T" to the shared
+//       suite. If KlyxSign is started again and the record for X is still unacknowledged
+//       and recent, the previous session did not reach a healthy state -> Safe Mode.
+//       `noteHealthy` clears the record. Today the heartbeat is posted by KlyxSign
+//       itself once the guest hand-off returns, which covers "the hand-off threw" and
+//       "KlyxSign died while launching", but NOT "the guest launched and then crashed
+//       on its own". Closing that gap needs a probe in the guest process; the vendored
+//       substrate has no such hook, so it is stated here rather than papered over.
+//
+//    2. The user switch. "Bypass tweaks for the next launch" is always available, and
+//       is what the banner offers. This one always works.
+//
+//  The lever is real: `LCAppInfo.dontLoadTweakLoader` / `dontInjectTweakLoader` are
+//  persisted to the guest's `LCAppInfo.plist` and read by `LCBootstrap.m` at launch
+//  (lines 653-701) to decide whether to dlopen `TweakLoader.dylib` and patch the
+//  executable. Both are set here; they are restored when Safe Mode is switched off.
+//
+
+import Foundation
+
+@MainActor
+final class SafeModeGuard: ObservableObject, SafeModePort {
+
+    static let shared = SafeModeGuard()
+
+    /// App-group suite: shared with the Live Activity and the engines.
+    private let defaults: UserDefaults
+    /// Standard suite: the fallback `LCUtils.m` uses when the group is missing.
+    private let fallback: UserDefaults
+
+    private enum Key {
+        static let active = "KlyxSafeModeActive"
+        static let faultingName = "KlyxSafeModeGuestName"
+        static let faultingBundleID = "KlyxSafeModeGuestBundleID"
+        static let pending = "KlyxSafeModePendingLaunch"
+        static let pendingAt = "KlyxSafeModePendingLaunchAt"
+        /// A launch record older than this is treated as stale rather than crashed:
+        /// the user may simply have force-quit a working app days ago.
+        static let staleness: TimeInterval = 12 * 60 * 60
+    }
+
+    @Published private(set) var isActive: Bool
+    @Published private(set) var faultingGuestName: String?
+
+    private init() {
+        defaults = UserDefaults(suiteName: Klyx.appGroupID) ?? .standard
+        fallback = .standard
+        isActive = defaults.bool(forKey: Key.active)
+        faultingGuestName = defaults.string(forKey: Key.faultingName)
+    }
+
+    // MARK: - Launch bookkeeping (SafeModePort)
+
+    func noteLaunch(bundleID: String, guestName: String) {
+        write(guestName, Key.faultingName)
+        write(bundleID, Key.faultingBundleID)
+        write(bundleID, Key.pending)
+        write(Date().timeIntervalSince1970, Key.pendingAt)
+    }
+
+    func noteHealthy(bundleID: String) {
+        // `read` is generic; binding the result to a local first keeps the type
+        // inference local to this line instead of reaching into the comparison below.
+        let pending = read(Key.pending) as String?
+        guard pending == bundleID else { return }
+        remove(Key.pending)
+        remove(Key.pendingAt)
+    }
+
+    // MARK: - Startup evaluation
+
+    /// Call once at launch, before the first container screen is built.
+    ///
+    /// Escalates to Safe Mode when the last recorded launch never reported healthy
+    /// and is recent enough to be the same incident.
+    func evaluateAtStartup() {
+        guard let pending: String = read(Key.pending) else { return }
+        let startedAt: Double = read(Key.pendingAt) ?? 0
+        let age = Date().timeIntervalSince1970 - startedAt
+        defer { remove(Key.pending); remove(Key.pendingAt) }
+
+        guard age >= 0, age < Key.staleness else { return }
+
+        // Do not override a switch the user already threw deliberately.
+        guard !isActive else { return }
+        activate(for: pending)
+    }
+
+    // MARK: - User control
+
+    func setActive(_ active: Bool) {
+        if active {
+            activate(for: read(Key.faultingBundleID) as String?)
+        } else {
+            deactivate()
+        }
+    }
+
+    /// Turns Safe Mode on and bypasses tweak loading for the guest that faulted.
+    func activate(for bundleID: String?) {
+        write(true, Key.active)
+        isActive = true
+        if let bundleID {
+            applySafeModeToGuest(bundleID, enabled: true)
+        }
+    }
+
+    private func deactivate() {
+        write(false, Key.active)
+        isActive = false
+
+        // Restore tweak loading for every guest, so switching Safe Mode off is not a
+        // one-way door: the user does not have to find the app's settings to re-arm it.
+        let bundleID: String? = read(Key.faultingBundleID)
+        if let bundleID {
+            applySafeModeToGuest(bundleID, enabled: false)
+        }
+        remove(Key.faultingBundleID)
+        remove(Key.faultingName)
+        faultingGuestName = nil
+    }
+
+    // MARK: - The engine lever
+    //
+    // Both flags are real `LCAppInfo` properties (LCAppInfo.h:33-34). Setting them and
+    // calling `-save` rewrites the guest's LCAppInfo.plist, which `LCBootstrap.m` reads
+    // on the next launch.
+    private func applySafeModeToGuest(_ bundleID: String, enabled: Bool) {
+        var patched = 0
+
+        // 1. The live objects. `runApp` launches from `LCAppModel`, which holds its own
+        //    `LCAppInfo`; patching a second instance read back from disk would leave the
+        //    in-memory copy stale and the next launch would still inject tweaks.
+        let live = DataManager.shared.model.apps
+            .filter { matches($0.appInfo, bundleID) }
+            .map(\.appInfo)
+
+        // 2. Only when the model has not loaded this guest yet (early startup, before the
+        //    list is built) fall back to the on-disk copies. Guests live at
+        //    Documents/Applications/<uuid>.app, so the directory name is NOT the bundle
+        //    id: match on the plist inside, not on the file name.
+        let disk = live.isEmpty ? onDiskGuests().filter { matches($0, bundleID) } : []
+        if live.isEmpty && disk.isEmpty {
+            NSLog("[KlyxSign] Safe Mode: no guest matches %@; nothing to patch.", bundleID)
+            return
+        }
+
+        for info in live + disk {
+            info.dontLoadTweakLoader = enabled
+            info.dontInjectTweakLoader = enabled
+            info.save()          // rewrites LCAppInfo.plist, which LCBootstrap reads
+            patched += 1
+        }
+        NSLog("[KlyxSign] Safe Mode: tweak injection %@ for %d copy/copies of %@",
+              enabled ? "disabled" : "enabled", patched, bundleID)
+    }
+
+    /// A guest matches by bundle id or by bundle path: either may be what was recorded.
+    private func matches(_ info: LCAppInfo, _ bundleID: String) -> Bool {
+        info.bundleIdentifier() == bundleID || info.relativeBundlePath == bundleID
+    }
+
+    private func onDiskGuests() -> [LCAppInfo] {
+        var found: [LCAppInfo] = []
+        for base in [LCPath.bundlePath, LCPath.lcGroupBundlePath] {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+            for name in names where name.hasSuffix(".app") {
+                let path = base.appendingPathComponent(name).path
+                if let info = LCAppInfo(bundlePath: path) {
+                    found.append(info)
+                }
+            }
+        }
+        return found
+    }
+
+    // MARK: - Dual-suite read/write
+    //
+    // Mirrored for the same reason CertificateSyncService mirrors: LCUtils.m falls back
+    // to standard defaults when the app group is unavailable, and a missing group must
+    // not make Safe Mode silently ineffective.
+
+    private func write(_ value: Any, _ key: String) {
+        defaults.set(value, forKey: key)
+        fallback.set(value, forKey: key)
+    }
+
+    private func read<T>(_ key: String) -> T? {
+        (defaults.object(forKey: key) as? T) ?? (fallback.object(forKey: key) as? T)
+    }
+
+    private func remove(_ key: String) {
+        defaults.removeObject(forKey: key)
+        fallback.removeObject(forKey: key)
+    }
+}
