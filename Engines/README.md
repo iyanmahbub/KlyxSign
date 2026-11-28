@@ -7,8 +7,8 @@ listed under "Deliberate differences" below, every one of which is applied by a 
 
 Do not "improve" a vendored file in place, and do not edit one by hand at all: `git checkout
 -- Engines` restores upstream, and a hand edit is then silently gone. Add the change to
-`Tools/klyx-prepare.sh` or `Tools/klyx-rebrand.py`; CI re-derives the tree and fails if the
-result differs from what is committed.
+`Tools/klyx-prepare.sh`, `Tools/klyx-presentation.py` or `Tools/stage-assets.py`; CI
+re-derives the tree and fails if the result differs from what is committed.
 
 KlyxSign's own code lives outside this directory — keep integration code in `KlyxSign/`,
 adapters in `KlyxSign/Services/`, and thin shims in `Engines/*/Klyx*.shim`.
@@ -54,8 +54,8 @@ git clone --depth 1 https://github.com/murk-sus/SayoSign /tmp/sayo_src
 - `KlyxSandbox/screenshots/` omitted (2.2 MB of marketing images, no build value).
 - `app/UITests/` retained; upstream `desktop/`, `docs/`, `cli/`, `tests/` are **not**
   vendored — they are desktop/CI artefacts, not iOS client code.
-- **Branding pass** (`Tools/klyx-rebrand.py`, run by `klyx-prepare.sh`). User-visible
-  strings say KlyxSign; copyright headers, `LICENSE` files, upstream URLs and C/ObjC
+- **Presentation pass** (`Tools/klyx-presentation.py`, run by `klyx-prepare.sh`).
+  User-visible strings say KlyxSign; copyright headers, `LICENSE` files, upstream URLs and C/ObjC
   symbols are untouched. Inside that script every rule is listed with its reason; the
   non-cosmetic ones are the `klyxsign://` scheme in the UDID round trip,
   `+[LCUtils appUrlScheme]` matching on the bundle id, a keychain service rename with a
@@ -116,6 +116,6 @@ Consequences that affect KlyxSign as a whole:
   two will drift.
 - Two hooking engines now coexist: `KlyxHook/SayoHook.c` and `KlyxSandbox/litehook`.
   Same advice — one adapter, explicit selection.
-- Upstream branding (bundle ids `dev.murk.*`, display name `SayoSign`, `sayosign://`
-  URL scheme, localized strings) is still present under `KlyxSignerUI/` and must be
-  rebranded for KlyxSign.
+- Upstream identity strings (bundle ids `dev.murk.*`, display name `SayoSign`,
+  `sayosign://` URL scheme, localized strings) still appear under `KlyxSignerUI/`;
+  `Tools/klyx-presentation.py` rewrites the ones that actually ship.

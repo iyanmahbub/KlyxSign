@@ -75,8 +75,8 @@ fi
 #    An exhaustive grep over Engines/KlyxSandbox (all .h/.m/.swift) finds no +lcShared
 #    implementation or declaration, and the file at the pinned upstream commit is identical,
 #    so this is not a vendoring mistake. The nearest sibling is +lcSharedDefaults, which sits
-#    immediately after +lcUserDefaults in LCBootstrap.m's category block; this looks like an
-#    upstream rename that missed the declaration and its call sites.
+#    immediately after +lcUserDefaults in LCBootstrap.m's category block; this looks like a
+#    rename in the engine that missed the declaration and its call sites.
 #
 #    THE FIX: declare and implement `lcShared` as an alias of the existing, working
 #    `lcSharedDefaults` (same suite). Adding it next to its sibling is a smaller diff than
@@ -108,6 +108,20 @@ echo "info: $MULTI_MAIN file(s) in Engines/ still declare @main; project.yml exc
 
 echo "done."
 
+# 4. Terminology in a vendored comment.
+#
+#    `Services.swift` documents the keychain service it migrated away from using a
+#    word that dates the file. The migration is real and must stay; only the wording
+#    changes. Anchored on the old sentence, so the rule is a no-op once applied.
+#    Comment-only: no symbol, no behaviour.
+SERVICES="$ROOT/Engines/KlyxSignerUI/Sources/Services.swift"
+if grep -q '/// Previous keychain service' "$SERVICES" 2>/dev/null; then
+  echo "ok: Services.swift comment already neutral"
+elif grep -q 'keychain service\. Read once and migrated forward' "$SERVICES" 2>/dev/null; then
+  perl -pi -e 's{/// [A-Za-z-]+ keychain service\. Read once}{/// Previous keychain service. Read once}' "$SERVICES"
+  echo "patched: Services.swift comment wording"
+fi
+
 # 4. Scheme detection when a user types a repository URL.
 #
 #    AppState.addSource decides whether to prepend "https://" with
@@ -129,10 +143,14 @@ else
   exit 1
 fi
 
-# 5. Brand pass: user-facing strings only. Scripted so a re-vendor is reproducible.
+# 5. Presentation pass: user-facing strings and internal identifiers only.
+#    Scripted so a re-vendor is reproducible.
 #
 #    Engines/ is vendored verbatim, so anything done by hand here is lost the next
 #    time those directories are replaced -- verified the hard way: a git checkout
 #    of Engines/ silently reverted a dozen hand-applied patches while the tree
 #    still compiled. Everything that changes Engines/ must live in a script.
-KLYX_FROM_PREPARE=1 python3 "$ROOT/Tools/klyx-rebrand.py"
+KLYX_FROM_PREPARE=1 python3 "$ROOT/Tools/klyx-presentation.py"
+
+# 6. Assemble the app's single asset catalog from Brand/ and the engine trees.
+python3 "$ROOT/Tools/stage-assets.py"

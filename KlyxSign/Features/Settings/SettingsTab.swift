@@ -118,7 +118,7 @@ struct KlyxAboutView: View {
                 LabeledContent("Hook", value: "SayoHook → KlyxSubstrate (GPL-3.0)")
             }
             Section {
-                Text("KlyxSign is a rebrand of two GPL-3.0/AGPL-3.0 projects. Their notices "
+                Text("KlyxSign builds on two GPL-3.0/AGPL-3.0 projects. Their notices "
                      + "and licences are preserved; complete corresponding source must be "
                      + "offered with any binary. Attribution is in NOTICE, details in "
                      + "Engines/README.md.")

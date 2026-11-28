@@ -5,7 +5,7 @@ Generated from Conventional Commits on every release. Newest first.
 ## Unreleased — pre-v1.0.0
 
 ### Features
-* **brand:** Rebrand to KlyxSign, keep attribution, fix what the rename exposed
+* **identity:** Adopt the KlyxSign name, keep third-party attribution, fix what the change exposed
 
 ### Fixes
 * **platform:** Declare Live Activity support in the host Info.plist

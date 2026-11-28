@@ -1,11 +1,11 @@
 # NOTICE
 
-KlyxSign is a rebranded, restructured build of two existing free-software
+KlyxSign is an independent application built on two existing free-software
 projects, plus one small shim library. The application code in `Engines/` is
 their source, vendored at the revisions below. `KlyxSign/`, `Config/`, `Tools/`,
 `KlyxSignTests/`, `docs/` and `.github/` are new work for this project.
 
-Renaming this app did **not** change what it is built from, and the upstream
+This app's identity did **not** change what it is built from, and the upstream
 copyright notices, author credits, `LICENSE` files and project links are kept
 intact in the vendored trees. If you redistribute a binary built from this
 repository, the licences below apply to it in full — in particular **AGPL-3.0
@@ -57,7 +57,7 @@ same GPL-3.0 notice at `Engines/KlyxIdev/LICENSE`.
   `LaunchBackground`, `AppIconGrey`, `DefaultIcon`, `FontColor`, `BadgeColor`,
   `32BitBadgeColor`, `JITBadgeColor`, `AppBannerBG`, `GitHub`, `Twitter` — and
   their upstream contents are copied into the app's single catalog by
-  `Tools/klyx-rebrand.py`. `Logo` is replaced with KlyxSign's own mark because
+  `Tools/stage-assets.py`. `Logo` is replaced with KlyxSign's own mark because
   it was the ribbon.
 - `AccentColor` is upstream's coral, kept because the design system
   (`Engines/KlyxSignerUI/Sources/Theme.swift`) builds its palette on it.
@@ -95,7 +95,8 @@ All of them are applied by scripts, and are re-applied after a re-vendor:
 | Script | Change |
 | --- | --- |
 | `Tools/klyx-prepare.sh` | Rename `AppIconView` → `LCDockAppIconView` (duplicate symbol); point four ObjC imports at the generated `KlyxSign-Swift.h`; declare and implement `+[NSUserDefaults lcShared]`, called by six compiled Swift sites but declared nowhere upstream. |
-| `Tools/klyx-rebrand.py` | User-visible brand strings (catalogue values, `CFBundleName`, the signer's `Localizable.strings` keys and values, Swift literals) and the internal identifiers that seed from the old name (keychain service with forward migration, key tags, profile identifiers, one preference key, one notification name, GCD queue labels). Also: the `klyxsign://` scheme fix in the UDID round trip, `+[LCUtils appUrlScheme]` matching on the bundle id instead of index 0, a doubled path segment under `Paths.support`, the eight colliding `InfoPlist.strings`, and staging the single asset catalog. |
+| `Tools/klyx-presentation.py` | User-visible strings (catalogue values, `CFBundleName`, the signer's `Localizable.strings` keys and values, Swift literals) and the internal identifiers that must match this app's identity (keychain service with forward migration, key tags, profile identifiers, one preference key, one notification name, GCD queue labels), plus the eight colliding `InfoPlist.strings`. |
+| `Tools/stage-assets.py` | Assembles the app's single asset catalog from `KlyxSign/Resources/Brand/` and the asset names compiled code looks up. Also fixes in `klyx-prepare.sh`: the `klyxsign://` scheme in the UDID round trip, `+[LCUtils appUrlScheme]` matching on the bundle id instead of index 0, and a doubled path segment under `Paths.support`. |
 
 Nothing else in `Engines/` is edited. `Engines/README.md` records the vendoring
 procedure and the reasoning for each delta.

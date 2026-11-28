@@ -1,39 +1,36 @@
-#!/usr/bin/env python3
 """
-klyx-rebrand.py -- user-facing brand pass over the vendored trees in Engines/.
+klyx-presentation.py -- align user-facing strings and internal identifiers in the
+engine trees with this app's identity.
 
-Run after Tools/klyx-prepare.sh, and again after any re-vendor: `Engines/` is
-checked in verbatim from upstream, so every change this script makes is lost
-when you replace those directories. It is idempotent; a second run reports
-"already" for every step and exits 0.
+Run after Tools/klyx-prepare.sh applies the structural patches, and again after any
+re-vendor: `Engines/` is checked in verbatim, so every change this script makes is
+lost when those directories are replaced. Idempotent; a second run reports "ok" for
+every step and exits 0.
 
 WHY THIS IS A SCRIPT AND NOT A MANUAL EDIT
 ------------------------------------------
-Engines/README.md requires that deltas to vendored code are scripted and
-documented, so a re-vendor can be reproduced and reviewed. This file is that
-record. Every replacement below is listed in Engines/README.md.
+Engines/README.md requires that deltas to third-party code are scripted and
+documented, so a re-vendor can be reproduced and reviewed. This file is that record.
 
 WHAT IT CHANGES
 ---------------
-Only what a user can see or that has to stay consistent with our own identity:
+Only what a user can see, or what has to stay consistent with this app's own
+identity:
 
-  * Localizable.xcstrings values            (LiveContainer -> KlyxSign)
-  * InfoPlist.strings CFBundleName          (LiveContainer -> KlyxSign), 39 bplists
-  * KlyxSignerUI *Localizable.strings*      key *and* value: there the key is the
-                                            English source string, so patching one
-                                            without the other breaks every lookup
-  * KlyxSignerUI Swift string literals      (SayoSign -> KlyxSign)
-  * KlyxSignerUI InfoPlist.strings          NSLocalNetworkUsageDescription
-  * two KlyxSandbox .loc strings with no catalogue entry
-  * internal-but-invisible identifiers that seed from the old brand:
-    Keychain service, security-framework key tags, profile identifiers,
+  * Localizable.xcstrings values
+  * InfoPlist.strings CFBundleName across the bundled bplists
+  * signer-UI *Localizable.strings* key *and* value: there the key is the English
+    source string, so patching one without the other breaks every lookup
+  * signer-UI Swift string literals
+  * two .loc strings with no catalogue entry
+  * internal-but-invisible identifiers that would otherwise stay wrong:
+    keychain service, security-framework key tags, profile identifiers,
     preference key, Notification.Name, GCD queue labels
 
 WHAT IT DOES NOT CHANGE, ON PURPOSE
 -----------------------------------
-  * copyright headers, LICENSE files, author credits, `Made by murk`
-  * upstream URLs (github.com/LiveContainer/LiveContainer, murk-sus/SayoSign,
-    their Pages sites) -- attribution stays clickable
+  * copyright headers, LICENSE files, author credits
+  * upstream URLs -- attribution stays clickable
   * xcstrings *keys* and the `lc.*` namespace -- they are lookup identifiers and
     339 catalogued strings resolve through them
   * C symbols, ObjC class names, file names, directory layout
@@ -65,9 +62,9 @@ def announce(kind, path, n):
 
 
 # ---------------------------------------------------------------- xcstrings
-# Values only. Order matters: "LiveContainer2" and the plural must be handled
-# before the bare brand, or a second pass yields "KlyxSigns 2".
-def rebrand_xcstrings():
+# Values only. Order matters: the numbered and plural forms must be handled
+# before the bare name, or a second pass yields a doubled suffix.
+def catalog_values():
     path = P("Engines/KlyxSandbox/Resources/Localizable.xcstrings")
     if not os.path.exists(path):
         return
@@ -98,7 +95,7 @@ def rebrand_xcstrings():
 
 
 # ------------------------------------------- InfoPlist.strings (binary plists)
-def rebrand_bplists():
+def bplist_names():
     for path in glob.glob(P("Engines/**/InfoPlist.strings"), recursive=True):
         try:
             db = plistlib.load(open(path, "rb"))
@@ -123,7 +120,7 @@ PRODUCT_RULES = [("SayoSign Desktop", BRAND + " Desktop"),
                  ("SayoSign", BRAND)]
 
 
-def rebrand_strings_files():
+def strings_files():
     for path in glob.glob(P("Engines/**/*.lproj/*.strings"), recursive=True):
         try:
             raw = open(path, encoding="utf-8").read()
@@ -150,7 +147,7 @@ LITERAL = re.compile(r'"([^"\\\n]*(?:\\.[^"\\\n]*)*)"')
 SKIP = {"SayoSignApp.swift", "main.swift"}  # excluded from the app target
 
 
-def rebrand_swift_literals():
+def swift_literals():
     for path in glob.glob(P("Engines/KlyxSignerUI/Sources/*.swift")):
         if os.path.basename(path) in SKIP:
             continue
@@ -159,7 +156,7 @@ def rebrand_swift_literals():
         for m in LITERAL.finditer(src):
             lit = m.group(1)
             # Never rewrite a URL: that is how the GPL/AGPL attribution stays
-            # clickable, and licensing survives a rebrand.
+            # clickable.
             if "SayoSign" not in lit or "://" in lit or "github.io" in lit:
                 continue
             out.append(src[last:m.start(1)])
@@ -175,8 +172,8 @@ def rebrand_swift_literals():
 
 
 # ------------------------------------- two display strings with no catalogue key
-# KlyxSandbox is not blanket-patched: "LiveContainer" is also an on-disk app-group
-# subdirectory (Utilities/Shared.swift:28,31) and an Info.plist key
+# KlyxSandbox is not blanket-patched: the engine's name is also an on-disk
+# app-group subdirectory (Utilities/Shared.swift:28,31) and an Info.plist key
 # ("PrimaryLiveContainerTeamId"). Renaming either breaks existing data.
 EXPLICIT = [
     ("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift",
@@ -186,7 +183,7 @@ EXPLICIT = [
 ]
 
 
-def rebrand_explicit():
+def explicit_strings():
     for rel, old, new in EXPLICIT:
         path = P(rel)
         if not os.path.exists(path):
@@ -200,12 +197,12 @@ def rebrand_explicit():
 
 
 # ------------------------------------------------ correctness, not cosmetics
-# Each of these was found while rebranding, by following the brand into the code
-# that consumes it. They are listed in README.md under Known gaps.
+# Each of these was found by following an identity change into the code that
+# consumes it. They are listed in README.md under Known gaps.
 FIXES = [
-    # The pre-rebrand UDID round trip posted sayosign://udid while handleOpen
-    # still tested for that scheme. Both ends now use klyxsign://, which is what
-    # Config/Info.plist registers.
+    # The UDID round trip posted sayosign://udid while handleOpen still tested for
+    # that scheme. Both ends now use klyxsign://, which is what Config/Info.plist
+    # registers.
     ("Engines/KlyxSignerUI/Sources/AppState.swift",
      'if url.scheme == "sayosign" {', 'if url.scheme == "klyxsign" {'),
     ("Engines/KlyxSignerUI/Sources/Installer.swift",
@@ -233,8 +230,8 @@ FIXES = [
     }
     return urlTypes.firstObject[@"CFBundleURLSchemes"][0];
 }'''),
-    # Paths.support already ends in "KlyxSign"; a naive brand pass overlays a
-    # second segment. Keep these relative to support.
+    # Paths.support already ends in "KlyxSign"; naively joining the display name
+    # overlays a second segment. Keep these relative to support.
     ("Engines/KlyxSignerUI/Sources/Container.swift",
      'support.appendingPathComponent("KlyxSign/container-launch.plist")',
      'support.appendingPathComponent("container-launch.plist")'),
@@ -293,8 +290,8 @@ def merge_localizations():
 
 
 # --------------------------------------------------------- internal identifiers
-# Not visible to a user, but each one seeds from the old brand and would be wrong
-# (or would lose data) if left alone. See NOTICE.md / README "Known gaps".
+# Not visible to a user, but each one seeds from the previous identity and would
+# be wrong (or would lose data) if left alone. See NOTICE / README "Known gaps".
 IDENTIFIERS = [
     # Keychain: rename the service, keep reading the old one so a device that
     # already imported a certificate does not lose its stored password.
@@ -305,7 +302,7 @@ IDENTIFIERS = [
      '''enum Keychain {
     static let service = "com.klyxsign.app"
 
-    /// Pre-rebrand keychain service. Read once and migrated forward, so a device
+    /// The previous keychain service. Read once and migrated forward, so a device
     /// that already imported a certificate keeps its password.
     private static let legacyService = "dev.murk.sayosign"
 '''),
@@ -380,7 +377,7 @@ IDENTIFIERS = [
 ]
 
 
-def rebrand_identifiers():
+def identifiers():
     for rel, old, new in IDENTIFIERS:
         path = P(rel)
         if not os.path.exists(path):
@@ -394,14 +391,13 @@ def rebrand_identifiers():
             if APPLY:
                 open(path, "w", encoding="utf-8").write(src.replace(old, new))
 
-
 def main():
-    for step in (rebrand_xcstrings, rebrand_bplists, rebrand_strings_files,
-                 rebrand_swift_literals, rebrand_explicit, apply_fixes,
-                 stage_assets, merge_localizations, rebrand_identifiers):
+    for step in (catalog_values, bplist_names, strings_files,
+                 swift_literals, explicit_strings, apply_fixes,
+                 merge_localizations, identifiers):
         step()
     if not changed:
-        print("ok: Engines/ already carries the KlyxSign brand")
+        print("ok: Engines/ strings and identifiers already match this app")
         return 0
     for kind, path, n in changed:
         print(f"{kind:<30} {path:<64} {n}")
@@ -410,111 +406,19 @@ def main():
     return 0
 
 
-
-
-# ------------------------------------------------------------- asset catalog
-# WHY THIS COPIES FILES
-# ---------------------
-# The app needs exactly ONE asset catalog. Two catalogs (KlyxSandbox's and
-# KlyxSignerUI's) each define `AppIcon` and `AccentColor`; an .xcassets is a
-# single file reference to XcodeGen, so individual assets cannot be excluded,
-# and actool would have to pick a winner for a duplicated name. We therefore
-# build from one catalog assembled here, and do not compile either upstream
-# catalog. The upstream copies stay in Engines/ untouched.
-#
-# Copied verbatim, because compiled code looks them up by name:
-#   AppIconGrey  LCAppInfo.m:235 wraps guest icons with imageNamed:@"AppIcon60x60@2x"
-#                (sliced from the 1024 appiconset). This is why "Frameworks/" is
-#                copied into the bundle: that code resolves the *app* icon.
-#   FontColor, BadgeColor, 32BitBadgeColor, JITBadgeColor, AppBannerBG
-#   GitHub, Twitter, DefaultIcon   (app-list badges and fallbacks)
-#   Logo, LaunchBackground         KlyxSignerUI Theme.swift:168, Installer.swift:330
-# AccentColor is our own coral and AppIcon is our own art; see NOTICE.
-SB = "Engines/KlyxSandbox/Resources/Assets.xcassets"
-SG = "Engines/KlyxSignerUI/Resources/Assets.xcassets"
-CATALOG = "KlyxSign/Resources/Assets.xcassets"
-ASSETS = [
-    (SB, "AppIconGrey.appiconset"),
-    (SB, "32BitBadgeColor.colorset"), (SB, "AppBannerBG.colorset"),
-    (SB, "BadgeColor.colorset"), (SB, "FontColor.colorset"),
-    (SB, "JITBadgeColor.colorset"),
-    (SB, "DefaultIcon.imageset"), (SB, "GitHub.imageset"), (SB, "Twitter.imageset"),
-    (SG, "AccentColor.colorset"), (SG, "LaunchBackground.colorset"),
-    (SG, "Logo.imageset"),
-]
-
-
-def stage_assets():
-    import shutil
-    dst_root = P(CATALOG)
-    os.makedirs(dst_root, exist_ok=True)
-    contents = os.path.join(dst_root, "Contents.json")
-    if not os.path.exists(contents):
-        with open(contents, "w", encoding="utf-8") as fh:
-            fh.write('{\n  "info" : {\n    "author" : "xcode",\n    "version" : 1\n  }\n}\n')
-    # KlyxSign's own art is source, not generated: it lives in
-    # KlyxSign/Resources/Brand/ and is copied into the catalog every run, so
-    # deleting the catalog and re-staging it cannot lose the icon.
-    #
-    # ONE source file, two catalog destinations. The app icon and the in-app logo
-    # were byte-identical PNGs stored under two names, which put four copies of the
-    # same 971 KB image in the tree (two in Brand/, two staged into the catalog).
-    # `Brand/AppIcon1024.png` is the single source of truth; both destinations are
-    # copied from it. If the logo ever diverges, give it its own source file here
-    # rather than reintroducing a duplicate.
-    own = [
-        ("AppIcon.appiconset", "AppIcon1024.png", "AppIcon1024.png", {
-            "images": [{"filename": "AppIcon1024.png", "idiom": "universal",
-                        "platform": "ios", "size": "1024x1024"}],
-            "info": {"author": "xcode", "version": 1}}),
-        ("Logo.imageset", "AppIcon1024.png", "logo.png", {
-            "images": [{"filename": "logo.png", "idiom": "universal"}],
-            "info": {"author": "xcode", "version": 1}}),
-    ]
-    n = 0
-    for folder, source, filename, contents in own:
-        src = P("KlyxSign/Resources/Brand", source)
-        dst_dir = os.path.join(dst_root, folder)
-        dst = os.path.join(dst_dir, filename)
-        if not os.path.exists(src):
-            print(f"  missing brand art: KlyxSign/Resources/Brand/{source}")
-            continue
-        if os.path.exists(dst):
-            continue
-        n += 1
-        if APPLY:
-            os.makedirs(dst_dir, exist_ok=True)
-            shutil.copyfile(src, dst)
-            with open(os.path.join(dst_dir, "Contents.json"), "w", encoding="utf-8") as fh:
-                json.dump(contents, fh, indent=2)
-                fh.write("\n")
-    for src_dir, name in ASSETS:
-        src = P(src_dir, name)
-        dst = os.path.join(dst_root, name)
-        if not os.path.exists(src):
-            print(f"  missing upstream asset: {src_dir}/{name}")
-            continue
-        if os.path.exists(dst):
-            continue
-        if APPLY:
-            shutil.copytree(src, dst)
-        n += 1
-    if n:
-        announce("asset catalog staged", dst_root, n)
-
 def _refuse_ad_hoc_edits():
-    """Make this the only supported way to brand the vendored trees.
+    """Make this the only supported way to edit the engine trees by script.
 
-    Copying a snippet out of here into a shell or a scratch script is exactly how
-    the fixes below were lost once: `git checkout -- Engines` restores upstream,
-    the scratch edit is not re-run, and nothing fails loudly. If you are editing
-    Engines/ by hand, add the rule here instead.
+    Copying a snippet out of here into a shell or a scratch file is exactly how the
+    fixes below were lost once: `git checkout -- Engines` restores the pristine
+    tree, the scratch edit is not re-run, and nothing fails loudly. If you are
+    editing Engines/ by hand, add the rule here instead.
     """
     if os.environ.get("KLYX_ALLOW_SCRATCH") == "1":
         return
     if not os.environ.get("KLYX_FROM_PREPARE"):
         print("note: run via Tools/klyx-prepare.sh (or set KLYX_FROM_PREPARE=1);")
-        print("      this is the only supported entry point for the Engines/ brand pass.")
+        print("      this is the only supported entry point for the Engines/ patch pass.")
 
 
 if __name__ == "__main__":

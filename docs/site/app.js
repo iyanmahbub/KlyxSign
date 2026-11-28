@@ -252,7 +252,7 @@ function injectFooter() {
   if (!footer) return;
   footer.innerHTML = `
     <p>
-      KlyxSign is a rebrand of <a href="https://github.com/LiveContainer/LiveContainer">LiveContainer</a>
+      KlyxSign is built on <a href="https://github.com/LiveContainer/LiveContainer">LiveContainer</a>
       (AGPL-3.0) and <a href="https://github.com/murk-sus/SayoSign">SayoSign</a> (GPL-3.0), whose
       copyright notices and licences are preserved. Distribution is subject to those licences:
       complete corresponding source is available at

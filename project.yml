@@ -229,7 +229,7 @@ targets:
         excludes:
           - "Assets.xcassets/**"
           # These eight languages also exist in KlyxSandbox and would collide at
-          # <lang>.lproj/InfoPlist.strings. Tools/klyx-rebrand.py merges this
+          # <lang>.lproj/InfoPlist.strings. Tools/klyx-presentation.py merges this
           # tree's NSLocalNetworkUsageDescription into the sandbox copy, which
           # then owns the language. Both files are still copied for the other
           # eleven languages, which do not overlap.
@@ -258,7 +258,7 @@ targets:
     # ---- KlyxSign: our own resources -------------------------------------
       # One asset catalog for the whole app. An .xcassets is a single file
       # reference to XcodeGen, so assets cannot be excluded one by one; instead
-      # Tools/klyx-rebrand.py stages the exact set this app uses (see its
+      # Tools/stage-assets.py copies the exact set this app uses (see its
       # stage_assets comment for the per-asset reason) and this is the only
       # catalog compiled. AppIcon and AccentColor live here, which is what
       # ASSETCATALOG_COMPILER_APPICON_NAME / _GLOBAL_ACCENT_COLOR_NAME below

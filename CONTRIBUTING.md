@@ -146,27 +146,34 @@ git checkout -- Engines && rm -rf KlyxSign/Resources/Assets.xcassets
 git status --porcelain -- Engines KlyxSign/Resources/Assets.xcassets   # must be empty
 ```
 
-## The rebrand boundary
+## The vendor boundary
 
-The app was rebranded from LiveContainer/SayoSign to KlyxSign. Two rules follow, and CI
-enforces the first one:
+KlyxSign is built from two third-party engines that are checked in verbatim. Two rules
+follow, and CI enforces the first one:
 
-**1. Never edit `Engines/` by hand.** It is vendored verbatim. Every delta goes in
-`Tools/klyx-prepare.sh` (structural) or `Tools/klyx-rebrand.py` (branding and the coherence
-fixes that follow from it), and both must be idempotent. CI restores `Engines/`, re-runs the
-scripts, and fails if the result differs from the committed tree — that check exists because
-this exact mistake happened: a `git checkout -- Engines` silently reverted a dozen hand
-applied patches while everything still looked fine.
+**1. Never edit `Engines/` by hand.** Every delta goes through a script, and every script
+must be idempotent:
 
-**2. Never strip attribution.** Renaming is legitimate; deleting other people's copyright
-headers, `LICENSE` files or project links is not, and would make the repository
-undistributable under GPL-3.0/AGPL-3.0. Specifically:
+| Script | Owns |
+|---|---|
+| `Tools/klyx-prepare.sh` | structural patches (entry points, import names, symbol declarations, source-URL handling) |
+| `Tools/klyx-presentation.py` | user-facing strings and the internal identifiers that must match this app's identity |
+| `Tools/stage-assets.py` | assembling the app's single asset catalog |
+
+CI restores `Engines/`, re-runs all three, and fails if the result differs from the
+committed tree — that check exists because this exact mistake happened: a
+`git checkout -- Engines` silently reverted a dozen hand-applied patches while everything
+still looked fine.
+
+**2. Never strip attribution.** Deleting other people's copyright headers, `LICENSE` files
+or project links would make the repository undistributable under GPL-3.0/AGPL-3.0.
+Specifically:
 
 | Do | Don't |
 | --- | --- |
 | rename user-visible strings | remove `Copyright` headers or `Engines/*/LICENSE` |
 | rename our bundle id, app group, scheme | rewrite upstream URLs (they are the credit) |
-| rename internal identifiers that seed from the old name | rename C symbols, ObjC classes, file names |
+| rename internal identifiers that seed from the previous name | rename C symbols, ObjC classes, file names |
 | rename the `lc.*` catalogue **values** | rename the `lc.*` catalogue **keys** |
 | replace our icon and launch mark | ship upstream's icon assets in the built app |
 
@@ -176,8 +183,8 @@ information to `NOTICE`, not by deleting.
 
 ## What changed, and why it is in the scripts
 
-`Tools/klyx-rebrand.py` documents each rule inline. The non-cosmetic ones exist because the
-old brand was load-bearing:
+`Tools/klyx-presentation.py` documents each rule inline. The non-cosmetic ones exist
+because an identifier from the previous name was load-bearing:
 
 - the UDID round trip posted `sayosign://udid` while `AppState.handleOpen` tested for that
   scheme — both ends now use the registered `klyxsign://`;

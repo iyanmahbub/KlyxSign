@@ -300,9 +300,9 @@ final class RepositoryIntegrityTests: XCTestCase {
     }
 
 
-    // MARK: - Rebrand invariants
+    // MARK: - Identity invariants
     //
-    // The app is a rebrand of two upstream projects. These tests pin the line
+    // The app builds on two upstream projects. These tests pin the line
     // between what may be renamed (what a user sees) and what may not (attribution
     // and things compiled code looks up by name). They also pin the fixes that were
     // needed to make the rename coherent, so a re-vendor cannot quietly undo them.
@@ -379,7 +379,7 @@ final class RepositoryIntegrityTests: XCTestCase {
     }
 
     func testMergedLocalisationsCarryBothStrings() throws {
-        // Tools/klyx-rebrand.py merges NSLocalNetworkUsageDescription into the
+        // Tools/klyx-presentation.py merges NSLocalNetworkUsageDescription into the
         // sandbox InfoPlist.strings for the eight shared languages, and
         // project.yml excludes the signer copy. Both sides must stay in sync.
         let yml = try read("project.yml")
@@ -391,7 +391,7 @@ final class RepositoryIntegrityTests: XCTestCase {
 
     func testSingleAssetCatalogOwnsAppIconAndAccent() throws {
         // Two catalogs both defining AppIcon would collide in actool; the app
-        // compiles exactly one, staged by the rebrand script.
+        // compiles exactly one, staged by Tools/stage-assets.py.
         let yml = try read("project.yml")
         XCTAssertTrue(yml.contains("KlyxSign/Resources/Assets.xcassets"))
         XCTAssertTrue(yml.contains("\"Assets.xcassets/**\""), "upstream catalogs must be excluded")

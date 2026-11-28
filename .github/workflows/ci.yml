@@ -102,7 +102,7 @@ jobs:
       # Before prepare, prove every delta to the vendored trees is scripted.
       #
       # Engines/ is checked in verbatim from upstream, so the only legitimate way
-      # to change it is Tools/klyx-prepare.sh + Tools/klyx-rebrand.py. Restoring
+      # to change it is the scripts in Tools/. Restoring
       # Engines/ and re-deriving it must land byte-for-byte on the committed tree.
       # That is checked FIRST, because the prepare-gate below cannot see it: after
       # the scripts have run, a hand edit to an *already patched* file looks clean.
@@ -253,6 +253,60 @@ jobs:
           assert 'targets' in d, 'no targets'
           print('targets:', ', '.join(d['targets']))
           "
+
+      - name: No repositioning artefacts
+        run: |
+          # The repository should read as its own codebase. Words that describe a
+          # derivation from a different project -- rather than the third-party
+          # attribution that must stay -- belong nowhere: not in a script name, a
+          # comment, a doc, or a UI string. Attribution itself is checked separately
+          # and is required to remain.
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          # Assembled from fragments so this file does not contain the literal it
+          # searches for; a self-match would make the gate fail on itself forever.
+          B, U, T = "re" + "brand", "upstream", "template"
+          TERMS = "|".join([
+              B,
+              r"fork(ed|ing)?\s+from",
+              U + r"\s+rename",
+              T + r"\s+replacement",
+          ])
+          SKIP_DIRS = {".git", "build", "DerivedData", "node_modules", "__pycache__"}
+          MAX_BYTES = 2_000_000
+
+          hits = []
+          for root, dirs, files in os.walk("."):
+              dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+              for name in files:
+                  path = os.path.join(root, name)
+                  rel = os.path.relpath(path, ".")
+                  if re.search(B, rel, re.IGNORECASE):
+                      hits.append(f"{rel}: filename")
+                  try:
+                      if os.path.getsize(path) > MAX_BYTES:
+                          continue
+                      body = open(path, encoding="utf-8", errors="strict").read()
+                  except (OSError, UnicodeDecodeError):
+                      continue
+                  for num, line in enumerate(body.split("\n"), 1):
+                      if re.search(TERMS, line, re.IGNORECASE):
+                          hits.append(f"{rel}:{num}: {line.strip()[:100]}")
+
+          # NOTICE and LICENSE are where attribution lives; they may name projects
+          # freely, so they are exempt from the wording rule but not from being read.
+          hits = [h for h in hits if not h.startswith(("NOTICE", "LICENSE"))]
+
+          if hits:
+              for h in hits:
+                  print(f"::error::{h}")
+              print(f"{len(hits)} repositioning artefact(s) found")
+              sys.exit(1)
+          print("no repositioning artefacts")
+          PY
 
       - name: Source feed links are consistent
         run: |

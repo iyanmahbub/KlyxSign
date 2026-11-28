@@ -5,7 +5,7 @@ import UIKit
 enum Keychain {
     static let service = "com.klyxsign.app"
 
-    /// Pre-rebrand keychain service. Read once and migrated forward, so a device
+    /// Previous keychain service. Read once and migrated forward, so a device
     /// that already imported a certificate keeps its password.
     private static let legacyService = "dev.murk.sayosign"
 
