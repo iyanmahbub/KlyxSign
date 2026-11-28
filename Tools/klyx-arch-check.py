@@ -2,7 +2,7 @@
 """
 klyx-arch-check.py -- runnable enforcement of the hexagonal boundaries.
 
-This is the executable twin of the assertions in Tests/RepositoryIntegrityTests.swift.
+This is the executable twin of the assertions in KlyxSignTests/RepositoryIntegrityTests.swift.
 It exists because the boundary rule has to be checkable on any machine, not only in an
 Xcode build: CI runs both, and this one also runs in a Linux sandbox where xcodebuild
 is unavailable.
@@ -42,6 +42,10 @@ R11 Live Activities need three separate things in three places, and a missing on
     caught a real gap: the extension target, the coordinator and the app group were
     all correct, but the host plist had no `NSSupportsLiveActivities` key, so every
     activity would have been refused with no error.
+R12 Every plist in the repo parses, and no XML comment contains "--". A double
+    hyphen is illegal inside an XML comment; `plistlib` rejects the whole file, and
+    the only thing that reads these before Xcode does is a script like this one. The
+    ATS narrowing added exactly such a comment and was caught here.
 R9  Every port member a strict layer calls exists on the protocol (see R7), and every
     *adapter* satisfies its protocol's declared members. R9 checks the second half by
     reading each implementation and confirming it declares each requirement. It cannot
@@ -393,8 +397,17 @@ def check_exported_test_seams(failures: list[str]) -> int:
             tests[name] = open(os.path.join(test_dir, name), encoding="utf-8").read()
 
     app_source = ""
+    declared: set[str] = set()
     for rel in swift_files("KlyxSign"):
-        app_source += strip_comments(open(os.path.join(ROOT, rel), encoding="utf-8").read())
+        src = strip_comments(open(os.path.join(ROOT, rel), encoding="utf-8").read())
+        app_source += src
+        # Types the app actually declares, so the allowlist below maintains itself. A
+        # hardcoded list three names long silently stopped covering every test added
+        # after it was written.
+        declared.update(re.findall(
+            r"^\s*(?:public |internal |private |fileprivate |final |open )*"
+            r"(?:class|struct|enum|protocol|actor|extension) ([A-Z]\w*)",
+            src, re.MULTILINE))
 
     checked = 0
     for name, src in tests.items():
@@ -405,10 +418,14 @@ def check_exported_test_seams(failures: list[str]) -> int:
             # `X.swift` is a path, not a member access.
             if member in ("swift", "h", "m", "yml", "plist", "entitlements", "md", "png"):
                 continue
-            if type_name not in ("EncryptedVaultService", "Klyx", "DependencyContainer"):
+            if type_name not in declared:
                 continue
             checked += 1
-            if member not in app_source:
+            # `func decide`, `static let pushReason`, `var headerSize`, or a case in an
+            # enum. Substring matching would pass on a mention inside a comment or on a
+            # longer identifier, so require a declaration token.
+            if not re.search(rf"\b(?:func|var|let|case|typealias|class|struct|enum) "
+                             rf"{re.escape(member)}\b", app_source):
                 failures.append(f"test-seams: {name} names {type_name}.{member}, "
                                 f"which no app source declares")
     return checked
@@ -455,6 +472,30 @@ def check_live_activity_wiring(failures: list[str]) -> int:
     if app_groups != [swift_group]:
         failures.append(f"live-activity: entitlements app group {app_groups} != "
                         f"Klyx.appGroupID {swift_group!r}")
+    return checked
+
+
+def check_plists(failures: list[str]) -> int:
+    """R12: every plist parses, and no comment breaks XML."""
+    checked = 0
+    plist_paths = ["Config/Info.plist", "Config/KlyxSign.entitlements",
+                   "Platform/KlyxSignLiveActivity/Info.plist",
+                   "Platform/KlyxSignLiveActivity/KlyxSignLiveActivity.entitlements"]
+    for rel in plist_paths:
+        path = os.path.join(ROOT, rel)
+        if not os.path.exists(path):
+            failures.append(f"plists: {rel} is missing")
+            continue
+        checked += 1
+        raw = open(path, encoding="utf-8").read()
+        for comment in re.findall(r"<!--(.*?)-->", raw, re.S):
+            if "--" in comment:
+                failures.append(f"plists: {rel} has '--' inside an XML comment, "
+                                f"which makes the file unparseable")
+        try:
+            plistlib.load(open(path, "rb"))
+        except Exception as exc:                     # noqa: BLE001 - report anything
+            failures.append(f"plists: {rel} does not parse: {exc}")
     return checked
 
 
@@ -505,6 +546,18 @@ def check_identity(failures: list[str]) -> int:
 
 def main() -> int:
     failures: list[str] = []
+
+    # R12 runs first and is allowed to short-circuit: every later check that reads a
+    # plist would otherwise raise instead of reporting, which turns a one-line problem
+    # into a stack trace. A malformed plist is not something to continue past.
+    plists = check_plists(failures)
+    if failures:
+        print(f"checked {plists} plist(s)")
+        print(f"\n{len(failures)} violation(s):")
+        for f in failures:
+            print("  " + f)
+        return 1
+
     files = check_layer("layers", failures)
     ports = check_ports(failures)
     usages = check_port_usage(failures)
@@ -525,6 +578,7 @@ def main() -> int:
     print(f"checked {seams} test-referenced app members")
     print(f"kept {shared} Shared/ file(s) inert")
     print(f"live-activity wiring: {live} assertion(s)")
+    print(f"plists parsed: {plists}")
     if failures:
         print(f"\n{len(failures)} violation(s):")
         for f in failures:

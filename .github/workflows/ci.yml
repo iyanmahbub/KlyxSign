@@ -106,18 +106,77 @@ jobs:
       # Engines/ and re-deriving it must land byte-for-byte on the committed tree.
       # That is checked FIRST, because the prepare-gate below cannot see it: after
       # the scripts have run, a hand edit to an *already patched* file looks clean.
+      #
+      # The staged catalog (KlyxSign/Resources/Assets.xcassets) is gitignored and
+      # fully generated, so it is not part of this comparison. Instead the catalog
+      # itself is verified structurally below -- a stale catalog is caught there.
       - name: Re-vendored trees must be reproducible
         run: |
-          git checkout -- Engines KlyxSign/Resources/Assets.xcassets 2>/dev/null || git checkout -- Engines
-          rm -rf KlyxSign/Resources/Assets.xcassets
+          git checkout -- Engines
           ./Tools/klyx-prepare.sh
-          if [ -n "$(git status --porcelain -- Engines KlyxSign/Resources/Assets.xcassets)" ]; then
-            echo "::error::Engines/ or the staged asset catalog does not match what the scripts produce."
+          if [ -n "$(git status --porcelain -- Engines)" ]; then
+            echo "::error::Engines/ does not match what the scripts produce."
             echo "::error::A hand edit to vendored code is not allowed: add it to the scripts instead."
-            git status --porcelain -- Engines KlyxSign/Resources/Assets.xcassets
+            git status --porcelain -- Engines
             git --no-pager diff -- Engines | head -200
             exit 1
           fi
+
+      # The catalog is no longer committed, so "it is in the tree" can no longer be
+      # taken as proof it is correct. Check the things a build would fail on.
+      - name: Staged asset catalog is complete
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+
+          catalog = "KlyxSign/Resources/Assets.xcassets"
+          if not os.path.isdir(catalog):
+              sys.exit("::error::catalog missing; Tools/klyx-prepare.sh did not stage it")
+
+          # Every set the vendored screens and Theme.swift reference.
+          required = [
+              "AppIcon.appiconset", "AppIconGrey.appiconset",
+              "AccentColor.colorset", "LaunchBackground.colorset", "Logo.imageset",
+              "DefaultIcon.imageset", "GitHub.imageset", "Twitter.imageset",
+              "32BitBadgeColor.colorset", "AppBannerBG.colorset", "BadgeColor.colorset",
+              "FontColor.colorset", "JITBadgeColor.colorset",
+          ]
+          missing = [n for n in required if not os.path.isdir(os.path.join(catalog, n))]
+          if missing:
+              sys.exit(f"::error::catalog is missing {missing}")
+
+          problems = []
+          for name in required:
+              contents = os.path.join(catalog, name, "Contents.json")
+              if not os.path.isfile(contents):
+                  problems.append(f"{name}: no Contents.json")
+                  continue
+              try:
+                  data = json.load(open(contents, encoding="utf-8"))
+              except json.JSONDecodeError as exc:
+                  problems.append(f"{name}: invalid Contents.json ({exc})")
+                  continue
+              # Every filename a Contents.json names has to exist next to it, or the
+              # asset compiler fails with a less obvious message later.
+              for image in data.get("images", []):
+                  fn = image.get("filename")
+                  if fn and not os.path.isfile(os.path.join(catalog, name, fn)):
+                      problems.append(f"{name}: lists {fn} but it is absent")
+          if problems:
+              sys.exit("::error::" + "; ".join(problems))
+
+          # The app icon is load-bearing for the app itself and for release artwork.
+          icon = os.path.join(catalog, "AppIcon.appiconset", "AppIcon1024.png")
+          with open(icon, "rb") as fh:
+              head = fh.read(24)
+          if head[:8] != b"\x89PNG\r\n\x1a\n":
+              sys.exit("::error::AppIcon1024.png is not a PNG")
+          import struct
+          w, h = struct.unpack(">II", head[16:24])
+          if (w, h) != (1024, 1024):
+              sys.exit(f"::error::app icon is {w}x{h}, expected 1024x1024")
+          print(f"catalog ok: {len(required)} asset sets, icon {w}x{h}")
+          PY
 
       - name: Prepare vendored trees
         run: |
@@ -144,6 +203,47 @@ jobs:
             python3 -c "import plistlib,sys; plistlib.load(open('$f','rb')); print('ok: $f')"
           done
 
+      # `xcodegen generate` itself needs macOS (it ships as a signed arm64/x86_64
+      # binary), so it cannot run here. What CAN run here is every contract the
+      # generated project depends on, which is where the slow failures come from:
+      # a source path that does not exist, a duplicate target name, a build setting
+      # pointing at a missing file. Catching these on ubuntu saves a macos job.
+      - name: project.yml contracts (fail fast before the macos build)
+        run: |
+          pip install --quiet pyyaml
+          python3 - <<'PY'
+          import os, sys, yaml
+
+          spec = yaml.safe_load(open("project.yml"))
+          problems = []
+
+          for name, target in spec.get("targets", {}).items():
+              for entry in target.get("sources", []):
+                  path = entry["path"] if isinstance(entry, dict) else entry
+                  if not os.path.exists(path):
+                      problems.append(f"{name}: source path does not exist: {path}")
+                  # `type: folder` silently ignores `excludes` in XcodeGen; a folder
+                  # reference to a vendored tree would ship files we meant to drop.
+                  if isinstance(entry, dict) and entry.get("type") == "folder" and entry.get("excludes"):
+                      problems.append(f"{name}: `type: folder` ignores `excludes` ({path})")
+
+              # Build settings that name a file must name a real file.
+              settings = target.get("settings", {}).get("base", {})
+              for key in ("INFOPLIST_FILE", "CODE_SIGN_ENTITLEMENTS"):
+                  value = settings.get(key)
+                  if value and not os.path.exists(value):
+                      problems.append(f"{name}: {key} points at a missing file: {value}")
+
+          for scheme in spec.get("schemes", {}):
+              if scheme not in spec.get("targets", {}):
+                  problems.append(f"scheme {scheme}: no such target")
+
+          if problems:
+              sys.exit("::error::" + "; ".join(problems))
+          print(f"project.yml ok: {len(spec['targets'])} targets, "
+                f"{len(spec.get('schemes', {}))} scheme(s)")
+          PY
+
       - name: Validate project.yml is parseable YAML
         run: |
           pip install --quiet pyyaml
@@ -153,6 +253,49 @@ jobs:
           assert 'targets' in d, 'no targets'
           print('targets:', ', '.join(d['targets']))
           "
+
+      - name: Documentation links resolve
+        run: |
+          # A guide nobody can reach is worse than no guide: it reads as documentation
+          # while silently 404ing. Checks every relative link and every #anchor in the
+          # Markdown we author, using GitHub's own slug rule (punctuation stripped, each
+          # space becomes a hyphen, runs are NOT collapsed).
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          FILES = ["README.md", "docs/getting-started.md", "docs/usage.md",
+                   "docs/signing-limits.md"]
+
+          def slug(heading: str) -> str:
+              text = heading.strip().lower()
+              text = re.sub(r"[^\w\s-]", "", text)
+              return text.replace(" ", "-")
+
+          heads = {}
+          for path in FILES:
+              body = open(path, encoding="utf-8").read()
+              heads[path] = {slug(h) for h in re.findall(r"^#{1,6}\s+(.+)$", body, re.M)}
+
+          broken = 0
+          for path in FILES:
+              body = re.sub(r"```.*?```", "", open(path, encoding="utf-8").read(), flags=re.S)
+              for match in re.finditer(r"\[([^\]]+)\]\(([^)\s]+)\)", body):
+                  target = match.group(2)
+                  if target.startswith(("http://", "https://", "mailto:")):
+                      continue
+                  rel, _, anchor = target.partition("#")
+                  resolved = os.path.normpath(os.path.join(os.path.dirname(path), rel)) if rel else path
+                  if not os.path.exists(resolved):
+                      print(f"::error file={path}::missing link target {target}")
+                      broken += 1
+                  elif anchor and resolved in heads and anchor not in heads[resolved]:
+                      print(f"::error file={path}::missing anchor in {target}")
+                      broken += 1
+          print(f"checked {len(FILES)} Markdown file(s): {broken} broken link(s)")
+          sys.exit(1 if broken else 0)
+          PY
 
       - name: Architectural boundaries
         run: |
