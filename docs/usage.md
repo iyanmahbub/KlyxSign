@@ -27,6 +27,20 @@ leave it off.
 Repository browsing. Add a source URL and KlyxSign fetches its catalogue. Installs from
 here go through the same router as manual imports.
 
+**Adding KlyxSign itself as a source.** A repository feed is published at
+`https://raynmahbub.github.io/KlyxSign/source.json`, so AltStore, SideStore and
+LiveContainer can list new builds alongside your other sources.
+
+| App | Link |
+|:--|:--|
+| AltStore | `altstore://source?url=<feed>` |
+| SideStore | `sidestore://source?url=<feed>` |
+| LiveContainer | `livecontainer://source?url=<feed>` |
+
+`<feed>` is the URL above, percent-encoded. The [portal](https://raynmahbub.github.io/KlyxSign/)
+has the working buttons and copyable Markdown; the handlers only work on a device with
+that app installed.
+
 - Sources are added by URL, `http` or `https`. A bare hostname assumes `https://`.
   Plain HTTP is supported for sources you host yourself, but it is readable by anyone
   on the network path — [prefer HTTPS](signing-limits.md#repository-urls-and-cleartext).

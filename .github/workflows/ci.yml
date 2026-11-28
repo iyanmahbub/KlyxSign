@@ -254,6 +254,54 @@ jobs:
           print('targets:', ', '.join(d['targets']))
           "
 
+      - name: Source feed links are consistent
+        run: |
+          # The one-tap "add source" buttons, the visible feed URL and the Markdown
+          # snippets are all derived from the same config, so they cannot drift at
+          # runtime -- but the config itself can. Assert it here: every store scheme is
+          # present, the feed points at the published site, and the feed JSON exists and
+          # parses. A wrong host here is invisible until a user taps the button.
+          python3 - <<'PY'
+          import json
+          import re
+          import sys
+
+          app = open("docs/site/app.js", encoding="utf-8").read()
+          failures = []
+
+          for scheme in ("altstore", "sidestore", "livecontainer"):
+              if f"scheme: '{scheme}://source?url='" not in app:
+                  failures.append(f"source: no {scheme}:// handler in docs/site/app.js")
+
+          pages = re.search(r"pagesURL:\s*'([^']+)'", app)
+          if not pages:
+              failures.append("source: KLYX.pagesURL is missing")
+          else:
+              url = pages.group(1)
+              if not url.startswith("https://"):
+                  failures.append(f"source: pagesURL is not https: {url}")
+              if not url.endswith("/"):
+                  failures.append(f"source: pagesURL must end with '/': {url}")
+              owner, repo = "raynmahbub", "KlyxSign"
+              if f"{owner}.github.io/{repo}/" not in url:
+                  failures.append(f"source: pagesURL does not match the repository: {url}")
+
+          try:
+              feed = json.load(open("docs/site/source.json", encoding="utf-8"))
+          except Exception as exc:
+              failures.append(f"source: docs/site/source.json does not parse: {exc}")
+          else:
+              for key in ("name", "identifier", "minOS", "versions"):
+                  if key not in feed:
+                      failures.append(f"source: source.json has no '{key}'")
+
+          if failures:
+              for f in failures:
+                  print(f"::error::{f}")
+              sys.exit(1)
+          print("source feed: 3 schemes, pages URL and source.json consistent")
+          PY
+
       - name: Documentation links resolve
         run: |
           # A guide nobody can reach is worse than no guide: it reads as documentation

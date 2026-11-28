@@ -74,6 +74,38 @@
   </section>
 
   <!-- ==================================================================
+       Add source — one-tap links, altdirect feed, copyable snippets.
+       Everything here is filled in by the script at the bottom of this
+       page so the buttons, the visible URLs and the snippets cannot drift.
+       ================================================================== -->
+  <section id="add-source" aria-labelledby="add-source-heading">
+    <h2 id="add-source-heading">Add KlyxSign as a source</h2>
+    <p class="muted" style="margin-top:-6px">
+      Use KlyxSign as a repository in AltStore, SideStore or LiveContainer to get new
+      builds without downloading each IPA by hand.
+    </p>
+
+    <div class="actions" id="source-actions">
+      <!-- Filled in by renderSourceSection(). -->
+    </div>
+
+    <dl class="meta" style="margin-top:18px">
+      <dt>Feed URL</dt>
+      <dd><code id="source-feed">…</code></dd>
+      <dt>Direct</dt>
+      <dd><a id="source-altdirect" href="#">altdirect</a></dd>
+      <dt>Schemes</dt>
+      <dd class="muted">altstore:// &middot; sidestore:// &middot; livecontainer://</dd>
+    </dl>
+
+    <p class="muted" style="margin-bottom:6px">
+      Or paste a snippet into a README:
+    </p>
+    <pre id="source-snippets" style="margin:0"><code>…</code></pre>
+    <p class="muted" id="source-note" style="font-size:13px"></p>
+  </section>
+
+  <!-- ==================================================================
        Instructions — reordered by platform
        ================================================================== -->
   <h2 id="steps-heading">How to install</h2>
@@ -139,6 +171,43 @@
   </p>
 
 </main>
+<script>
+'use strict';
+
+/*
+ * Add-source panel. Rendered rather than hard-coded so the deep links, the visible
+ * feed URL and the Markdown snippets are all derived from one place: a stale hand
+ * written link here would send people to a feed that no longer exists.
+ */
+(function renderSourceSection() {
+  const { KLYX, $, el, sourceFeedURL, sourceDeepLink, sourceMarkdown } = window.Klyx;
+
+  const actions = $('#source-actions');
+  for (const store of KLYX.sourceSchemes) {
+    actions.appendChild(el('a', {
+      class: 'btn',
+      href: sourceDeepLink(store.scheme),
+      text: `Add to ${store.name}`,
+      'aria-label': `Add the KlyxSign source to ${store.name}`,
+    }));
+  }
+
+  $('#source-feed').textContent = sourceFeedURL();
+  $('#source-altdirect').href = sourceFeedURL();
+  $('#source-altdirect').textContent = sourceFeedURL();
+
+  const snippets = KLYX.sourceSchemes
+    .map(store => sourceMarkdown(store.name, store.scheme))
+    .concat([`Raw feed: ${sourceFeedURL()}`])
+    .join('\n');
+  $('#source-snippets').querySelector('code').textContent = snippets;
+
+  $('#source-note').textContent =
+    'These handlers are only useful on a device with that app installed. On a desktop ' +
+    'browser the links do nothing, so use the feed URL instead.';
+})();
+</script>
+
 
 <footer class="site-footer"></footer>
 

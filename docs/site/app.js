@@ -14,6 +14,21 @@ const KLYX = {
   minimumOS: 16,
   repo: 'raynmahbub/KlyxSign',
   sourcePath: 'source.json',
+
+  /* Where this site is published. The source feed is served from here, so the feed
+     URL has to be absolute: AltStore/SideStore/LiveContainer fetch it from the app,
+     not from a browser on this page. */
+  pagesURL: 'https://raynmahbub.github.io/KlyxSign/',
+
+  /* One-tap "add this source" handlers. Each store app registers the same
+     `<scheme>://source?url=<feed>` shape; LiveContainer reuses it for its own
+     repository list. An unregistered scheme is a no-op in Mobile Safari, which is
+     why every button has a copyable fallback next to it. */
+  sourceSchemes: [
+    { id: 'altstore',     name: 'AltStore',     scheme: 'altstore://source?url=' },
+    { id: 'sidestore',    name: 'SideStore',    scheme: 'sidestore://source?url=' },
+    { id: 'livecontainer', name: 'LiveContainer', scheme: 'livecontainer://source?url=' },
+  ],
 };
 
 /* ------------------------------------------------------------------ utils */
@@ -250,6 +265,32 @@ function injectFooter() {
   `;
 }
 
+/* --------------------------------------------------------- source feed */
+
+/* AltStore-family sources are addressed by an `altdirect` link so the same URL can be
+   opened from a browser. The repository root is the feed only if a repo.json lives
+   there, so we publish the JSON under docs/site/ and point at that page. */
+function altDirectURL() {
+  return KLYX.pagesURL + KLYX.sourcePath;
+}
+
+/* The exact string a user pastes into a store app's "add source" field. */
+function sourceFeedURL() {
+  return altDirectURL();
+}
+
+/* `altstore://source?url=…` etc. The feed URL must be percent-encoded: it is a query
+   parameter value, and `https://` inside it would otherwise truncate the argument. */
+function sourceDeepLink(scheme) {
+  return scheme + encodeURIComponent(sourceFeedURL());
+}
+
+/* A Markdown snippet for a repository README or a chat message. Returned as text so the
+   copy buttons and the visible <code> blocks always agree. */
+function sourceMarkdown(storeName, scheme) {
+  return `[Add to ${storeName}](${sourceDeepLink(scheme)})`;
+}
+
 /* ------------------------------------------------------------------ boot */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -261,4 +302,5 @@ document.addEventListener('DOMContentLoaded', () => {
 window.Klyx = {
   KLYX, $, $$, el, formatBytes, formatDate, detectPlatform,
   loadSource, normalizeSource, renderQR, manifestURL, buildManifest,
+  altDirectURL, sourceFeedURL, sourceDeepLink, sourceMarkdown,
 };

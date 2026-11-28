@@ -71,10 +71,10 @@ repository browsing with genuine newer-version detection.
 **📺 Live Activities** — download, sign and renewal progress on the Lock Screen and
 Dynamic Island (iOS 16.1+).
 
-**🌐 Web portal** (`docs/`) — a static, offline inspector that parses `.ipa`, `.p12` and
-`.mobileprovision` entirely in the browser with `FileReader` + JSZip (nothing is
-uploaded; a `.p12` is read as a structure only), plus an `itms-services://` OTA manifest
-builder.
+**🌐 Web portal** (`docs/site/`) — a static, offline inspector that parses `.ipa`, `.p12`
+and `.mobileprovision` entirely in the browser with `FileReader` + JSZip (nothing is
+uploaded; a `.p12` is read as a structure only), an `itms-services://` OTA manifest
+builder, and one-tap source links for AltStore, SideStore and LiveContainer.
 
 ---
 
@@ -110,6 +110,33 @@ module boundary; splitting them into frameworks would mean marking some 270 type
 lists in `project.yml` are not optional.
 
 </details>
+
+---
+
+## Add as a source
+
+KlyxSign publishes a repository feed, so AltStore, SideStore and LiveContainer can pick
+up new builds without downloading each IPA by hand.
+
+**Feed:** `https://raynmahbub.github.io/KlyxSign/source.json`
+
+| App | One tap | Feed |
+|:--|:--|:--|
+| AltStore | `altstore://source?url=<feed>` | ✅ |
+| SideStore | `sidestore://source?url=<feed>` | ✅ |
+| LiveContainer | `livecontainer://source?url=<feed>` | ✅ |
+
+The `<feed>` value must be percent-encoded, which is what the buttons on the
+[portal](https://raynmahbub.github.io/KlyxSign/) and these snippets do for you:
+
+```markdown
+[Add to AltStore](altstore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+[Add to SideStore](sidestore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+[Add to LiveContainer](livecontainer://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+```
+
+The scheme handlers only exist on a device with that app installed; from a desktop
+browser, paste the feed URL into the app's own "add source" field instead.
 
 ---
 
