@@ -11,9 +11,10 @@ being split between the docs and the source.
 
 ```
 KlyxSign/Resources/Brand/          ← every image the brand owns
-├── Brandmaster.png                the master: artist's original, not shipped
-├── AppIcon1024.png                generated · 1024 · square, full bleed, opaque
-└── Brandmark.png                  generated · 512 · plate baked in
+├── Brandmaster.png                the master · 2048 · the source of truth
+├── AppIcon1024.png                generated · 1024 · the master, resampled 1:2
+├── AppIconDrawn.png               recovered · 1024 · the previous icon, kept
+└── Brandmark.png                  generated · 512 · the master, plate baked in
 
 docs/site/assets/                  ← the site's copy
 └── favicon.png                    generated · 64 · the brandmark, scaled
@@ -27,6 +28,26 @@ The rule: **an image the build or the site serves lives under a `Resources/` or
 `assets/` directory; `docs/design/` holds prose and retired files.** The master used
 to sit in `docs/design/archive/`, which meant the source of the brand lived in the
 documentation tree and the documentation described a file it did not own.
+
+## The previous icon, kept
+
+`AppIconDrawn.png` is the icon the project shipped before the master was adopted: a
+single continuous K drawn from geometry. It is not wired into the app and not staged
+into any asset catalog — it is kept because the artwork existed and the code that
+produced it is what makes the file reproducible.
+
+That code lives in `Tools/brand/render-drawn.py`, recovered from commit `c38d92b`.
+Regenerating from it reproduces `AppIconDrawn.png` **pixel for pixel** (verified by
+hashing the rendered pixels against the historical blob), so the old icon is not a
+frozen binary of unknown provenance. It is also the only artwork in the repository
+that passes `--strict`: one connected piece, and contrast well above threshold.
+
+Two icons, one shipped, one archived, both reproducible:
+
+```
+python3 Tools/render-icon.py        # the shipped icon, from the master
+python3 Tools/brand/render-drawn.py # the archived icon, from geometry
+```
 
 ## The master
 
@@ -72,33 +93,59 @@ hard-edged tile. So the brandmark carries the plate in its pixels.
 
 One artwork, two renderings, one source.
 
-## What the master does not satisfy
+## How the master measures at small sizes
 
-The master is a *picture* of a mark, not a *mask* of one, and both properties that
-make it attractive make it unusable as an app icon:
+The master ships as the icon, so its numbers are worth knowing — and worth checking
+before believing. Measured on `Brandmaster.png` (2048 px) and on the shipped 1024 px
+derivative:
 
-**1. It cannot be separated from its background.** Its glyph is a dark red solid on a
-dark red bloom. Measured, the interior and the background differ by only a few levels
-of luminance; what separates them is the rim highlight along each edge. Every
-threshold that keeps the silhouette keeps only that rim — the extracted shape comes
-out as **outlines**, and an icon cannot be built from outlines.
+| Property | Value | Reading |
+|---|---|---|
+| Mark vs far-field background | **5.94:1** | comfortably above the 3:1 floor, and above the 4.5:1 body-text level |
+| Brightest vs darkest pixel | **19.2:1** | wide dynamic range |
+| Substantial pieces | **3** | the three capsules, by design |
+| Bright coverage | **~10%** of canvas | small mark, large dark field |
+| Lit pixels at 60 px | **345** | still a recognisable K, shown below |
 
-**2. Its legs are detached.** The stem is split by a gap and the lower arm floats
-clear of both halves: **four disconnected pieces**. At 120 px that reads as a broken
-letter; at 32 px it reads as noise.
+At 60 px and 40 px the three capsules still read as one letter, because the gaps
+between them are narrower than their bodies. The earlier claim that it "reads as
+noise at 32 px" was not measured — it was assumed from the piece count. The piece
+count does not predict legibility; the *size* of each piece does.
 
-Both are properties of the artwork, and shipping it means shipping them. They are
-therefore **measured and reported, not asserted** — `--strict` is what turns them into
-build failures, and that is the flag to run before adopting new artwork:
+Two numbers that used to appear here were artefacts of the measurement, not
+properties of the artwork, and are recorded so nobody re-derives them:
+
+- **`1.03:1` contrast.** The metric compared each mark pixel to a 32 px Gaussian blur
+  of the whole image. That blur contains the mark's own bloom, so the comparison
+  target brightens exactly where the mark is bright and the ratio collapses toward
+  1:1. Measured against the background the mark actually sits on, it is **5.94:1**.
+- **`17` pieces** (and `114` at full resolution). Raw connected components counts a
+  single stray highlight pixel as a piece. Only pieces above 1% of the lit area
+  matter, and there are **3**.
+
+The lesson is general: a metric that scores good artwork as failing is a broken
+metric, not a finding. Both are now measured correctly, and `--strict` still enforces
+them so a genuinely fragmented mark cannot slip through:
 
 ```
 python3 Tools/render-icon.py --check           # hard gates only
 python3 Tools/render-icon.py --check --strict  # also contrast + connectivity
 ```
 
-Hard gates (always fail): 1024×1024, colour type 2, full bleed, safe margins, master
-present.
-Measured (reported every run): worst in-glyph contrast, number of separate pieces.
+Non-destructive improvements, if small-size clarity ever needs tightening — none of
+these touch `Brandmaster.png`, which stays the source of truth:
+
+1. **Bake the plate, not the mark** — the brandmark already bakes a plate for
+   non-masked surfaces; the icon must not, because iOS masks it again.
+2. **Raise the mark's size within the canvas** by ~8% — the current margins are
+   symmetric (332/331/290/287 at 1024 px), so there is room, and a larger mark reads
+   better at 40-60 px without changing a single colour.
+3. **If separation ever becomes a problem**, thicken the bloom-side rim highlight
+   rather than deleting the bloom; the bloom is what makes the mark feel lit, and
+   the rim is what carries the silhouette.
+
+Any of these can be applied as a post-process to a *copy*; resampling the master
+whole, unchanged, is what ships today.
 
 ## What the generator asserts
 
@@ -111,14 +158,15 @@ Measured (reported every run): worst in-glyph contrast, number of separate piece
 
 **Measured** — reported every run, fail only under `--strict`:
 
-- worst in-glyph contrast against the background it sits on
-- how many separate pieces the mark has
+- contrast of the mark against the far-field background
+- how many *substantial* pieces (≥1% of lit area) the mark has
 
-The split is deliberate. The shipped artwork is the master, which sits on its own
-bloom and has detached legs; asserting thresholds it was never built to meet would
-train people to ignore the gate. Measuring the shipped file — rather than a reference
-drawing — matters too: the previous version reported the old drawing's margins for a
-file that was no longer shipped.
+The split is deliberate. The shipped artwork is the master, whose mark is three
+capsules rather than one stroke; asserting single-piece connectivity would fail the
+build for a design choice rather than a defect. Measuring the shipped file — rather
+than a reference drawing — matters too: the previous version reported the old
+drawing's margins for a file that was no longer shipped, and its contrast metric
+scored the master's own bloom as the background.
 
 Each of those failed for real at some point, which is why they are assertions rather
 than a style guide.

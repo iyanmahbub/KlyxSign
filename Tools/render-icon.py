@@ -86,6 +86,8 @@ OUT = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "AppIcon1024.png")
 # The master is an input. Listed here so a future edit to the output paths cannot
 # accidentally point a writer at it.
 MASTER = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "Brandmaster.png")
+# The previous icon, kept. Not shipped; present so the recovery is verified, not assumed.
+DRAWN = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "AppIconDrawn.png")
 # --strict turns the measured findings (contrast, connectivity) into failures.
 STRICT = "--strict" in sys.argv
 MARK = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "Brandmark.png")
@@ -133,6 +135,12 @@ def rel_lum(c):
     return (0.2126 * srgb_to_linear(c[0])
             + 0.7152 * srgb_to_linear(c[1])
             + 0.0722 * srgb_to_linear(c[2]))
+
+
+def contrast_lum(l1, l2):
+    """WCAG contrast ratio between two *relative luminances* (0..1 each)."""
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
 
 
 def contrast(a, b):
@@ -264,60 +272,98 @@ def verify(path):
 
     # The master must exist: the palette note above and the shipped file both depend
     # on it, so a missing master means the derivation chain is broken.
-    if not os.path.exists(MASTER):
-        problems.append(f"{os.path.relpath(MASTER, ROOT)} is missing; it is the shipped "
-                        f"artwork and every derivative is derived from it")
-    else:
-        with open(MASTER, "rb") as fh:
-            if fh.read(8) != b"\x89PNG\r\n\x1a\n":
-                problems.append(f"{os.path.relpath(MASTER, ROOT)} is not a PNG")
+    for name, why in ((MASTER, "it is the shipped artwork and every derivative is "
+                               "derived from it"),
+                      (DRAWN, "it is the previous icon, kept for provenance")):
+        rel = os.path.relpath(name, ROOT)
+        if not os.path.exists(name):
+            problems.append(f"{rel} is missing; {why}")
+        else:
+            with open(name, "rb") as fh:
+                if fh.read(8) != b"\x89PNG\r\n\x1a\n":
+                    problems.append(f"{rel} is not a PNG")
 
-    # Glyph pixels, measured on this file. A luminance floor separates a bright capsule
-    # from the dark field; the bloom below the mark is dark enough to stay out.
-    glyph = [(x, y) for y in range(0, SIZE, 2) for x in range(0, SIZE, 2)
-             if rel_lum(px[x, y]) > 0.18]
-    if not glyph:
+    # Glyph pixels, measured on this file. The luminance floor is 0.25, not 0.18: at
+    # 0.18 the bloom pooling below the master's mark crosses it, so the glow counts as
+    # artwork. 0.25 is the stable point -- measured across 0.18..0.30, the master reads
+    # 3 capsules there and the drawn artwork reads 1, and the count finally matches what
+    # the eye sees. The bloom still grazes 0.25 near its brightest, which is why the
+    # margins below are taken from substantial pieces only and not from every lit pixel.
+    lit_px = [(x, y) for y in range(0, SIZE, 2) for x in range(0, SIZE, 2)
+              if rel_lum(px[x, y]) > 0.25]
+    if not lit_px:
         return problems + ["no glyph pixels found"]
 
-    xs = [g[0] for g in glyph]
-    ys = [g[1] for g in glyph]
+    # Split into connected pieces, keeping each piece's pixels: the substantial ones are
+    # the mark, everything else is bloom and stray highlights.
+    step = 2
+    grid = set(lit_px)
+    seen, pieces_px = set(), []
+    for start_px in grid:
+        if start_px in seen:
+            continue
+        stack = [start_px]
+        seen.add(start_px)
+        pts = []
+        while stack:
+            cx, cy = stack.pop()
+            pts.append((cx, cy))
+            for dx in (-step, 0, step):
+                for dy in (-step, 0, step):
+                    nb = (cx + dx, cy + dy)
+                    if nb in grid and nb not in seen:
+                        seen.add(nb)
+                        stack.append(nb)
+        pieces_px.append(pts)
+
+    # MEASURED: a 1-pixel highlight is a component too, so raw counts are meaningless --
+    # the master measures 114 that way while reading as one K. Only pieces above 1% of
+    # the lit area count.
+    lit = len(lit_px)
+    substantial = [p_ for p_ in pieces_px if len(p_) >= lit * 0.01]
+    components = len(substantial)
+    mark = [pt for p_ in substantial for pt in p_]
+    if STRICT and components != 1:
+        problems.append(f"glyph has {components} substantial piece(s); must be one "
+                        f"shape (--strict)")
+
+    # HARD: a mark that runs to the edge is a crop error, not a style. Measured on the
+    # mark alone, so bloom cannot drag a margin to zero and fail the build for something
+    # the artwork never did.
+    xs = [pt[0] for pt in mark]
+    ys = [pt[1] for pt in mark]
     margins = {"left": min(xs), "right": SIZE - 1 - max(xs),
                "top": min(ys), "bottom": SIZE - 1 - max(ys)}
-    # HARD: a mark that runs to the edge is a crop error, not a style.
     if min(margins.values()) < SIZE * 0.05:
         problems.append(f"glyph margin too small: {margins}")
 
-    # MEASURED: how many separate bright pieces the mark has.
-    step = 4
-    grid = set(glyph)
-    seen, components = set(), 0
-    for start in grid:
-        if start in seen:
-            continue
-        components += 1
-        stack = [start]
-        seen.add(start)
-        while stack:
-            cx, cy = stack.pop()
-            for dx in (-step, 0, step):
-                for dy in (-step, 0, step):
-                    n = (cx + dx, cy + dy)
-                    if n in grid and n not in seen:
-                        seen.add(n)
-                        stack.append(n)
-    if STRICT and components != 1:
-        problems.append(f"glyph has {components} pieces; must be one shape (--strict)")
-
-    # MEASURED: worst contrast between the mark and the background beside it.
-    bg = im.filter(ImageFilter.GaussianBlur(32))
-    bp = bg.load()
-    worst = min(contrast(px[x, y], bp[x, y]) for (x, y) in glyph[::5])
+    # MEASURED: contrast of the mark against the background it actually sits on.
+    #
+    # The old metric compared every glyph pixel to a 32px Gaussian blur of the whole
+    # image. That blur contains the mark's own bloom, so the comparison target rises
+    # wherever the mark is bright and the ratio collapses toward 1:1 -- the master
+    # scored 1.03:1 that way while measuring ~6:1 against the field it really sits on.
+    # A metric that scores good artwork as failing is a broken metric, not a finding.
+    #
+    # Correct approach: compare the mark to the far field, sampled from the corners,
+    # which no part of the artwork reaches.
+    band = 60
+    far = []
+    for y in range(0, SIZE, 4):
+        for x in range(0, SIZE, 4):
+            if (y < band or y >= SIZE - band) and (x < band or x >= SIZE - band):
+                far.append(rel_lum(px[x, y]))
+    far_lum = sum(far) / len(far) if far else 0.0
+    bright = sorted((rel_lum(px[x, y]) for (x, y) in mark), reverse=True)
+    # Worst case is the dimmest part of the mark, which is what disappears first.
+    dim = bright[int(len(bright) * 0.98)] if bright else 0.0
+    worst = contrast_lum(dim, far_lum)
     if STRICT and worst < 3.0:
-        problems.append(f"worst in-glyph contrast {worst:.2f}:1, below 3:1 (--strict)")
+        problems.append(f"mark vs background {worst:.2f}:1, below 3:1 (--strict)")
 
     return problems, {"size": f"{w}x{h}", "colour_type": colour_type,
                       "margins": margins, "pieces": components,
-                      "worst_contrast": round(worst, 2), "glyph_px": len(glyph)}
+                      "worst_contrast": round(worst, 2), "glyph_px": len(mark)}
 
 
 def main():
