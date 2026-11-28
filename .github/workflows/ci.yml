@@ -694,29 +694,17 @@ jobs:
               msg=$(grep -F "$f:" "$RUNNER_TEMP/test-errors" | head -12 | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
               echo "::error file=$f,title=$n error(s)::$msg"
             done
-            if [ ! -s "$RUNNER_TEMP/test-errors" ] || [ "$(wc -l < "$RUNNER_TEMP/test-errors")" -le 3 ]; then
-              total=$(wc -l < "$RUNNER_TEMP/test.log")
-              first=$(grep -niE 'error|cannot|no such|not found|missing|failed' "$RUNNER_TEMP/test.log" | head -1 | cut -d: -f1)
-              last=$(grep -nE 'error:|Undefined symbols|commands failed|TEST FAILED|failed' "$RUNNER_TEMP/test.log" | tail -1 | cut -d: -f1)
-              rm -f "$RUNNER_TEMP"/test-chunk-*
-              emit_twindow() {
-                sed -n "$1,$2p" "$RUNNER_TEMP/test.log" > "$RUNNER_TEMP/test-window"
-                split -l 8 "$RUNNER_TEMP/test-window" "$RUNNER_TEMP/test-chunk-"
-              }
-              if [ -n "$first" ]; then
-                start=$((first > 20 ? first - 20 : 1))
-                emit_twindow "$start" "$((first + 4))"
-              fi
-              if [ -n "$last" ]; then
-                start=$((last > 8 ? last - 8 : 1))
-                end=$((last + 6 < total ? last + 6 : total))
-                emit_twindow "$start" "$end"
-              fi
-              for f in "$RUNNER_TEMP"/test-chunk-*; do
-                [ -e "$f" ] || continue
-                echo "::error title=Test window::$(sed 's/%/%25/g; s/$/%0A/' "$f" | tr -d '\n')"
-              done
+            # The app host can die before XCTest connects. Extract the crash
+            # region into a single annotation each (the checks API caps the
+            # total), so the abort reason reaches us.
+            crash=$(grep -nE 'Assertion failure|Terminating app|Fatal|abort|backtrace|crashed with signal|Exception' "$RUNNER_TEMP/test.log" | head -1 | cut -d: -f1)
+            if [ -n "$crash" ]; then
+              start=$((crash > 5 ? crash - 5 : 1))
+              excerpt=$(sed -n "${start},$((crash + 45))p" "$RUNNER_TEMP/test.log" | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+              echo "::error title=Crash excerpt::$excerpt"
             fi
+            excerpt=$(tail -n 30 "$RUNNER_TEMP/test.log" | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+            echo "::error title=Log tail::$excerpt"
           fi
           exit "$status"
 

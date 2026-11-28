@@ -422,13 +422,23 @@ void *getDyldBase(void) {
             getsegmentdata(header, SEG_TEXT, &textSize);
         });
         NSArray *callStack = [NSThread callStackReturnAddresses];
+        if(textSize == 0) {
+            // /usr/lib/dyld did not parse; nothing sane to search for.
+            return NULL;
+        }
         for(NSNumber *addr in callStack.reverseObjectEnumerator) {
             // the first addresss outside of dyld's text is dyld_sim
             uintptr_t addrValue = addr.unsignedLongLongValue;
             if(addrValue < (uintptr_t)dyldBase || addrValue >= (uintptr_t)dyldBase + textSize) {
-                dyldSimBase = (void *)(addrValue & ~PAGE_MASK);
-                while (((mach_header_u *)dyldSimBase)->magic != MH_MAGIC_64) {
-                    dyldSimBase -= PAGE_SIZE;
+                void *candidate = (void *)(addrValue & ~PAGE_MASK);
+                // Bound the walk: if the text size came back zero (dyld's
+                // layout changed), reading backwards page by page would run
+                // into unmapped memory and take the whole host down.
+                for(int pages = 0; pages < 8192; ++pages, candidate -= PAGE_SIZE) {
+                    if(((mach_header_u *)candidate)->magic == MH_MAGIC_64) {
+                        dyldSimBase = candidate;
+                        break;
+                    }
                 }
                 break;
             }
