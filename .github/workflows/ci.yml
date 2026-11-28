@@ -619,11 +619,11 @@ jobs:
                 echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[4]}"
               fi
             done < "$RUNNER_TEMP/build-errors"
-            if [ ! -s "$RUNNER_TEMP/build-errors" ]; then
-              # Non-diagnostic failure (linker errors, "Multiple commands
-              # produce"): xcodebuild lists the failing command at the end, so
-              # anchor on the LAST error-ish marker and surface the window as
-              # chunked %0A annotations (each under the ~4KB message limit).
+            if [ ! -s "$RUNNER_TEMP/build-errors" ] || [ "$(wc -l < "$RUNNER_TEMP/build-errors")" -le 3 ]; then
+              # Non-diagnostic or thin failure (linker errors, "Multiple
+              # commands produce"): xcodebuild lists the failing command at the
+              # end, so anchor on the LAST error-ish marker and surface the
+              # window as chunked %0A annotations (each under the ~4KB limit).
               total=$(wc -l < "$RUNNER_TEMP/build.log")
               n=$(grep -nE 'error:|Undefined symbols|commands failed|BUILD FAILED' "$RUNNER_TEMP/build.log" | tail -1 | cut -d: -f1)
               if [ -z "$n" ]; then n=$total; fi
@@ -681,7 +681,7 @@ jobs:
                 echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[4]}"
               fi
             done < "$RUNNER_TEMP/test-errors"
-            if [ ! -s "$RUNNER_TEMP/test-errors" ]; then
+            if [ ! -s "$RUNNER_TEMP/test-errors" ] || [ "$(wc -l < "$RUNNER_TEMP/test-errors")" -le 3 ]; then
               total=$(wc -l < "$RUNNER_TEMP/test.log")
               n=$(grep -nE 'error:|Undefined symbols|commands failed|TEST FAILED|failed' "$RUNNER_TEMP/test.log" | tail -1 | cut -d: -f1)
               if [ -z "$n" ]; then n=$total; fi

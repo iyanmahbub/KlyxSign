@@ -168,6 +168,27 @@ else
   echo "ok: signer tables already named Signer.strings"
 fi
 
+# 4c. Canonical Chinese region lproj names.
+#
+#     zh_TW and zh_HK both canonicalize to the language identifier "zh-Hant"
+#     (NSLocale.canonicalLanguageIdentifierFromString), and Xcode 16's strings
+#     processing then cannot decide the encoding of the variants that collapse
+#     together: the build fails with "no --inputencoding specified and could not
+#     detect encoding from input file" on those two InfoPlist.strings. The
+#     distinct codes are the script+region forms (zh_Hant_TW, zh_Hant_HK -- see
+#     `NSLocale.availableLocaleIdentifiers`). No source file references the old
+#     directory names.
+SANDBOX_RES="$ROOT/Engines/KlyxSandbox/Resources"
+for pair in "zh_TW:zh_Hant_TW" "zh_HK:zh_Hant_HK"; do
+  old="${pair%%:*}"; new="${pair##*:}"
+  if [ -d "$SANDBOX_RES/$old.lproj" ]; then
+    mv "$SANDBOX_RES/$old.lproj" "$SANDBOX_RES/$new.lproj"
+    echo "patched: $old.lproj -> $new.lproj"
+  else
+    echo "ok: $new.lproj already canonical"
+  fi
+done
+
 # 5. Presentation pass: user-facing strings and internal identifiers only.
 #    Scripted so a re-vendor is reproducible.
 #
