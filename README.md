@@ -12,6 +12,10 @@ Sign, install and run IPAs without a Mac, a developer account, or Xcode.
 
 ![KlyxSign Demo](docs/assets/hero-demo.gif)
 
+**New here?** [Getting started](docs/getting-started.md) ·
+[Using KlyxSign](docs/usage.md) ·
+[Signing & routing limits](docs/signing-limits.md)
+
 </div>
 
 ---
@@ -87,7 +91,8 @@ Static, no backend, works offline:
 
 1. **Install KlyxSign** — sideload the unsigned IPA from
    [Releases](https://github.com/raynmahbub/KlyxSign/releases) with your usual
-   signer (AltStore, SideStore, ESign…). It cannot sign itself into existence.
+   signer (AltStore, SideStore, ESign…). It cannot sign itself into existence —
+   [here is why](docs/signing-limits.md#why-klyxsign-cannot-install-itself).
 2. **Add an identity** — *Certificates →* import a `.p12`, or sign in with an
    Apple ID for a 7-day certificate.
 3. **Install something** — import an IPA into *Containers*. The router picks
@@ -143,6 +148,19 @@ one-way.
 
 ---
 
+## Documentation
+
+| Guide | Covers |
+|---|---|
+| [Getting started](docs/getting-started.md) | Requirements, bootstrapping the app, first certificate, first install |
+| [Using KlyxSign](docs/usage.md) | The five tabs, the routing sheet, importing, automation, backup, storage layout |
+| [Signing & routing limits](docs/signing-limits.md) | Why it cannot self-install, how `remote-notification` and extensions force SpringBoard, certificate failures, Safe Mode's blind spot |
+
+`docs/` also holds the [web portal](#5--web-portal-docs) — the inspector and OTA
+installer are static pages, not guides.
+
+---
+
 ## Known limits
 
 These are real; the UI reports them rather than hiding them.
@@ -158,6 +176,9 @@ These are real; the UI reports them rather than hiding them.
   not a guest that starts and then dies on its own.
 - **Guests can't be killed from the host.** They are separate processes; use the
   app switcher.
+- **Repository sources must be HTTPS.** ATS allows local networking only — enough for
+  the Wi-Fi uploader and the on-device install server — so a public `http://` source
+  is refused by iOS. Add it under `NSExceptionDomains` if one has to be supported.
 
 Full list in [Engines/README.md](Engines/README.md).
 
