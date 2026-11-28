@@ -258,8 +258,8 @@ targets:
     # ---- KlyxSign: our own resources -------------------------------------
       # One asset catalog for the whole app. An .xcassets is a single file
       # reference to XcodeGen, so assets cannot be excluded one by one; instead
-      # Tools/stage-assets.py copies the exact set this app uses (see its
-      # stage_assets comment for the per-asset reason) and this is the only
+      # Tools/stage-assets.py copies the exact set this app uses (its module
+      # docstring names the reason for each asset) and this is the only
       # catalog compiled. AppIcon and AccentColor live here, which is what
       # ASSETCATALOG_COMPILER_APPICON_NAME / _GLOBAL_ACCENT_COLOR_NAME below
       # resolve, and both upstream catalogs are excluded from the copy phase.
