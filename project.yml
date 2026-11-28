@@ -410,6 +410,9 @@ targets:
       - sdk: UniformTypeIdentifiers.framework
       - sdk: Intents.framework
       - sdk: ActivityKit.framework
+      # Private framework; its tbd ships in the iOS SDK. LCUtils.m's JIT
+      # detection reads IODeviceTree:/chosen/memory-map through it.
+      - sdk: IOKit.framework
       # The Live Activity extension, embedded in PlugIns/. `codeSign: false` keeps the
       # unsigned-IPA build working in CI: the extension is not signed independently, the
       # app's signature covers the bundle, and a signed build only needs the app's
