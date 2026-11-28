@@ -69,7 +69,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         DataManager.shared.model.arm32EmuApps = tempArm32EmuApps
         DataManager.shared.model.hiddenApps = tempHiddenApps
         if let tempURLSchemes {
-            UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
+            UserDefaults.lcSharedDefaults().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
         }
         Task {
             await Self.initMiscellaneous()

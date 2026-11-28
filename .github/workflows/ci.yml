@@ -547,6 +547,11 @@ jobs:
     name: Build (unsigned IPA)
     runs-on: macos-15
     needs: [integrity]
+    # The engines use iOS 26 SDK APIs (glassEffect and friends); Xcode 16.4's
+    # iOS 18.5 SDK cannot compile them. macos-15 ships Xcode 26.3 next to the
+    # 16.4 default, with the iOS 26.2 SDK and simulators.
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
 
@@ -614,11 +619,12 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error title=Build::$(wc -l < "$RUNNER_TEMP/build-errors" | tr -d ' ') error(s). Full report: job summary."
-            while IFS= read -r line; do
-              if [[ "$line" =~ ^([^:]+):([0-9]+):([0-9]+):\ error:\ (.*)$ ]]; then
-                echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[4]}"
-              fi
-            done < "$RUNNER_TEMP/build-errors"
+            # Annotations cap at ten entries: emit one per file (with its error
+            # lines), not one per error, so a 40-error report stays visible.
+            cut -d: -f1 "$RUNNER_TEMP/build-errors" | sort | uniq -c | sort -rn | head -7 | while read -r n f; do
+              msg=$(grep -F "$f:" "$RUNNER_TEMP/build-errors" | head -12 | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+              echo "::error file=$f::$n error(s): $msg"
+            done
             if [ ! -s "$RUNNER_TEMP/build-errors" ] || [ "$(wc -l < "$RUNNER_TEMP/build-errors")" -le 3 ]; then
               # Non-diagnostic or thin failure: surface two windows as chunked
               # %0A annotations (each under the ~4KB message limit) -- the tool

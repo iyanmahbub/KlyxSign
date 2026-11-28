@@ -186,13 +186,13 @@ enum KlyxBootstrap {
         DataManager.shared.model.arm32EmuApps = arm32
         DataManager.shared.model.hiddenApps = hidden
         if let schemes {
-            UserDefaults.lcShared().set(Array(schemes), forKey: "LCGuestURLSchemes")
+            UserDefaults.lcSharedDefaults().set(Array(schemes), forKey: "LCGuestURLSchemes")
         }
     }
 
     /// From LiveContainerSwiftUIApp.initMiscellaneous().
     ///
-    /// NOTE: this lives on `UserDefaults.lcShared()`, which is declared in an *extension*
+    /// NOTE: this lives on `UserDefaults.lcSharedDefaults()`, which is declared in an *extension*
     /// in LiveContainerSwiftUI/Utilities/Shared.swift. Swift extensions need no import
     /// inside one module, so this resolves — but it is a dependency on vendored code that
     /// would break silently if that file were ever excluded.

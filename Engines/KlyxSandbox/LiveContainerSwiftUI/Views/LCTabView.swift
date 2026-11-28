@@ -73,7 +73,7 @@ struct LCTabView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         if #available(iOS 16.0, *) {
-                            if let log = UserDefaults.lcShared().url(forKey: "LC32BitTranslationLayerLogFile") {
+                            if let log = UserDefaults.lcSharedDefaults().url(forKey: "LC32BitTranslationLayerLogFile") {
                                 ShareLink(item: log)
                             } else {
                                 ShareLink(item: errorInfo)

@@ -437,6 +437,18 @@ IDENTIFIERS = [
     ("Engines/KlyxSignerUI/Sources/Localization.swift",
      'localizedString(forKey: key, value: "\\u{0}", table: nil)',
      'localizedString(forKey: key, value: "\\u{0}", table: "Signer")'),
+    # `UserDefaults.lcShared()` is ambiguous to Swift's importer (two
+    # NSUserDefaults(LiveContainer) category declarations are visible). The
+    # alias stays for RepositoryIntegrityTests; call the canonical
+    # +lcSharedDefaults directly instead.
+    ("Engines/KlyxSandbox/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift",
+     "UserDefaults.lcShared()", "UserDefaults.lcSharedDefaults()"),
+    ("Engines/KlyxSandbox/LiveContainerSwiftUI/Views/LCTabView.swift",
+     "UserDefaults.lcShared()", "UserDefaults.lcSharedDefaults()"),
+    ("Engines/KlyxSandbox/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift",
+     "UserDefaults.lcShared()", "UserDefaults.lcSharedDefaults()"),
+    ("Engines/KlyxSandbox/LiveContainerSwiftUI/App/LiveContainerSwiftUIApp.swift",
+     "UserDefaults.lcShared()", "UserDefaults.lcSharedDefaults()"),
 ]
 
 
