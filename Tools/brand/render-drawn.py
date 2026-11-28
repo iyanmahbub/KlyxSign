@@ -21,7 +21,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFilter
 
 # Two levels up: Tools/brand/ -> Tools/ -> repo root. One level wrote the icon into
-# Tools/KlyxSign/Resources/Brand/, which is how a misplaced file gets created.
+# KlyxSign/Resources/Brand/, which is how a misplaced file gets created.
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "AppIcon1024.png")
 MARK = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "Brandmark.png")
@@ -51,7 +51,7 @@ BOTTOM = 800
 WAIST = 500
 
 # The arms share the stem's foot and its shoulder instead of crossing it, which is
-# what gives one continuous lower leg. `docs/design/archive/k-letter-draft.png` broke
+# what gives one continuous lower leg. the master artwork broke
 # this: its stem stopped, restarted, and its lower arm floated clear of both. The
 # junction has to be a single stroke or the glyph counts as pieces, not a letter.
 ARM_TOP = (712, 268)
