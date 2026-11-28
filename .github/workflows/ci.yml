@@ -508,7 +508,12 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
             https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip
           unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
-          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --config .swiftlint.yml
+          find "$RUNNER_TEMP/swiftlint" -maxdepth 2 -type f -print
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --config .swiftlint.yml 2>"$RUNNER_TEMP/swiftlint-error" || {
+            cat "$RUNNER_TEMP/swiftlint-error"
+            while IFS= read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/swiftlint-error"
+            exit 1
+          }
 
   # ---------------------------------------------------------------------------
   # The real build
