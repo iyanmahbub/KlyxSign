@@ -196,7 +196,18 @@ protocol DeviceTransportPort: AnyObject {
     func downloadIPA(from remote: URL) async throws -> URL
 }
 
-/// On-device install through the pairing tunnel.
+/// What a tunneled install attempt concluded. A plain value type so `App/` can act on
+/// the result without naming the engine.
+enum TunnelInstallOutcome {
+    /// The router required a SpringBoard install; the tunnel delivered it.
+    case installed(message: String)
+    /// The router decided this app belongs in Containers. The downloaded IPA comes
+    /// back so the caller can hand it to the ordinary routing flow instead of
+    /// installing something to the home screen that policy says runs in-process.
+    case runsInContainer(localIPA: URL, displayName: String)
+}
+
+/// On-device install through the pairing tunnel. Implemented by `DeviceInstallService`.
 ///
 /// Separate from `DeviceTransportPort`, which is the LAN uploader: that one moves files
 /// between a browser and the phone, this one puts a signed app onto the phone. Keeping
@@ -208,19 +219,17 @@ protocol DeviceTransportPort: AnyObject {
 /// the engine there would not break a rule. The seam is for substitution and for
 /// reading: the deep-link handler should say *what* it wants done, and one adapter
 /// should be the only place that knows how.
-///
-/// Trust check: no certificate is validated here. The build has no macOS toolchain, so
-/// this protocol is compiled but unexercised; the transport beneath it (`DeviceLink`,
-/// `sayo_idev_*`) already ships in the app and is reached today from `Installer`.
 protocol DeviceInstallPort: AnyObject {
     /// True when an RPPairing file has been imported.
     var isPaired: Bool { get }
     /// Runs the tunnel handshake and reports what it found, without installing.
     func probe() async throws -> String
-    /// Downloads, signs via the existing router, then installs over the tunnel.
+    /// Downloads the IPA, routes it through `SmartInstallRouter`, and signs + installs
+    /// over the tunnel only when the plan requires a SpringBoard install. Container
+    /// apps come back as `.runsInContainer` instead of being force-installed.
     /// `progress` receives (percent, stage) on the main queue.
     func installRemoteIPA(from remote: URL,
-                          progress: @escaping (Int, String) -> Void) async throws
+                          progress: @escaping (Int, String) -> Void) async throws -> TunnelInstallOutcome
 }
 
 /// Encrypted backup. Implemented by `EncryptedVaultService`.

@@ -83,8 +83,8 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
             switch self {
             case .badMagic:
                 return "That file is not a .klyxbackup archive."
-            case .unsupportedVersion(let v):
-                return "This archive uses format version \(v); this build reads version 1."
+            case .unsupportedVersion(let version):
+                return "This archive uses format version \(version); this build reads version 1."
             case .unsupportedKDF(let id):
                 return "This archive was written with an unknown key-derivation scheme (\(id))."
             case .truncated:
@@ -219,7 +219,6 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
 
         let salt = Self.randomBytes(Self.saltLength)
         let nonceData = Self.randomBytes(Self.nonceLength)
-        let key = try Self.deriveKey(password: password, salt: salt, rounds: Self.defaultRounds)
 
         // Build the header first: it is the AAD, so it has to exist before sealing and
         // has to contain the real ciphertext length, which is plaintext length + tag.
@@ -232,12 +231,16 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         header.append(nonceData)
         header.append(Self.uint32(UInt32(plaintext.count + Self.tagLength)))
 
-        let sealed = try AES.GCM.seal(plaintext,
-                                      using: key,
-                                      nonce: try AES.GCM.Nonce(data: nonceData),
-                                      authenticating: header)
-        guard let combined = sealed.combined else { throw VaultError.wrongPasswordOrCorrupt }
-        let ciphertext = combined.suffix(from: combined.startIndex + Self.nonceLength)
+        // The KDF and the cipher run off the main actor: PBKDF2 at 310k rounds is
+        // hundreds of milliseconds of pure CPU on a phone, and `export` is invoked
+        // from a button. The work is pure, so the detached task captures values only.
+        let ciphertext = try await Task.detached(priority: .userInitiated) {
+            try Self.sealCiphertext(plaintext: plaintext,
+                                    password: password,
+                                    salt: salt,
+                                    nonceData: nonceData,
+                                    header: header)
+        }.value
 
         var archive = header
         archive.append(ciphertext)
@@ -258,7 +261,11 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
     }
 
     /// Split out so a test can feed bytes without touching the file system.
-    func restore(archiveData data: Data, password: String) async throws -> VaultRestoreReport {
+    func restore(archiveData rawData: Data, password: String) async throws -> VaultRestoreReport {
+        // Work on a zero-based copy. `Data` slices share their parent's indices and the
+        // byte offsets below are absolute, so a slice from a larger buffer would read
+        // outside itself (or trap). Archives are small; the copy is the safe choice.
+        let data = Data(rawData)
         guard data.count >= Self.headerLength else { throw VaultError.truncated }
         guard data.prefix(Self.magic.count) == Self.magic else { throw VaultError.badMagic }
 
@@ -279,24 +286,18 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         guard data.count >= cursor + length else { throw VaultError.truncated }
         guard length > Self.tagLength else { throw VaultError.truncated }
 
-        let aad = data.prefix(Self.headerLength)
+        let aad = Data(data.prefix(Self.headerLength))
         let ciphertext = data.subdata(in: cursor..<(cursor + length))
 
-        let key = try Self.deriveKey(password: password, salt: salt, rounds: rounds)
-        let box: AES.GCM.SealedBox
-        do {
-            box = try AES.GCM.SealedBox(combined: nonceData + ciphertext)
-        } catch {
-            throw VaultError.wrongPasswordOrCorrupt
-        }
-
-        let plaintext: Data
-        do {
-            plaintext = try AES.GCM.open(box, using: key, authenticating: aad)
-        } catch {
-            // GCM cannot distinguish a bad key from a tampered tag, and it must not try.
-            throw VaultError.wrongPasswordOrCorrupt
-        }
+        // KDF + AES-GCM off the main actor, for the same reason as in `export`.
+        let plaintext = try await Task.detached(priority: .userInitiated) {
+            try Self.openCiphertext(ciphertext: ciphertext,
+                                    nonceData: nonceData,
+                                    aad: aad,
+                                    password: password,
+                                    salt: salt,
+                                    rounds: rounds)
+        }.value
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -350,7 +351,7 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
 
     /// PBKDF2-HMAC-SHA256. `import CommonCrypto` above; `CCKeyDerivationPBKDF` is
     /// available on iOS with no extra linking.
-    static func deriveKey(password: String, salt: Data, rounds: UInt32) throws -> SymmetricKey {
+    nonisolated static func deriveKey(password: String, salt: Data, rounds: UInt32) throws -> SymmetricKey {
         let passwordBytes = Array(password.utf8)
         var derived = [UInt8](repeating: 0, count: 32)
         let status = salt.withUnsafeBytes { saltBuffer -> Int32 in
@@ -363,6 +364,45 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         }
         guard status == kCCSuccess else { throw VaultError.wrongPasswordOrCorrupt }
         return SymmetricKey(data: Data(derived))
+    }
+
+    /// Seals `plaintext` and returns ciphertext + tag (the nonce is already in the
+    /// header). Pure value-in/value-out so it can run inside a detached task.
+    nonisolated static func sealCiphertext(plaintext: Data,
+                                           password: String,
+                                           salt: Data,
+                                           nonceData: Data,
+                                           header: Data) throws -> Data {
+        let key = try deriveKey(password: password, salt: salt, rounds: defaultRounds)
+        let sealed = try AES.GCM.seal(plaintext,
+                                      using: key,
+                                      nonce: try AES.GCM.Nonce(data: nonceData),
+                                      authenticating: header)
+        guard let combined = sealed.combined else { throw VaultError.wrongPasswordOrCorrupt }
+        return combined.suffix(from: combined.startIndex + nonceLength)
+    }
+
+    /// Opens `ciphertext` (ciphertext + tag) under the given header as AAD. Every
+    /// failure collapses to `wrongPasswordOrCorrupt`: GCM cannot distinguish a bad key
+    /// from a tampered tag, and it must not try.
+    nonisolated static func openCiphertext(ciphertext: Data,
+                                           nonceData: Data,
+                                           aad: Data,
+                                           password: String,
+                                           salt: Data,
+                                           rounds: UInt32) throws -> Data {
+        let key = try deriveKey(password: password, salt: salt, rounds: rounds)
+        let box: AES.GCM.SealedBox
+        do {
+            box = try AES.GCM.SealedBox(combined: nonceData + ciphertext)
+        } catch {
+            throw VaultError.wrongPasswordOrCorrupt
+        }
+        do {
+            return try AES.GCM.open(box, using: key, authenticating: aad)
+        } catch {
+            throw VaultError.wrongPasswordOrCorrupt
+        }
     }
 
     // MARK: - Bytes
@@ -380,9 +420,11 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
     }
 
     private static func filename() -> String {
+        // Time-of-day, not just the date: two exports the same day used to silently
+        // overwrite one another in the temporary directory.
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
         return "KlyxSign-\(formatter.string(from: Date())).klyxbackup"
     }
 }

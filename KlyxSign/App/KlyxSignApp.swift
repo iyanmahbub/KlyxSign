@@ -203,15 +203,15 @@ enum KlyxBootstrap {
 
         do {
             try fm.createDirectory(at: LCPath.dataPath, withIntermediateDirectories: true)
-            for name in (try? fm.contentsOfDirectory(atPath: LCPath.dataPath.path)) ?? [] {
-                if LCPath.dataPath.appendingPathComponent(name).hasDirectoryPath { dataFolders.append(name) }
+            for name in (try? fm.contentsOfDirectory(atPath: LCPath.dataPath.path)) ?? []
+                where LCPath.dataPath.appendingPathComponent(name).hasDirectoryPath {
+                dataFolders.append(name)
             }
 
             try fm.createDirectory(at: LCPath.tweakPath, withIntermediateDirectories: true)
-            for name in (try? fm.contentsOfDirectory(atPath: LCPath.tweakPath.path)) ?? [] {
-                if LCPath.tweakPath.appendingPathComponent(name).hasDirectoryPath {
-                    tweakFolders.append(name.hasSuffix(".disabled") ? String(name.dropLast(".disabled".count)) : name)
-                }
+            for name in (try? fm.contentsOfDirectory(atPath: LCPath.tweakPath.path)) ?? []
+                where LCPath.tweakPath.appendingPathComponent(name).hasDirectoryPath {
+                tweakFolders.append(name.hasSuffix(".disabled") ? String(name.dropLast(".disabled".count)) : name)
             }
         } catch {
             NSLog("[KlyxSign] folder scan failed: %@", error.localizedDescription)

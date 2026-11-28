@@ -75,11 +75,19 @@ final class DependencyContainer: ObservableObject {
         self.certificates = certificates ?? CertificateService()
         self.library = library ?? LibraryService()
         self.screens = screens ?? ScreenFactory()
-        // Built from the transport adapter that was just resolved, so the tunnel uses
-        // the same download path the deep link already relies on.
+        // Built from the adapters that were just resolved, so the tunnel uses the same
+        // download and signing path the deep link already relies on.
         let resolvedTransport = self.transport
-        self.deviceInstall = deviceInstall
-            ?? DeviceInstallService(transport: resolvedTransport)
+        let resolvedDeviceInstall = deviceInstall
+            ?? DeviceInstallService(transport: resolvedTransport, signing: resolvedSigning)
+        if let installService = resolvedDeviceInstall as? DeviceInstallService {
+            // The signer's settings are the single source of truth for the tunnel
+            // address (SpringBoardInstallService reads `state.settings.tunnelAddress`).
+            // Wiring this here keeps the deep-link tunnel path from silently using the
+            // hardcoded default when the user has configured a different address.
+            installService.addressProvider = { AppState.shared.settings.tunnelAddress }
+        }
+        self.deviceInstall = resolvedDeviceInstall
 
         // Forward the engine's real progress to the Live Activity while a job is
         // active — the concrete engine exposes the hook; a substituted port has none.

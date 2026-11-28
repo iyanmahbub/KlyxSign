@@ -6,24 +6,31 @@
 //
 //  Why the shell needs this at all
 //  ------------------------------
-//  The no-computer install route is `klyxsign://install?url=<ipa>`. The app already
-//  owns every piece of it: `KlyxDeepLink` routes the scheme, `DeviceTransportService`
-//  downloads, `SmartInstallRouter` decides how to sign, and `DeviceLink.install`
+//  The no-computer install route is `klyxsign://install?url=<ipa>&tunnel=1`. The app
+//  already owns every piece of it: `KlyxDeepLink` routes the scheme, `DeviceTransportService`
+//  downloads, `SmartInstallRouter` decides how the app should run, and `DeviceLink.install`
 //  performs the tunnel install through `sayo_idev_install` — the same call `Installer`
 //  makes when a user picks an app from the Library.
 //
-//  What was missing is a seam. `App/` is composition and is *not* a strict layer, so
-//  `KlyxDeepLink` could name `DeviceLink` directly and no check would fail -- but then
-//  the routing file would carry engine knowledge, and a test could not stand in for the
-//  tunnel. This adapter supplies the seam: one place that knows how, everything else
-//  says what.
+//  THE SEQUENCE, AND WHY THE ROUTER IS IN IT
+//  -----------------------------------------
+//  `installRemoteIPA` is "download → evaluate → install", not "install → hope":
+//  `SmartInstallRouter` is the authority on whether a SpringBoard install is even the
+//  right path. An app with no push and no extensions runs in-process and never needs
+//  the tunnel; force-installing it would contradict the routing policy the confirm
+//  sheet enforces. Container candidates come back as `.runsInContainer` so the caller
+//  can hand them to the ordinary flow. SpringBoard candidates are signed first
+//  (the tunnel expects a signed IPA — `SpringBoardInstallService` follows the same
+//  sign-then-install order) and then delivered over the tunnel.
 //
 //  Deliberately reusing `DeviceLink` rather than reimplementing pairing: the tunnel,
 //  the RPPairing file handling and the 49152 endpoint already work, and a second copy
 //  would be a second thing to get wrong.
 //
-//  Not compiled in this checkout — there is no Swift toolchain on the machine this was
-//  written on. Treat it as written-but-unbuilt until CI has run it.
+//  NOTE ON THE TUNNEL ITSELF: `sayo_idev_*` links against `SayoIdevStubs.c` in the
+//  default build (Engines/KlyxIdev's Rust staticlib is not built by XcodeGen), so
+//  every tunnel entry point fails with a clear message until `libsayoidev.a` is
+//  produced and linked. See Engines/README.md.
 //
 
 import Foundation
@@ -32,6 +39,9 @@ import Foundation
 final class DeviceInstallService: ObservableObject, DeviceInstallPort {
 
     private let transport: DeviceTransportPort
+    /// Signs SpringBoard candidates before the tunnel upload. Injected rather than
+    /// fetched so a preview or a test can stand in for the engine.
+    private let signing: SigningEnginePort?
     /// LocalDevVPN's address of this iPhone. `DeviceLink.check` and `Installer` both
     /// default to this; kept in one place here rather than repeated as a literal.
     private let address: String
@@ -42,8 +52,12 @@ final class DeviceInstallService: ObservableObject, DeviceInstallPort {
     /// the engine has loaded its settings.
     var addressProvider: (() -> String)?
 
-    init(transport: DeviceTransportPort, address: String = "10.7.0.1", port: Int = 49152) {
+    init(transport: DeviceTransportPort,
+         signing: SigningEnginePort? = nil,
+         address: String = "10.7.0.1",
+         port: Int = 49152) {
         self.transport = transport
+        self.signing = signing
         self.address = address
         self.port = port
     }
@@ -59,27 +73,37 @@ final class DeviceInstallService: ObservableObject, DeviceInstallPort {
         return try await DeviceLink.check(address: tunnelAddress, port: port)
     }
 
-    /// Fetches the IPA, hands it to the router, and if the router decided a real install
-    /// is required, performs it over the tunnel.
-    ///
-    /// The router is the authority on whether a tunnel install is even the right path: a
-    /// guest with no push and no extensions runs in-process and never needs this. So the
-    /// sequence is download → evaluate → install, not install → hope.
+    /// Fetches the IPA, routes it, and installs over the tunnel only when the router
+    /// decided a real install is required.
     func installRemoteIPA(from remote: URL,
-                          progress: @escaping (Int, String) -> Void) async throws {
+                          progress: @escaping (Int, String) -> Void) async throws -> TunnelInstallOutcome {
         guard isPaired else { throw DeviceInstallError.notPaired }
 
+        progress(5, "Downloading")
         let local = try await transport.downloadIPA(from: remote)
 
+        progress(20, "Routing")
+        let plan = try SmartInstallRouter.plan(for: local)
+        guard plan.mode == .springboard else {
+            return .runsInContainer(localIPA: local, displayName: plan.displayName)
+        }
+
+        guard let signing else {
+            throw SigningUnavailable.noCertificate("This build has no signing engine wired.")
+        }
+        progress(30, "Signing")
+        let signed = try await signing.sign(ipa: local)
+
+        progress(60, "Installing")
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             // `DeviceLink.install` reports on the main queue already; the closure is
             // marked @MainActor to keep that contract visible at the call site.
             Task { @MainActor in
                 do {
-                    try await DeviceLink.install(ipa: local,
-                                                 address: tunnelAddress,
-                                                 port: port) { pct, stage in
-                        progress(pct, stage)
+                    try await DeviceLink.install(ipa: signed,
+                                                 address: self.tunnelAddress,
+                                                 port: self.port) { percent, stage in
+                        progress(percent, stage)
                     }
                     cont.resume()
                 } catch {
@@ -87,6 +111,7 @@ final class DeviceInstallService: ObservableObject, DeviceInstallPort {
                 }
             }
         }
+        return .installed(message: "Installed over the pairing tunnel.")
     }
 }
 

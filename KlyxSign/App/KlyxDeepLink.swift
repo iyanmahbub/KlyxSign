@@ -13,9 +13,12 @@
 //    klyxsign://install?url=<https url>     download then route through SmartInstallRouter
 //    klyxsign://install?path=<file path>    route a local IPA
 //    klyxsign://install?url=<https url>&tunnel=1
-//                                          also install over the pairing tunnel, which
-//                                          is the no-computer route: KlyxSign pairs with
-//                                          itself on iOS 27 and needs no other app
+//                                          route through SmartInstallRouter, then sign
+//                                          and install over the pairing tunnel (the
+//                                          no-computer route: KlyxSign pairs with
+//                                          itself on iOS 27) when the plan needs
+//                                          SpringBoard. Container apps open the normal
+//                                          routing sheet instead of being force-installed
 //    klyxsign://tab/<containers|discover|library|certificates|settings>
 //    klyxsign://transfer                    start the local uploader
 //    anything else                          AppState.handleOpen(url)
@@ -51,12 +54,18 @@ enum KlyxDeepLink {
         case "tab":
             if let tab = KlyxTab.allCases.first(where: { $0.title.lowercased() == component }) {
                 workspace.tab = tab
+            } else {
+                workspace.routerError = "Unknown tab \"\(component)\" in the link."
             }
 
         case "install":
             if let path = value("path") {
                 workspace.evaluate(URL(fileURLWithPath: path))
-            } else if let remote = value("url"), let remoteURL = URL(string: remote) {
+            } else if let remote = value("url") {
+                guard let remoteURL = URL(string: remote) else {
+                    workspace.routerError = "This link's url parameter is not a usable URL: \(remote)"
+                    return
+                }
                 let wantsTunnel = ["1", "true", "yes"].contains((value("tunnel") ?? "").lowercased())
                 Task {
                     if wantsTunnel {
@@ -65,6 +74,9 @@ enum KlyxDeepLink {
                         await downloadAndRoute(remoteURL, workspace: workspace, deps: deps)
                     }
                 }
+            } else {
+                // A silent no-op is the worst answer to a broken link: say so instead.
+                workspace.routerError = "This install link has no ?url= or ?path= parameter."
             }
 
         case "transfer":
@@ -82,7 +94,9 @@ enum KlyxDeepLink {
         }
     }
 
-    /// Downloads and installs over the pairing tunnel.
+    /// Downloads, routes, and installs over the pairing tunnel when the router says
+    /// the app needs the home screen. Container candidates fall back to the ordinary
+    /// routing sheet ("Add to Containers") rather than being force-installed.
     ///
     /// Goes through the port rather than naming `DeviceLink` here: `App/` is composition
     /// and no rule forbids it, but the routing file should not carry engine detail, and a
@@ -103,7 +117,7 @@ enum KlyxDeepLink {
                 deps.report(job: nil, progress: 1, status: "Failed")
                 return
             }
-            try await device.installRemoteIPA(from: url) { percent, stage in
+            let outcome = try await device.installRemoteIPA(from: url) { percent, stage in
                 workspace.installProgress = (percent, stage)
                 if percent > 0 {
                     deps.report(job: .install, progress: Double(percent) / 100,
@@ -111,7 +125,13 @@ enum KlyxDeepLink {
                 }
             }
             workspace.installProgress = nil
-            deps.report(job: nil, progress: 1, status: "Installed")
+            switch outcome {
+            case .installed(let message):
+                deps.report(job: nil, progress: 1, status: message)
+            case .runsInContainer(let localIPA, let displayName):
+                deps.report(job: nil, progress: 1, status: "\(displayName): runs in KlyxSign")
+                workspace.evaluate(localIPA)
+            }
         } catch {
             workspace.installProgress = nil
             workspace.routerError = error.localizedDescription

@@ -21,7 +21,7 @@ adapters in `KlyxSign/Services/`, and thin shims in `Engines/*/Klyx*.shim`.
 | `KlyxCoreC/` | [murk-sus/SayoSign](https://github.com/murk-sus/SayoSign) | `core/` | Pure-C code-signing core: Mach-O, CMS/CMS signing, PKCS#12, X.509, DER, zip/deb archives |
 | `KlyxHook/` | same | `hook/` | `SayoHook.c` — the tweak-hooking engine (upstream also ships LiveContainer's `litehook`; see below) |
 | `KlyxSignerUI/` | same | `app/` | Swift/SwiftUI signer UI: `Sources/`, `Resources/`, `UITests/` |
-| `KlyxIdev/` | same | `rust/sayoidev/` | Rust crate for on-device pairing/installs. **Vendored but not yet wired** — no Swift call sites |
+| `KlyxIdev/` | same | `rust/sayoidev/` | Rust crate for on-device pairing/installs (`sayo_idev_*`). **Vendored but not built by XcodeGen** — the Swift call sites (`enum DeviceLink` in `Engines/KlyxSignerUI/Sources/Pairing.swift`, wrapped by `KlyxSign/Services/DeviceInstallService.swift`) link against `KlyxSign/Services/SayoIdevStubs.c` until `libsayoidev.a` is produced |
 
 ## Pinned upstream revisions
 
@@ -126,11 +126,14 @@ These are the app's own limits rather than the engines'. They used to sit in the
 README's "Known limits" section; they live here because this page is the one the
 other docs link to for the full list.
 
-- **No release has been tagged yet.** The build workflow exists and has not run, so
-  treat the first green build as the milestone.
-- **`libsayoidev.a` is absent**, so the Apple ID / Anisette path does not link yet:
-  `cargo build --release --target aarch64-apple-ios` in `Engines/KlyxIdev`, then add
-  `-lsayoidev`.
+- **No release has been tagged yet.** The build workflow exists and has run (it does
+  not pass yet), so treat the first green build as the milestone.
+- **`libsayoidev.a` is absent**, so the pairing-tunnel API (`sayo_idev_*`) does not
+  link: every entry point is answered by `KlyxSign/Services/SayoIdevStubs.c` with a
+  clear failure. Build the crate with `cargo build --release --target
+  aarch64-apple-ios` in `Engines/KlyxIdev`, then link `-lsayoidev`. This is the
+  no-computer install route only — the Apple ID / Anisette sign-in
+  (`KlyxSignerUI/Sources/AppleID.swift`) does not use this library.
 - **No `.mobileprovision` picker** — signing keeps the app's existing entitlements; a
   profile-driven flow is not wired.
 - **`SafeModeGuard` cannot see a guest crash.** It catches a failed hand-off, not a
