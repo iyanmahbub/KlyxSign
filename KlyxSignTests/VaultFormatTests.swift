@@ -53,7 +53,7 @@ final class VaultFormatTests: XCTestCase {
         let data = try Data(contentsOf: url)
         XCTAssertGreaterThan(data.count, EncryptedVaultService.headerSize)
 
-        let report = try service.restore(archiveData: data, password: password)
+        let report = try await service.restore(archiveData: data, password: password)
         XCTAssertEqual(report.sources, 1)
         XCTAssertEqual(report.tweaks, 1)
         XCTAssertEqual(report.certificates, 1)
@@ -66,7 +66,10 @@ final class VaultFormatTests: XCTestCase {
         let url = try await service.export(password: password)
         let data = try Data(contentsOf: url)
 
-        XCTAssertThrowsError(try service.restore(archiveData: data, password: "nope")) { error in
+        do {
+            _ = try await service.restore(archiveData: data, password: "nope")
+            XCTFail("expected wrongPasswordOrCorrupt")
+        } catch {
             guard case EncryptedVaultService.VaultError.wrongPasswordOrCorrupt = error else {
                 return XCTFail("expected wrongPasswordOrCorrupt, got \(error)")
             }
@@ -78,7 +81,10 @@ final class VaultFormatTests: XCTestCase {
         let url = try await service.export(password: password)
         var data = try Data(contentsOf: url)
         data[data.count - 1] ^= 0x01
-        XCTAssertThrowsError(try service.restore(archiveData: data, password: password))
+        do {
+            _ = try await service.restore(archiveData: data, password: password)
+            XCTFail("expected a throw")
+        } catch {}
     }
 
     func testTamperedHeaderFailsClosed() async throws {
@@ -89,7 +95,10 @@ final class VaultFormatTests: XCTestCase {
         // header is authenticated as additional data, and it also feeds the key.
         data[10] = 0x01
         data[11] = 0x00
-        XCTAssertThrowsError(try service.restore(archiveData: data, password: password))
+        do {
+            _ = try await service.restore(archiveData: data, password: password)
+            XCTFail("expected a throw")
+        } catch {}
     }
 
     func testTruncatedArchiveFailsClosed() async throws {
@@ -97,7 +106,10 @@ final class VaultFormatTests: XCTestCase {
         let url = try await service.export(password: password)
         let data = try Data(contentsOf: url)
         let cut = data.prefix(data.count - 5)
-        XCTAssertThrowsError(try service.restore(archiveData: cut, password: password))
+        do {
+            _ = try await service.restore(archiveData: cut, password: password)
+            XCTFail("expected a throw")
+        } catch {}
     }
 
     func testEmptyPasswordIsRejectedBeforeEncrypting() async throws {

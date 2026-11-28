@@ -117,13 +117,24 @@ final class BackgroundRenewalService: ObservableObject {
         // Keep the KlyxSandbox engines pointed at a usable certificate.
         _ = CertificateSyncService.shared.syncCurrentCertificate(from: state)
 
+        // Honest reporting: nothing here issues a replacement certificate — a free
+        // Apple ID certificate can only be re-created by signing in again, and a paid
+        // one is replaced at the CA. The certificates in `due` are *flagged*, not
+        // renewed, so the result must not claim otherwise. These are notes for the
+        // user, not run failures: the background work completed, so the task itself
+        // succeeded (iOS schedules struggling tasks less often).
+        var notes: [String] = []
         if !needsInteraction.isEmpty {
-            failures.append("\(needsInteraction.count) Apple ID certificate(s) need you to sign in again.")
+            notes.append("\(needsInteraction.count) Apple ID certificate(s) need you to sign in again.")
+        }
+        if !due.isEmpty {
+            notes.append("\(due.count) certificate(s) expire within \(Self.renewalThresholdDays) days; "
+                         + "re-import or re-create them before they lapse.")
         }
 
-        lastResult = failures.isEmpty
-            ? (due.isEmpty ? "Refreshed certificate mirror." : "Renewed \(due.count) certificate(s).")
-            : failures.joined(separator: " ")
+        lastResult = (failures + notes).isEmpty
+            ? "Refreshed certificate mirror."
+            : (failures + notes).joined(separator: " ")
 
         return failures.isEmpty
     }

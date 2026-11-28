@@ -42,12 +42,23 @@
 // Reached through HEADER_SEARCH_PATHS ("$(SRCROOT)/Engines/KlyxCoreC/include").
 #include "sayo.h"
 
+// ---- Engines/KlyxSignerUI: pairing tunnel -----------------------------------
+// Declaration-only; the link is satisfied by KlyxSign/Services/SayoIdevStubs.c
+// until a real libsayoidev.a is provided (see that file's header).
+#include "sayoidev.h"
+
 // ---- Engines/KlyxSandbox: runtime -------------------------------------------
 #include "LCSharedUtils.h"
 #include "LCMachOUtils.h"
 #include "utils.h"
 #include "Localization.h"
 #include "LivePlugInSupport/LivePlugInServer.h"
+
+// The guest dispatcher, defined in LiveContainer/LCBootstrap.m (compiled into
+// this target). Upstream reaches it with dlsym from LiveContainer/main.c, which
+// project.yml excludes because it is a competing main(); the host calls it
+// directly before its own UI starts (KlyxSignApp.main).
+int LiveContainerMain(int argc, char *argv[]);
 
 // ---- Engines/KlyxSandbox: SwiftUI model layer -------------------------------
 #include "Models/LCAppInfo.h"

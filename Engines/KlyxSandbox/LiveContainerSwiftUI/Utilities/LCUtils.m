@@ -97,6 +97,14 @@
     static BOOL loaded = NO;
     if (loaded) return;
 
+    // KlyxSign links ZSigner statically (KlyxSign/Services/KlyxSignerShim.m); there
+    // is no ZSign.dylib to dlopen. When the class is already present the signer is
+    // ready and this must succeed, or every sign/check call fails before reaching it.
+    if (NSClassFromString(@"ZSigner")) {
+        loaded = YES;
+        return;
+    }
+
     void* handle = dlopen("@executable_path/Frameworks/ZSign.dylib", RTLD_GLOBAL);
     const char* dlerr = dlerror();
     if (!handle || (uint64_t)handle > 0xf00000000000) {
@@ -129,7 +137,7 @@
 }
 
 + (NSProgress *)signAppBundleWithZSign:(NSURL *)path completionHandler:(void (^)(BOOL success, NSError *error))completionHandler {
-    NSError *error;
+    NSError *error = nil;
 
     // use zsign as our signer~
     // Load libraries from Documents, yeah
@@ -148,7 +156,7 @@
 }
 
 + (NSProgress *)signFilesWithZSignWithURLs:(NSArray<NSURL*>*)urls completionHandler:(void (^)(BOOL success, NSError *error))completionHandler {
-    NSError *error;
+    NSError *error = nil;
     [self loadStoreFrameworksWithError2:&error];
     if (error) {
         completionHandler(NO, error);
@@ -164,7 +172,7 @@
 }
 
 + (NSString*)getCertTeamIdWithKeyData:(NSData*)keyData password:(NSString*)password {
-    NSError *error;
+    NSError *error = nil;
     [self loadStoreFrameworksWithError2:&error];
     if (error) {
         return nil;
@@ -174,7 +182,7 @@
 }
 
 + (int)validateCertificateWithCompletionHandler:(void(^)(int status, NSDate *expirationDate, NSString *organizationalUnitName, NSString *error))completionHandler {
-    NSError *error;
+    NSError *error = nil;
     NSData *certData = [LCUtils certificateData];
     if (error) {
         return -6;

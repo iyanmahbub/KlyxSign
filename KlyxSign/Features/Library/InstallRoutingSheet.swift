@@ -4,13 +4,17 @@
 //
 //  Confirms SmartInstallRouter's decision and starts the job.
 //
-//  First attempt at this file kept the vendored HTTP server and HTTPS listener in its
-//  imports. It is now dependency-free on purpose (Foundation + SwiftUI), which is
-//  also what lets the sheet be previewed in isolation.
+//  Dependency-free on purpose (Foundation + SwiftUI): the sheet receives plain
+//  closures (`InstallActions`) from the composition layer, so it can be
+//  previewed in isolation and the arch checker has nothing to catch. What the
+//  two buttons DO differs by the router's decision and is not faked here:
 //
-//  The two buttons reflect what the engine can actually do today (see README, "Known
-//  gaps"): installing goes through `SigningEngineService`, which reports
-//  `isReady == false` and says why. Nothing here pretends otherwise.
+//    * "Add to Containers" unpacks the IPA and registers the .app as a guest
+//      that runs inside KlyxSign (no SpringBoard install, no profile expiry).
+//    * "Sign & Install" signs the IPA with the mirrored certificate and installs
+//      it to the home screen — over the pairing tunnel for free Apple ID
+//      profiles, over the air otherwise (the same split the Signed library
+//      makes; see Services/SpringBoardInstallService).
 //
 
 import SwiftUI
@@ -30,6 +34,7 @@ struct RouteDecision: Identifiable, Hashable {
     var mode: Mode
     var displayName: String
     var bundleID: String
+    var version: String
     var hasPush: Bool
     var hasExtensions: Bool
     var reasons: [String]
@@ -42,16 +47,28 @@ struct RouteDecision: Identifiable, Hashable {
     }
 }
 
+/// The mode-specific work, supplied by the composition layer (KlyxRootView).
+/// Closures, not protocols: the sheet is a leaf view and needs no substitution.
+struct InstallActions {
+    /// Unpacks the IPA and registers the guest; returns an outcome line.
+    var addToContainers: (URL) async throws -> String
+    /// Signs and installs to SpringBoard; `onProgress` reports (fraction 0...1, stage).
+    var signAndInstall: (URL, _ onProgress: @escaping (Double, String) -> Void) async throws -> String
+}
+
 struct InstallRoutingSheet: View {
     let plan: RouteDecision
     let ipa: URL?
-    /// Passed in, not read from a singleton: the sheet is also used from previews.
-    let onSign: (URL) async throws -> URL
+    /// Live tunnel progress from the workspace (set while a `klyxsign://install`
+    /// job runs elsewhere); the sheet's own runs report through `onProgress`.
+    let installProgress: (percent: Int, stage: String)?
+    let actions: InstallActions
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var deps: DependencyContainer
     @State private var running = false
     @State private var progress: Double?
+    @State private var progressStage: String?
     @State private var outcome: String?
 
     var body: some View {
@@ -60,6 +77,9 @@ struct InstallRoutingSheet: View {
                 Section {
                     LabeledContent("App", value: plan.displayName)
                     LabeledContent("Bundle ID", value: plan.bundleID)
+                    if !plan.version.isEmpty {
+                        LabeledContent("Version", value: plan.version)
+                    }
                     LabeledContent("Detected mode") {
                         Text(plan.mode.title)
                             .fontWeight(.semibold)
@@ -83,9 +103,25 @@ struct InstallRoutingSheet: View {
                 }
 
                 if let progress {
-                    Section("Signing") {
+                    Section(plan.mode == .container ? "Installing" : "Signing & installing") {
                         ProgressView(value: progress) {
                             Text("\(Int(progress * 100))%")
+                        }
+                        if let progressStage, !progressStage.isEmpty {
+                            Text(progressStage)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else if let installProgress {
+                    Section("Installing") {
+                        ProgressView(value: Double(installProgress.percent) / 100) {
+                            Text("\(installProgress.percent)%")
+                        }
+                        if !installProgress.stage.isEmpty {
+                            Text(installProgress.stage)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -132,10 +168,22 @@ struct InstallRoutingSheet: View {
             return
         }
         running = true
-        defer { running = false }
+        progress = 0
+        defer {
+            running = false
+            progress = nil
+            progressStage = nil
+        }
         do {
-            let output = try await onSign(ipa)
-            outcome = "Signed \(output.lastPathComponent)."
+            switch plan.mode {
+            case .container:
+                outcome = try await actions.addToContainers(ipa)
+            case .springboard:
+                outcome = try await actions.signAndInstall(ipa) { fraction, stage in
+                    progress = fraction
+                    progressStage = stage
+                }
+            }
         } catch {
             outcome = error.localizedDescription
         }

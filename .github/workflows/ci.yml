@@ -99,6 +99,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # klyx-prepare.sh renders the brand icon and render-icon.py imports PIL.
+      # Without pillow the render step silently falls back to "no icon", which is
+      # exactly the failure mode this workflow exists to catch.
+      - name: Install Python dependencies
+        run: python3 -m pip install pillow
+
       # Before prepare, prove every delta to the vendored trees is scripted.
       #
       # Engines/ is checked in verbatim from upstream, so the only legitimate way
@@ -440,9 +446,27 @@ jobs:
           # A new file under KlyxSign/ or Platform/ that no target compiles is invisible:
           # the build stays green and the feature is silently missing. Catch it here.
           python3 - <<'PY'
-          import subprocess, yaml, os
+          import subprocess, yaml, os, re
           d = yaml.safe_load(open('project.yml'))
           claimed = set()
+
+          def is_excluded(rel, base, patterns):
+              # project.yml excludes are xcodegen globs relative to the source
+              # path: `**` crosses directories, `*` does not. A trailing `/**`
+              # also covers the directory itself.
+              sub = rel[len(base) + 1:] if rel.startswith(base + '/') else rel
+              for pat in patterns:
+                  rx = re.escape(pat)
+                  rx = rx.replace(r'\*\*/', '(?:.*/)?')
+                  rx = rx.replace(r'\*\*', '.*')
+                  rx = rx.replace(r'\*', '[^/]*')
+                  rx = rx.replace(r'\?', '[^/]')
+                  if re.fullmatch(rx, sub):
+                      return True
+                  if pat.endswith('/**') and (sub == pat[:-3] or sub.startswith(pat[:-2])):
+                      return True
+              return False
+
           for name, t in d['targets'].items():
               for src in t.get('sources', []):
                   path = src['path'] if isinstance(src, dict) else src
@@ -459,6 +483,8 @@ jobs:
                               continue
                           rel = os.path.join(dirpath, f).replace(os.sep, '/')
                           if not any(rel.startswith(p) for p in ('KlyxSign', 'Platform', 'KlyxSignTests')):
+                              continue
+                          if excludes and is_excluded(rel, path, excludes):
                               continue
                           claimed.add(rel)
           missing = []
@@ -499,6 +525,10 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      # prepare renders the brand icon via render-icon.py, which imports PIL.
+      - name: Install Python dependencies
+        run: python3 -m pip install pillow
+
       - name: Prepare vendored trees
         run: ./Tools/klyx-prepare.sh
 
@@ -529,6 +559,28 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      # The unit tests were compiled but never executed anywhere: this is the
+      # first place KlyxSignTests actually runs. Simulator, unsigned, Debug.
+      - name: Test on the iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project KlyxSign.xcodeproj \
+            -scheme KlyxSign \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+            -derivedDataPath build-test \
+            CODE_SIGNING_ALLOWED=NO \
+            test \
+            | xcpretty || xcodebuild \
+            -project KlyxSign.xcodeproj \
+            -scheme KlyxSign \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+            -derivedDataPath build-test \
+            CODE_SIGNING_ALLOWED=NO \
+            test
 
       - name: Package unsigned IPA
         run: |

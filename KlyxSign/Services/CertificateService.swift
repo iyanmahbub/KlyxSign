@@ -35,7 +35,9 @@ final class CertificateService: CertificatePort {
 
         let completed = await BackgroundRenewalService.shared.renewIfNeeded()
 
-        // Re-read after the sweep: renewal can revoke and replace entries.
+        // Re-read after the sweep: renewal can revoke and replace entries. `renewed`
+        // counts certificates that actually left the due set — the sweep flags the
+        // rest instead of pretending to have replaced them.
         let stillDue = state.certificates.filter {
             $0.daysLeft <= BackgroundRenewalService.renewalThresholdDays && !$0.fromAppleID
         }
@@ -44,6 +46,7 @@ final class CertificateService: CertificatePort {
         return RenewalReport(checked: all.count,
                              renewed: renewed,
                              needsInteraction: needsUser,
+                             expiringSoon: stillDue.count,
                              failures: completed ? [] : [BackgroundRenewalService.shared.lastResult ?? "Renewal failed."])
     }
 

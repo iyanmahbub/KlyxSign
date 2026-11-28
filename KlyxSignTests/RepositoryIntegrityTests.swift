@@ -101,8 +101,9 @@ final class RepositoryIntegrityTests: XCTestCase {
         let lcUtils = try read("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.m")
         let shim = try read("KlyxSign/Services/KlyxSignerShim.m")
 
-        // Every [ZSigner ...] selector in LCUtils.m must appear in the shim.
-        let pattern = "\\[ZSigner\\s+([a-zA-Z]+)"
+        // Every ZSigner selector invoked in LCUtils.m must appear in the shim.
+        // Call sites use both `[ZSigner ...]` and `[NSClassFromString(@"ZSigner") ...]`.
+        let pattern = "\\[(?:NSClassFromString\\(@\"ZSigner\"\\)|ZSigner)\\s+([a-zA-Z]+)"
         let regex = try NSRegularExpression(pattern: pattern)
         let range = NSRange(lcUtils.startIndex..., in: lcUtils)
         let selectors = Set(regex.matches(in: lcUtils, range: range).compactMap { match -> String? in
@@ -128,6 +129,7 @@ final class RepositoryIntegrityTests: XCTestCase {
             "Engines/KlyxSandbox",
             "Engines/KlyxSandbox/LiveContainer",
             "Engines/KlyxSandbox/LiveContainerSwiftUI",
+            "Engines/KlyxSignerUI/Sources",
         ]
 
         let pattern = "#(?:include|import)\\s+\"([^\"]+)\""

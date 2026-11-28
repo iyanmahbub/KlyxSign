@@ -25,8 +25,9 @@
 #
 #   * Engines/KlyxIdev is NOT built by XcodeGen. It is a Rust staticlib whose
 #     dependency is fetched by git (see its Cargo.toml), so it cannot be produced
-#     by an Xcode build phase offline. Pairing.swift's sayo_idev_* calls therefore
-#     need a prebuilt libsayoidev.a; see the note under OTHER_LDFLAGS.
+#     by an Xcode build phase offline. Pairing.swift's sayo_idev_* calls link
+#     against KlyxSign/Services/SayoIdevStubs.c (clear errors until a prebuilt
+#     libsayoidev.a is added); see the note under OTHER_LDFLAGS.
 # =============================================================================
 
 name: KlyxSign
@@ -320,6 +321,10 @@ targets:
           - "$(SRCROOT)/Engines/KlyxSandbox/ZSign"
           - "$(SRCROOT)/Engines/KlyxSandbox/litehook/src"
           - "$(SRCROOT)/Engines/KlyxSandbox/litehook/external/include"
+          # sayoidev.h (the pairing-tunnel C API Pairing.swift calls); the link is
+          # satisfied by KlyxSign/Services/SayoIdevStubs.c until a real libsayoidev.a
+          # is provided (see that file's header for the opt-in build).
+          - "$(SRCROOT)/Engines/KlyxSignerUI/Sources"
           - "$(SRCROOT)/KlyxSign/Services"
           - "$(SRCROOT)/KlyxSign/Shared"
 
@@ -332,8 +337,10 @@ targets:
         #   BackgroundTasks, UniformTypeIdentifiers -> auto-linked by Swift, but
         #   listed for clarity and for the ObjC side.
         # NOTE: -lsayoidev is intentionally absent: it is a Rust staticlib that is
-        # not vendored as a binary. Pairing.swift will not link until a prebuilt
-        # libsayoidev.a is placed in Engines/KlyxIdev/lib and added below.
+        # not vendored as a binary (CI rejects committed .a files). Pairing.swift's
+        # sayo_idev_* calls link against KlyxSign/Services/SayoIdevStubs.c, which
+        # fails every tunnel entry point with a clear error. To build with the real
+        # tunnel: see SayoIdevStubs.c (KLYX_IDEV + libsayoidev.a).
         OTHER_LDFLAGS:
           - "-lz"
           - "-lcompression"

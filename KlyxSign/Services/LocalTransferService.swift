@@ -56,7 +56,18 @@ final class LocalTransferService: ObservableObject {
     /// Called on the main actor for every accepted file.
     var onFileReceived: ((URL) -> Void)?
 
+    /// Continuations parked in `start()` until the listener reaches a terminal
+    /// state. NWListener starts asynchronously; returning before `.ready` made
+    /// `uploadURL` read as nil and callers throw "could not start" spuriously.
+    private var startWaiters: [CheckedContinuation<Void, Never>] = []
+
     private init() {}
+
+    private func resumeStartWaiters() {
+        let waiters = startWaiters
+        startWaiters.removeAll()
+        waiters.forEach { $0.resume() }
+    }
 
     var uploadURL: URL? {
         guard case let .running(port, token) = state else { return nil }
@@ -66,7 +77,16 @@ final class LocalTransferService: ObservableObject {
     // MARK: - Lifecycle
 
     func start() async {
-        guard case .stopped = state else { return }
+        switch state {
+        case .running:
+            return
+        case .starting:
+            // Someone else is already starting the listener; wait for their result.
+            await withCheckedContinuation { startWaiters.append($0) }
+            return
+        case .stopped, .failed:
+            break
+        }
         state = .starting
 
         token = Self.makeToken()
@@ -88,10 +108,13 @@ final class LocalTransferService: ObservableObject {
                     case .ready:
                         let actual = listener.port?.rawValue ?? Klyx.transferPort
                         self.state = .running(port: actual, token: self.token)
+                        self.resumeStartWaiters()
                     case let .failed(error):
                         self.state = .failed(error.localizedDescription)
+                        self.resumeStartWaiters()
                     case .cancelled:
                         self.state = .stopped
+                        self.resumeStartWaiters()
                     default:
                         break
                     }
@@ -106,8 +129,13 @@ final class LocalTransferService: ObservableObject {
 
             self.listener = listener
             listener.start(queue: queue)
+
+            // Park until `.ready`, `.failed` or `.cancelled` (whichever comes
+            // first) so callers observe a settled state, not `.starting`.
+            await withCheckedContinuation { startWaiters.append($0) }
         } catch {
             state = .failed(error.localizedDescription)
+            resumeStartWaiters()
         }
     }
 
@@ -117,6 +145,7 @@ final class LocalTransferService: ObservableObject {
         connections.forEach { $0.cancel() }
         connections.removeAll()
         state = .stopped
+        resumeStartWaiters()
     }
 
     // MARK: - Connection handling
@@ -307,21 +336,28 @@ struct HTTPRequest {
         let bodyStart = headerEnd.upperBound
         let available = data.distance(from: bodyStart, to: data.endIndex)
 
-        guard let lengthString = headers["content-length"], let length = Int(lengthString) else {
-            // No body expected (GET).
-            return HTTPRequest(method: String(requestLine[0]),
-                               path: String(requestLine[1]),
-                               headers: headers,
-                               body: Data())
+        // Content-Length delimits the body. A negative or unparseable value is a
+        // malformed request: treat the body as empty rather than crashing in
+        // `index(_:offsetBy:)`. With no Content-Length at all, the body is
+        // whatever follows the headers (this server answers one request per
+        // connection and closes, so connection-close is a real delimiter here).
+        let body: Data
+        if let lengthString = headers["content-length"] {
+            guard let length = Int(lengthString), length >= 0 else {
+                return HTTPRequest(method: String(requestLine[0]),
+                                   path: String(requestLine[1]),
+                                   headers: headers,
+                                   body: Data())
+            }
+            guard available >= length else { return nil }  // wait for the rest
+            body = Data(data[bodyStart..<data.index(bodyStart, offsetBy: length)])
+        } else {
+            body = Data(data[bodyStart...])
         }
-
-        guard available >= length else { return nil }  // wait for the rest
-
-        let body = data[bodyStart..<data.index(bodyStart, offsetBy: length)]
         return HTTPRequest(method: String(requestLine[0]),
                            path: String(requestLine[1]),
                            headers: headers,
-                           body: Data(body))
+                           body: body)
     }
 
     /// Extracts the first file part of a multipart/form-data body.

@@ -66,7 +66,8 @@ final class DependencyContainer: ObservableObject {
 
         let guardService = safeMode ?? SafeModeGuard.shared
         self.safeMode = guardService
-        self.signing = signing ?? SigningEngineService()
+        let resolvedSigning = signing ?? SigningEngineService()
+        self.signing = resolvedSigning
         self.containers = containers ?? ContainerRuntimeService(safeMode: guardService)
         self.transport = transport ?? DeviceTransportService()
         self.vault = vault ?? EncryptedVaultService()
@@ -79,6 +80,17 @@ final class DependencyContainer: ObservableObject {
         let resolvedTransport = self.transport
         self.deviceInstall = deviceInstall
             ?? DeviceInstallService(transport: resolvedTransport)
+
+        // Forward the engine's real progress to the Live Activity while a job is
+        // active — the concrete engine exposes the hook; a substituted port has none.
+        if let engine = resolvedSigning as? SigningEngineService {
+            engine.onProgress = { [weak self] fraction in
+                // Only intermediate progress: a 0 fraction would re-`begin` the
+                // activity that `report(job:, progress: 0)` already opened.
+                guard let self, let job = self.activeJob, fraction > 0 else { return }
+                self.report(job: job, progress: fraction)
+            }
+        }
     }
 
     /// Called once from the app delegate. Kept separate from `init` so the
@@ -88,6 +100,15 @@ final class DependencyContainer: ObservableObject {
         didStart = true
         BackgroundRenewalService.shared.register()
         BackgroundRenewalService.shared.schedule()
+        // Files uploaded over the local transfer listener land in Inbox/; route
+        // IPAs through the same import path AirDrop uses so they do not sit there
+        // unnoticed. Certificates keep their documented "nothing runs
+        // automatically" behaviour.
+        transport.setIncomingHandler { url in
+            let ext = url.pathExtension.lowercased()
+            guard ext == "ipa" || ext == "tipa" else { return }
+            NotificationCenter.default.post(name: .klyxIPAImported, object: url)
+        }
         Task { await certificates.refresh() }
     }
 

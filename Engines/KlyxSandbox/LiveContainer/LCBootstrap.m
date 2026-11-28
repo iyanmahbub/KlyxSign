@@ -935,6 +935,13 @@ int LiveContainerMain(int argc, char *argv[]) {
     }
     
     void *LiveContainerSwiftUIHandle = dlopen("@executable_path/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI", RTLD_LAZY);
+    if (!LiveContainerSwiftUIHandle) {
+        /* KlyxSign compiles the UI into the main binary instead of shipping
+           LiveContainerSwiftUI.framework (project.yml merges all three trees into
+           one target). Hand control back to the host entry point, which shows its
+           own UI -- the same way LiveContainerSwiftUIMain() would have. */
+        return 0;
+    }
     NSCAssert(LiveContainerSwiftUIHandle, @"%s", dlerror());
     
     if(sideStoreExist) {

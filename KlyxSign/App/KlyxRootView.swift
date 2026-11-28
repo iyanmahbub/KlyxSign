@@ -40,6 +40,7 @@ final class KlyxWorkspace: ObservableObject {
             decision = RouteDecision(mode: plan.mode == .container ? .container : .springboard,
                                      displayName: plan.displayName,
                                      bundleID: plan.bundleID,
+                                     version: plan.version,
                                      hasPush: plan.hasPush,
                                      hasExtensions: plan.hasExtensions,
                                      reasons: plan.reasons)
@@ -77,9 +78,58 @@ struct KlyxRootView: View {
                 .tag(KlyxTab.settings)
         }
         .sheet(item: $workspace.decision) { decision in
-            InstallRoutingSheet(plan: decision, ipa: workspace.pendingInstall) { ipa in
-                try await deps.signing.sign(ipa: ipa)
-            }
+            InstallRoutingSheet(
+                plan: decision,
+                ipa: workspace.pendingInstall,
+                installProgress: workspace.installProgress,
+                actions: InstallActions(
+                    addToContainers: { ipa in
+                        // Container guests are signed at launch (LCAppModel does it
+                        // before handing over); installing is unpack + register.
+                        deps.report(job: .install, progress: 0, subject: decision.displayName)
+                        do {
+                            let guest = try await deps.containers.importGuest(from: ipa)
+                            deps.report(job: nil, progress: 1, status: "Added to Containers")
+                            return "\(guest.displayName) now runs inside KlyxSign. Find it in Containers."
+                        } catch {
+                            deps.report(job: nil, progress: 1, status: "Failed")
+                            throw error
+                        }
+                    },
+                    signAndInstall: { ipa, onProgress in
+                        deps.report(job: .sign, progress: 0, subject: decision.displayName)
+                        let signed: URL
+                        do {
+                            signed = try await deps.signing.sign(ipa: ipa)
+                        } catch {
+                            deps.report(job: nil, progress: 1, status: "Failed")
+                            throw error
+                        }
+                        deps.report(job: .install, progress: 0, subject: decision.displayName)
+                        do {
+                            let message = try await SpringBoardInstallService.shared.install(
+                                signedIPA: signed,
+                                name: decision.displayName,
+                                bundleID: decision.bundleID,
+                                version: decision.version
+                            ) { percent, stage in
+                                workspace.installProgress = (percent, stage)
+                                let fraction = Double(percent) / 100
+                                onProgress(fraction, stage)
+                                if percent > 0 {
+                                    deps.report(job: .install, progress: fraction,
+                                                subject: decision.displayName, status: stage)
+                                }
+                            }
+                            deps.report(job: nil, progress: 1, status: "Installed")
+                            return message
+                        } catch {
+                            deps.report(job: nil, progress: 1, status: "Failed")
+                            throw error
+                        }
+                    }
+                )
+            )
         }
         .alert("Could not read that IPA",
                isPresented: Binding(get: { workspace.routerError != nil },

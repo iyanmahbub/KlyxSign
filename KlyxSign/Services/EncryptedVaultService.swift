@@ -154,7 +154,7 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
     private let loadSources: () -> [Payload.SourceRecord]
     private let loadTweaks: () -> [String]
     private let loadCertificates: () -> [Payload.CertificateRecord]
-    private let applySources: ([Payload.SourceRecord]) -> Void
+    private let applySources: ([Payload.SourceRecord]) async -> Void
     private let applyTweaks: ([String]) -> Void
 
     @Published private(set) var lastExport: (url: URL, bytes: Int)?
@@ -184,8 +184,11 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
             }
         }
         self.applySources = applySources ?? { records in
+            // Awaited, sequential: `restore` must not report success before the
+            // sources have actually landed. The earlier detached `Task {}` calls
+            // raced the report and could not surface failures.
             for record in records where !state.sources.contains(where: { $0.url == record.url }) {
-                Task { await state.addSource(record.url) }
+                await state.addSource(record.url)
             }
         }
         self.applyTweaks = applyTweaks ?? { _ in
@@ -251,11 +254,11 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
     func restore(from archive: URL, password: String) async throws -> VaultRestoreReport {
         guard !password.isEmpty else { throw VaultError.emptyPassword }
         let data = try Data(contentsOf: archive)
-        return try restore(archiveData: data, password: password)
+        return try await restore(archiveData: data, password: password)
     }
 
     /// Split out so a test can feed bytes without touching the file system.
-    func restore(archiveData data: Data, password: String) throws -> VaultRestoreReport {
+    func restore(archiveData data: Data, password: String) async throws -> VaultRestoreReport {
         guard data.count >= Self.headerLength else { throw VaultError.truncated }
         guard data.prefix(Self.magic.count) == Self.magic else { throw VaultError.badMagic }
 
@@ -304,10 +307,21 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
             throw VaultError.wrongPasswordOrCorrupt
         }
 
-        applySources(payload.sources)
+        await applySources(payload.sources)
         applyTweaks(payload.tweaks)
 
+        // Report what actually landed, not what the archive claimed: adding a
+        // source can fail, and `loadSources` observes the applied state in both
+        // the real service and injected test closures.
+        let present = loadSources()
+        let restored = payload.sources.filter { record in
+            present.contains(where: { $0.url == record.url })
+        }.count
+
         var skipped: [String] = []
+        if restored < payload.sources.count {
+            skipped.append("\(payload.sources.count - restored) source(s) could not be added.")
+        }
         if !payload.tweaks.isEmpty {
             skipped.append("\(payload.tweaks.count) tweak file(s) are listed but not included; "
                            + "re-add the .dylib/.deb files to the Tweaks folder.")
@@ -317,7 +331,7 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
                            + "re-import each .p12 to sign with them.")
         }
 
-        let report = VaultRestoreReport(sources: payload.sources.count,
+        let report = VaultRestoreReport(sources: restored,
                                         tweaks: payload.tweaks.count,
                                         certificates: payload.certificates.count,
                                         skipped: skipped)

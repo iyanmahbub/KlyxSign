@@ -36,8 +36,11 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
         }
         await state.addSource(normalised)
         // AppState reports failures through `busy`/alerts; a source that did not appear
-        // is the observable failure here.
-        if !state.sources.contains(where: { $0.url == trimmed }) {
+        // is the observable failure here. Compare against what was *stored* — the
+        // normalised URL — not the raw input: a schemeless `repo.example.com` is saved
+        // as `https://repo.example.com`, and matching on the raw string would reject a
+        // source that was in fact added successfully.
+        if !state.sources.contains(where: { $0.url == normalised }) {
             throw CatalogError.rejected(trimmed)
         }
     }
