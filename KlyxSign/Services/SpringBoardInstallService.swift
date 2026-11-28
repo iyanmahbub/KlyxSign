@@ -38,7 +38,9 @@ final class SpringBoardInstallService {
         // iOS refuses to replace the app serving an OTA install; the vendored
         // installer checks this and explains it, so let it.
         let fm = FileManager.default
-        let size = (try? fm.attributesOfItem(atPath: ipa.path)[.size] as? NSNumber)?.int64Value ?? 0
+        // The attribute value is bridged from NSNumber; `as? Int64` does the
+        // conversion without naming the Objective-C type (legacy_objc_type).
+        let size = (try? fm.attributesOfItem(atPath: ipa.path)[.size]) as? Int64 ?? 0
         let viaAppleID = state.selectedCertificate?.fromAppleID ?? false
         let record = SignedApp(id: UUID(),
                                libraryID: nil,
