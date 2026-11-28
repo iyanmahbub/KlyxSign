@@ -524,9 +524,19 @@ jobs:
           {
             echo "## SwiftLint"
             echo '```'
-            cat "$RUNNER_TEMP/swiftlint-out" | grep -v "^Linting '" || true
+            grep -v "^Linting '" "$RUNNER_TEMP/swiftlint-out" || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          # Annotate each violation at its position. The checks API caps stored
+          # annotations at ten, so progress chatter is not annotated and the full
+          # report additionally rides in the first annotation.
+          violations="$(grep -E ':[0-9]+:[0-9]+: (warning|error):' "$RUNNER_TEMP/swiftlint-out" || true)"
+          echo "::error title=SwiftLint::$(echo "$violations" | grep -c ':' || true) violation(s). Full report: job summary. $(echo "$violations" | head -9 | tr '\n' ' | ')"
+          while IFS= read -r line; do
+            if [[ "$line" =~ ^([^:]+):([0-9]+):([0-9]+):\ (warning|error):\ (.*)$ ]]; then
+              echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[5]}"
+            fi
+          done <<< "$violations"
           while IFS= read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/swiftlint-error"
           exit "$status"
 
