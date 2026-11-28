@@ -129,10 +129,24 @@
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- Needed for the manual Anisette server setting and arbitrary repo URLs,
-		     which KlyxSignerUI already treats as user-supplied (see SettingsView). -->
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
+		<!-- Cleartext is allowed only where the app genuinely uses it.
+
+		     NSAllowsLocalNetworking covers the two LAN paths: the Wi-Fi uploader
+		     (http://klyxsign.local:8080, see LocalTransferService) and the on-device
+		     install server (http://127.0.0.1:PORT, see Installer.swift). Both are
+		     plain HTTP by design; they serve a phone from a browser on the same
+		     network, and there is no certificate story for a .local name.
+
+		     NSAllowsArbitraryLoads is deliberately NOT set. It disabled ATS for every
+		     destination the app ever contacted, including App Store endpoints and
+		     user-supplied repository URLs, which is far wider than anything here
+		     needs. A repository URL that a user enters as http:// now fails with a
+		     clear ATS error. That is the intended trade: the app tells people to use
+		     https://, which every public AltStore/SideStore repository does.
+
+		     If a specific plain-HTTP host ever has to be supported, add it under
+		     NSExceptionDomains with NSExceptionAllowsInsecureHTTPLoads rather than
+		     re-enabling arbitrary loads. -->
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
