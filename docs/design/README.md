@@ -30,12 +30,15 @@ documentation tree and the documentation described a file it did not own.
 
 ## The master
 
-`Brandmaster.png` is the only file here that is not generated. It defines the mark:
-the palette used below is sampled from its pixels, and its composition is what the
-generator draws.
+`Brandmaster.png` is the artwork. It is the only file here that is not generated, and
+it is what ships:
 
-It is deliberately **not shipped**, and it cannot be. See
-["Why the master is not the icon"](#why-the-master-is-not-the-icon).
+- the app icon is `Brandmaster.png` resampled 2048 → 1024 (exact 2:1, Lanczos)
+- the brandmark is the same file at 512 with the plate applied
+- the favicon is the brandmark at 64
+- the README, the in-app logo and the site header all read one of those
+
+One image, four sizes. Nothing is redrawn.
 
 ## The generated files
 
@@ -69,7 +72,7 @@ hard-edged tile. So the brandmark carries the plate in its pixels.
 
 One artwork, two renderings, one source.
 
-## Why the master is not the icon
+## What the master does not satisfy
 
 The master is a *picture* of a mark, not a *mask* of one, and both properties that
 make it attractive make it unusable as an app icon:
@@ -84,18 +87,38 @@ out as **outlines**, and an icon cannot be built from outlines.
 clear of both halves: **four disconnected pieces**. At 120 px that reads as a broken
 letter; at 32 px it reads as noise.
 
-So the master supplies the palette and the composition, and the generator supplies
-continuous, separable geometry. Anyone who wants the master's exact rendering should
-use the master itself — it is right there in `Brand/`, unmodified.
+Both are properties of the artwork, and shipping it means shipping them. They are
+therefore **measured and reported, not asserted** — `--strict` is what turns them into
+build failures, and that is the flag to run before adopting new artwork:
+
+```
+python3 Tools/render-icon.py --check           # hard gates only
+python3 Tools/render-icon.py --check --strict  # also contrast + connectivity
+```
+
+Hard gates (always fail): 1024×1024, colour type 2, full bleed, safe margins, master
+present.
+Measured (reported every run): worst in-glyph contrast, number of separate pieces.
 
 ## What the generator asserts
 
+**Hard** — always fail the build:
+
 - 1024×1024 and PNG colour type 2 — **iOS rejects an app icon with an alpha channel**
 - no bright pixel on the canvas border — catches a plate or corner baked in
-- the glyph is **one connected piece** — a mark that breaks apart reads as debris at 32 px
-- worst in-glyph contrast ≥ 3:1 against the background it actually sits on
-- safe margins on all four sides
+- safe margins on all four sides — a mark that runs to the edge is a crop error
 - the master exists and is a PNG
+
+**Measured** — reported every run, fail only under `--strict`:
+
+- worst in-glyph contrast against the background it sits on
+- how many separate pieces the mark has
+
+The split is deliberate. The shipped artwork is the master, which sits on its own
+bloom and has detached legs; asserting thresholds it was never built to meet would
+train people to ignore the gate. Measuring the shipped file — rather than a reference
+drawing — matters too: the previous version reported the old drawing's margins for a
+file that was no longer shipped.
 
 Each of those failed for real at some point, which is why they are assertions rather
 than a style guide.

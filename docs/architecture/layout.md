@@ -52,8 +52,11 @@ does contain one file.
 │           ├── AppIcon1024.png   generated · square, full bleed, opaque
 │           └── Brandmark.png     generated · plate baked in
 │
-├── Platform/                 platform-specific targets, deliberately outside the app
-│   └── KlyxSignLiveActivity/ WidgetKit extension: Info.plist, entitlements, sources
+├── Platform/                 the Live Activity extension target's root
+│   ├── KlyxSignLiveActivity.swift   WidgetKit extension
+│   ├── KlyxJobAttributes.swift      shared contract (compiled into both targets)
+│   ├── Info.plist · KlyxSignLiveActivity.entitlements
+│   └── README.md
 │
 ├── Engines/                  vendored upstream, verbatim — do not reorganise
 │   ├── KlyxSandbox/          guest sandbox (LiveContainer)
@@ -101,10 +104,13 @@ tree.
 it would break the "re-vendored trees must be reproducible" check in CI and detach the
 code from the attribution in `NOTICE`.
 
-**`Platform/` holds targets that are not the app.** The Live Activity extension has
-its own `Info.plist`, entitlements and import allowlist, enforced by
-`Tools/klyx-arch-check.py`. Moving it under `KlyxSign/` would let app-level rules
-leak into an extension that cannot use them.
+**`Platform/` is a target root, like `KlyxSign/` is the app's.** The extension's
+sources, `Info.plist` and entitlements sit directly in it — there is no
+per-extension subfolder. `project.yml` declares `path: Platform`
+for that target, and `Tools/klyx-arch-check.py` asserts both directions: everything
+the target compiles lives under `Platform/`, and every `.swift` under `Platform/` is
+compiled by it. That second assertion is the important one, because a file that drifts
+out of a target's source path is not a build warning — it is silently not compiled.
 
 ## Checking it
 

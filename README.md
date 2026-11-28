@@ -95,7 +95,7 @@ in the routing sheet.
 
 Download, signing and renewal progress on the **Lock Screen** and **Dynamic
 Island** (iOS 16.1+). Isolated in its own extension target under
-`Platform/KlyxSignLiveActivity`, with an enforced import allowlist.
+`Platform/`, with an enforced import allowlist.
 
 ### 🌐 Repository feed
 

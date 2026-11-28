@@ -253,7 +253,7 @@ targets:
       # Compiled into BOTH this target and KlyxSignLiveActivity: ActivityKit
       # requires the same ActivityAttributes declaration on both sides, and a
       # widget extension is not importable from the app.
-      - path: Platform/KlyxSignLiveActivity/KlyxJobAttributes.swift
+      - path: Platform/KlyxJobAttributes.swift
 
     # ---- KlyxSign: our own resources -------------------------------------
       # One asset catalog for the whole app. An .xcassets is a single file
@@ -391,11 +391,11 @@ targets:
         codeSign: false
 
   # ===========================================================================
-  #  Platform/KlyxSignLiveActivity -- WidgetKit extension (Lock Screen + Island)
+  #  Platform/ -- WidgetKit extension (Lock Screen + Island)
   # ===========================================================================
   # Separate target on purpose: a Live Activity has to be declared by a widget
   # extension, and keeping it out of the app means the app's entitlements do not
-  # grow an ActivityKit capability. See Platform/KlyxSignLiveActivity/README.md.
+  # grow an ActivityKit capability. See Platform/README.md.
   KlyxSignLiveActivity:
     type: app-extension
     platform: iOS
@@ -404,7 +404,8 @@ targets:
     # installs and registers no activity.
     deploymentTarget: "16.0"
     sources:
-      - path: Platform/KlyxSignLiveActivity
+      # Platform/ is the extension target's root, the way KlyxSign/ is the app's.
+      - path: Platform
         excludes:
           - "README.md"
           - "Info.plist"
@@ -413,9 +414,9 @@ targets:
       base:
         PRODUCT_NAME: KlyxSignLiveActivity
         PRODUCT_BUNDLE_IDENTIFIER: com.klyxsign.app.liveactivity
-        INFOPLIST_FILE: Platform/KlyxSignLiveActivity/Info.plist
+        INFOPLIST_FILE: Platform/Info.plist
         GENERATE_INFOPLIST_FILE: "NO"
-        CODE_SIGN_ENTITLEMENTS: Platform/KlyxSignLiveActivity/KlyxSignLiveActivity.entitlements
+        CODE_SIGN_ENTITLEMENTS: Platform/KlyxSignLiveActivity.entitlements
         SKIP_INSTALL: "YES"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"

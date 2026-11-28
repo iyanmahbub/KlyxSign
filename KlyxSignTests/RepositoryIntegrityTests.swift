@@ -581,28 +581,28 @@ final class RepositoryIntegrityTests: XCTestCase {
         XCTAssertTrue(yml.contains("KlyxSignLiveActivity:"), "the extension target must be declared")
         XCTAssertTrue(yml.contains("PRODUCT_BUNDLE_IDENTIFIER: com.klyxsign.app.liveactivity"),
                       "the extension bundle id must be com.klyxsign.app.liveactivity")
-        XCTAssertTrue(yml.contains("com.apple.widgetkit-extension") || exists("Platform/KlyxSignLiveActivity/Info.plist"),
+        XCTAssertTrue(yml.contains("com.apple.widgetkit-extension") || exists("Platform/Info.plist"),
                       "the extension must declare the widgetkit extension point")
         XCTAssertTrue(yml.contains("- target: KlyxSignLiveActivity"),
                       "the app must embed the extension; without it no Live Activity can start")
     }
 
     func testLiveActivityExtensionPointIsWidgetKit() throws {
-        let plist = try read("Platform/KlyxSignLiveActivity/Info.plist")
+        let plist = try read("Platform/Info.plist")
         XCTAssertTrue(plist.contains("com.apple.widgetkit-extension"))
         XCTAssertFalse(plist.contains("NSExtensionPrincipalClass"),
                        "WidgetKit extensions are driven by @main on a WidgetBundle")
     }
 
     func testLiveActivitySharesTheAppGroup() throws {
-        let entitlements = try read("Platform/KlyxSignLiveActivity/KlyxSignLiveActivity.entitlements")
+        let entitlements = try read("Platform/KlyxSignLiveActivity.entitlements")
         XCTAssertTrue(entitlements.contains("group.com.klyxsign.app"),
                       "the extension must share the app group declared in Config/KlyxSign.entitlements")
     }
 
     func testSharedAttributesFileIsCompiledIntoBothTargets() throws {
         let yml = try read("project.yml")
-        let shared = "Platform/KlyxSignLiveActivity/KlyxJobAttributes.swift"
+        let shared = "Platform/KlyxJobAttributes.swift"
         XCTAssertTrue(yml.contains(shared), "the attributes type must be listed for shared compilation")
         // ActivityKit needs the same declaration on both sides; the app cannot import the
         // extension, so the file has to be inside the app target's source list.

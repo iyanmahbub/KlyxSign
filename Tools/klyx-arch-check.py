@@ -443,7 +443,7 @@ def check_live_activity_wiring(failures: list[str]) -> int:
                         "Activity.request fails at runtime with no build error")
 
     # 2. The extension declares the widgetkit point and does not claim a principal class.
-    ext_plist_path = os.path.join(ROOT, "Platform/KlyxSignLiveActivity/Info.plist")
+    ext_plist_path = os.path.join(ROOT, "Platform/Info.plist")
     ext = plistlib.load(open(ext_plist_path, "rb"))
     checked += 1
     point = ext.get("NSExtension", {}).get("NSExtensionPointIdentifier")
@@ -461,7 +461,7 @@ def check_live_activity_wiring(failures: list[str]) -> int:
     ).get("com.apple.security.application-groups", [])
     ext_groups = plistlib.load(
         open(os.path.join(ROOT,
-                          "Platform/KlyxSignLiveActivity/KlyxSignLiveActivity.entitlements"), "rb")
+                          "Platform/KlyxSignLiveActivity.entitlements"), "rb")
     ).get("com.apple.security.application-groups", [])
     swift_group = re.search(r'appGroupID = "([^"]+)"',
                             open(os.path.join(ROOT, "KlyxSign/Shared/KlyxEnvironment.swift"),
@@ -479,7 +479,7 @@ def check_live_activity_wiring(failures: list[str]) -> int:
     #    a reach into the app's Services/App/Features layers, which do not exist on that
     #    side of the module boundary. A stray import here is a build failure at best and
     #    a broken extension at runtime at worst.
-    ext_dir = os.path.join(ROOT, "Platform/KlyxSignLiveActivity")
+    ext_dir = os.path.join(ROOT, "Platform")
     allowed = {"ActivityKit", "SwiftUI", "WidgetKit", "Foundation", "CoreGraphics"}
     for name in sorted(os.listdir(ext_dir)):
         if not name.endswith(".swift"):
@@ -492,14 +492,37 @@ def check_live_activity_wiring(failures: list[str]) -> int:
                     f"live-activity: {name} imports {module}; the extension may only use "
                     f"{sorted(allowed)} so it stays independent of the app target")
 
-    # Nothing outside the extension's own directory may be pulled into its target, other
-    # than the shared attributes file named in project.yml.
+    # The extension's target is rooted at Platform/ itself, so every source it compiles
+    # must live under that directory. This is the assertion that catches a file moved
+    # out of the extension's root: it would simply stop being compiled.
     ext_target = yaml_target_sources("KlyxSignLiveActivity")
+    if not ext_target:
+        failures.append("live-activity: target declares no sources")
     for path in ext_target:
-        if not (path.startswith("Platform/KlyxSignLiveActivity")
-                or path == "Platform/KlyxSignLiveActivity/KlyxJobAttributes.swift"):
+        if not (path == "Platform" or path.startswith("Platform/")):
             failures.append(f"live-activity: target compiles {path}, which is outside "
-                            f"Platform/KlyxSignLiveActivity")
+                            f"Platform/")
+
+    # The inverse, and the one that matters: every Swift file under Platform/ must be
+    # covered by the target. A file that drifts out of the target's source path is not
+    # a warning at build time -- it is simply not compiled, so the feature disappears
+    # while the build stays green. That is exactly what happened when
+    # KlyxSignLiveActivity.swift was moved to Platform/ while the target still pointed
+    # at the old subfolder.
+    covered = set()
+    for path in ext_target:
+        if path.endswith(".swift"):
+            covered.add(path)
+        elif os.path.isdir(os.path.join(ROOT, path)):
+            for root, _, files in os.walk(os.path.join(ROOT, path)):
+                for f in files:
+                    if f.endswith(".swift"):
+                        covered.add(os.path.relpath(os.path.join(root, f), ROOT))
+    for rel in swift_files("Platform"):
+        if rel not in covered:
+            failures.append(f"live-activity: {rel} sits under Platform/ but no target "
+                            f"compiles it; move it into the extension's sources or "
+                            f"update project.yml")
 
     return checked
 
@@ -530,8 +553,8 @@ def check_plists(failures: list[str]) -> tuple[int, int]:
     checked = 0
     ats = 0
     plist_paths = ["Config/Info.plist", "Config/KlyxSign.entitlements",
-                   "Platform/KlyxSignLiveActivity/Info.plist",
-                   "Platform/KlyxSignLiveActivity/KlyxSignLiveActivity.entitlements"]
+                   "Platform/Info.plist",
+                   "Platform/KlyxSignLiveActivity.entitlements"]
     for rel in plist_paths:
         path = os.path.join(ROOT, rel)
         if not os.path.exists(path):
@@ -622,9 +645,9 @@ def check_identity(failures: list[str]) -> int:
     info = open(os.path.join(ROOT, "Config/Info.plist"), encoding="utf-8").read()
     ent = open(os.path.join(ROOT, "Config/KlyxSign.entitlements"), encoding="utf-8").read()
     env = open(os.path.join(ROOT, "KlyxSign/Shared/KlyxEnvironment.swift"), encoding="utf-8").read()
-    ext_plist = open(os.path.join(ROOT, "Platform/KlyxSignLiveActivity/Info.plist"),
+    ext_plist = open(os.path.join(ROOT, "Platform/Info.plist"),
                      encoding="utf-8").read()
-    ext_ent = open(os.path.join(ROOT, "Platform/KlyxSignLiveActivity/KlyxSignLiveActivity.entitlements"),
+    ext_ent = open(os.path.join(ROOT, "Platform/KlyxSignLiveActivity.entitlements"),
                    encoding="utf-8").read()
 
     checks = [
