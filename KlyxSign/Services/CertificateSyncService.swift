@@ -36,6 +36,7 @@
 //
 
 import Foundation
+import Combine
 
 @MainActor
 final class CertificateSyncService: ObservableObject {
@@ -50,15 +51,31 @@ final class CertificateSyncService: ObservableObject {
     @Published private(set) var lastSyncDate: Date?
     @Published private(set) var lastError: String?
 
+    private var certificateChanges: AnyCancellable?
+
     private init() {}
+
+    /// Observe imports and removals after the signer has finished updating its state.
+    func observe(_ state: AppState) {
+        guard certificateChanges == nil else { return }
+        certificateChanges = state.$certificates
+            .combineLatest(state.$settings)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak state] _, _ in
+                Task { @MainActor in
+                    guard let self, let state else { return }
+                    self.syncCurrentCertificate(from: state)
+                }
+            }
+    }
 
     /// Mirrors the certificate that KlyxSignerUI currently has selected.
     /// Returns true when the engines now hold a certificate.
     @discardableResult
     func syncCurrentCertificate(from state: AppState) -> Bool {
-        // `state.certificates` is the list; the active one is the first non-expired,
-        // matching CertificateSyncService's definition of "newly created or imported".
-        guard let cert = state.certificates.first(where: { !$0.isExpired }) ?? state.certificates.first else {
+        // Respect the signer's selected identity; never silently mirror another one.
+        guard let id = state.settings.selectedCertificate,
+              let cert = state.certificates.first(where: { $0.id == id && !$0.isExpired }) else {
             clear()
             return false
         }
@@ -69,11 +86,13 @@ final class CertificateSyncService: ObservableObject {
     func sync(_ cert: StoredCertificate, state: AppState) -> Bool {
         // Reuse KlyxSignerUI's own resolution (file + Keychain password).
         guard let files = state.certificateFiles(cert) else {
+            clear()
             lastError = "The .p12 for \(cert.nickname) is missing or unreadable."
             return false
         }
 
         guard let defaults = UserDefaults(suiteName: Klyx.appGroupID) else {
+            clear()
             lastError = "The app group \(Klyx.appGroupID) is not available. Check Config/KlyxSign.entitlements."
             return false
         }

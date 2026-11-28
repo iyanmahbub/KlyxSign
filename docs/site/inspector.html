@@ -44,6 +44,9 @@
     <input type="file" id="file-input" accept=".ipa,.tipa,.p12,.pfx,.mobileprovision">
   </label>
 
+  <label for="udid">Device UDID to check in a provisioning profile (optional)</label>
+  <input id="udid" type="text" autocomplete="off" spellcheck="false"
+         placeholder="Enter UDID locally">
   <div id="status" class="muted" style="margin-top:14px" aria-live="polite"></div>
 
   <!-- Results -->
@@ -520,6 +523,16 @@ function inspectProfile(bytes, file) {
   if (plist.ProvisionedDevices) {
     report.summary.push(['Devices', String(plist.ProvisionedDevices.length)]);
   }
+  const udid = $('#udid').value.trim();
+  if (udid) {
+    const devices = Array.isArray(plist.ProvisionedDevices) ? plist.ProvisionedDevices : [];
+    const matches = devices.some(device => typeof device === 'string' && device.toLowerCase() === udid.toLowerCase());
+    let result = matches ? 'Listed in profile' : 'Not listed in profile';
+    if (!matches && plist.ProvisionsAllDevices === true) result = 'All-devices profile; no device list required';
+    report.summary.push(['UDID match', result]);
+    report.warnings.push(['warn', 'UDID check is informational',
+      'This does not verify the profile signature, certificate, expiration, or install eligibility.']);
+  }
   const allDevices = plist.ProvisionsAllDevices === true;
   report.summary.push(['Distribution', allDevices ? 'enterprise / all devices' : 'development or ad-hoc']);
   if (plist.ProvisionsAllDevices === true) {
@@ -701,7 +714,7 @@ const statusEl = $('#status');
 async function handleFile(file) {
   if (!file) return;
   $('#results').hidden = true;
-  statusEl.innerHTML = '<span class="spinner"></span> Reading ' + file.name + '…';
+  statusEl.textContent = `Reading ${file.name}…`;
 
   try {
     const buffer = await file.arrayBuffer();
