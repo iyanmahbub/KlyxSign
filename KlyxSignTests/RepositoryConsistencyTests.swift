@@ -38,8 +38,9 @@ private func fileListRecursive(_ directory: String) -> [String] {
     let base = root.appendingPathComponent(directory)
     let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)
     var out: [String] = []
-    while let url = walker?.nextObject() as? URL, url.pathExtension == "swift" {
-        out.append(url.path.replacingOccurrences(of: root.path + "/", with: ""))
+    while let item = walker?.nextObject() as? URL {
+        guard item.pathExtension == "swift" else { continue }
+        out.append(item.path.replacingOccurrences(of: root.path + "/", with: ""))
     }
     return out.sorted()
 }
@@ -269,8 +270,9 @@ final class RepositoryConsistencyTests: XCTestCase {
         for directory in Self.strictLayers {
             let base = root.appendingPathComponent(directory)
             let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)
-            while let url = walker?.nextObject() as? URL, url.pathExtension == "swift" {
-                out.append(url.path.replacingOccurrences(of: root.path + "/", with: ""))
+            while let item = walker?.nextObject() as? URL {
+                guard item.pathExtension == "swift" else { continue }
+                out.append(item.path.replacingOccurrences(of: root.path + "/", with: ""))
             }
         }
         return out.sorted()

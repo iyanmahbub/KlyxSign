@@ -243,7 +243,10 @@ final class RepositoryIntegrityTests: XCTestCase {
 
         XCTAssertFalse(called.isEmpty, "Expected UserDefaults.lc* calls in the compiled views")
         for member in called {
-            XCTAssertTrue(header.contains(")\(member);") || header.contains(")\(member) "),
+            // The ObjC importer elides a suffix matching the type name, so
+            // `+lcSharedDefaults` imports as `lcShared()`; accept both spellings.
+            let spellings = [member, member + "Defaults"]
+            XCTAssertTrue(spellings.contains { header.contains(")\($0);") || header.contains(")\($0) ") },
                           "UserDefaults.\(member)() is called but not declared in utils.h")
         }
     }
