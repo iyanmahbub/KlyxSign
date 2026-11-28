@@ -404,6 +404,20 @@ jobs:
           sys.exit(1 if broken else 0)
           PY
 
+      - name: Install links round-trip
+        run: |
+          # A deep link is a URL inside a URL. Encoding it twice yields
+          # https%253A%252F%252F and a link that fails only on a device, where
+          # nobody is watching CI. Assert the round-trip here instead.
+          python3 Tools/test-bootstrap.py
+
+      - name: Brand artwork matches its assertions
+        run: |
+          # Size, no alpha, full bleed, one connected glyph, contrast >= 3:1.
+          # --check verifies the committed files without rewriting them, so a
+          # hand-edited or stale icon fails rather than being silently fixed.
+          python3 Tools/render-icon.py --check
+
       - name: Architectural boundaries
         run: |
           # The hexagonal rule, checkable without Xcode. The same assertions also exist

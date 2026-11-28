@@ -29,6 +29,13 @@ const KLYX = {
     { id: 'sidestore',    name: 'SideStore',    scheme: 'sidestore://source?url=' },
     { id: 'livecontainer', name: 'LiveContainer', scheme: 'livecontainer://source?url=' },
   ],
+
+  /* SideInstaller takes an .ipa, not a feed: `sideinstaller://install?url=<ipa>`.
+     From iOS 27 the phone can pair with itself, so that scheme is the only route
+     here that needs no computer even for the first install. Earlier versions need
+     one pairing file made on a desktop, which is why the page says so rather than
+     presenting it as universal. */
+  installScheme: { id: 'sideinstaller', name: 'SideInstaller', scheme: 'sideinstaller://install?url=' },
 };
 
 /* ------------------------------------------------------------------ utils */
@@ -291,6 +298,17 @@ function sourceMarkdown(storeName, scheme) {
   return `[Add to ${storeName}](${sourceDeepLink(scheme)})`;
 }
 
+/* `sideinstaller://install?url=…` for the newest release's .ipa. Returns null when
+   there is no release yet, so the button can be hidden rather than pointing at
+   nothing -- the same rule source.json follows when it has no versions. */
+function sideInstallerLink(source) {
+  const latest = source && source.latest;
+  if (!latest || !latest.url) return null;
+  // encodeURIComponent, exactly once: the .ipa URL is the value of `url=`, and an
+  // unencoded `://` or `?` would truncate it at the receiving app.
+  return KLYX.installScheme.scheme + encodeURIComponent(latest.url);
+}
+
 /* ------------------------------------------------------------------ boot */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -302,5 +320,5 @@ document.addEventListener('DOMContentLoaded', () => {
 window.Klyx = {
   KLYX, $, $$, el, formatBytes, formatDate, detectPlatform,
   loadSource, normalizeSource, renderQR, manifestURL, buildManifest,
-  altDirectURL, sourceFeedURL, sourceDeepLink, sourceMarkdown,
+  altDirectURL, sourceFeedURL, sourceDeepLink, sourceMarkdown, sideInstallerLink,
 };
