@@ -15,6 +15,11 @@
 #include <sys/syscall.h>
 
 #include "dyld_bypass_validation.h"
+
+// Defined here (declared extern in the header): under -fno-common a
+// tentative definition in a header collides at link between TUs.
+int (*orig_dyld_fcntl)(int fildes, int cmd, void *param);
+int (*orig_dyld_mmap)(int fildes, int cmd, void *param);
 #include "litehook.h"
 #include "utils.h"
 
