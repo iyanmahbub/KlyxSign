@@ -7,6 +7,19 @@ rounded caps, the same construction the App Store's own "A" uses. Drawing it mea
 the result is exact rather than approximated, and the checks below are assertions
 about geometry instead of opinions about pixels.
 
+Why the master's pixels are not shipped directly
+------------------------------------------------
+The master is a picture of a mark, not a mask of one. Its glyph is a dark red solid
+sitting on a dark red bloom: sampling it, the interior and the background differ by
+only a few levels of luminance, and what separates them is the rim highlight. A
+threshold that keeps the silhouette keeps only that rim -- the extracted shape comes
+out as outlines, and an app icon cannot be built from outlines.
+
+Its two legs are also detached from the stem on purpose, which reads as a broken
+letter at 32 px. So the master supplies the palette and the composition, and the
+generator supplies continuous geometry. Anyone wanting the master's exact rendering
+should use the master; the derivatives here are for the icon slots that need them.
+
 Why drawn rather than generated
 -------------------------------
 An image generator was tried first. Both attempts produced marks that are wrong in
@@ -27,8 +40,20 @@ The last one is why the gradient runs cream -> coral over the *whole* letter whi
 the background glow sits low and dark: the previous icon's lower half fell to 1.7:1
 against its own bloom.
 
-Three derivatives, one artwork
-------------------------------
+One master, three derivatives
+----------------------------
+`KlyxSign/Resources/Brand/Brandmaster.png` is the artist's master: the original
+artwork that defines the mark. It is the only file here that is not generated, and
+it is never shipped -- its own interior is too close to its bloom to survive
+downscaling (see the note below), so it cannot be an app icon as it stands.
+
+Everything shipped is derived from it:
+
+  * the palette below is sampled from its pixels;
+  * the composition it establishes -- thin stem, upper arm from the shoulder, lower
+    arm from the foot, arms never crossing the stem -- is what `glyph_mask()` draws;
+  * the geometry is then corrected where the master's cannot be reused (see below).
+
 The K is defined once and emitted at the three sizes the project actually uses.
 They are not interchangeable, and the difference is deliberate:
 
@@ -58,6 +83,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "AppIcon1024.png")
+# The master is an input. Listed here so a future edit to the output paths cannot
+# accidentally point a writer at it.
+MASTER = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "Brandmaster.png")
 MARK = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "Brandmark.png")
 FAVICON = os.path.join(ROOT, "docs", "site", "assets", "favicon.png")
 
@@ -70,11 +98,13 @@ W = SIZE * SS
 
 # Palette. The letter stays light along its full height so it never sinks into the
 # background; the background stays dark except for a low, warm bloom.
+# Sampled from Brandmaster.png -- the master artwork -- so the generated files stay
+# in the same family as the original rather than merely resembling it.
 BG_CORE = (6, 5, 10)
 BG_EDGE = (1, 2, 5)
-GLOW = (196, 54, 58)
-INK_TOP = (255, 226, 205)
-INK_BOTTOM = (232, 74, 96)
+GLOW = (220, 91, 78)
+INK_TOP = (253, 219, 203)
+INK_BOTTOM = (237, 87, 72)
 
 # Glyph geometry, in the 1024 unit square. Stem plus two diagonals meeting at the
 # waist: the overlap is what makes it one shape rather than three sticks.
@@ -344,7 +374,19 @@ def verify(path):
     if stray:
         problems.append(f"{stray} bright pixel(s) outside the mark")
 
-    # 4. Safe margins, measured from the mask.
+    # 4. The master still exists and is a real PNG. It is not shipped, but the
+    #    palette and composition above are documented as derived from it, so a
+    #    deleted or replaced master must fail loudly rather than quietly detach the
+    #    derivatives from their stated source.
+    if not os.path.exists(MASTER):
+        problems.append(f"{os.path.relpath(MASTER, ROOT)} is missing; the palette and "
+                        f"composition are documented as derived from it")
+    else:
+        with open(MASTER, "rb") as fh:
+            if fh.read(8) != b"\x89PNG\r\n\x1a\n":
+                problems.append(f"{os.path.relpath(MASTER, ROOT)} is not a PNG")
+
+    # 5. Safe margins, measured from the mask.
     xs = [x for (x, _) in inside]
     ys = [y for (_, y) in inside]
     margins = {"left": min(xs), "right": SIZE - 1 - max(xs),
