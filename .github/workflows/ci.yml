@@ -574,6 +574,7 @@ jobs:
 
       - name: Build (no code signing)
         run: |
+          set +e
           set -o pipefail
           xcodebuild \
             -project KlyxSign.xcodeproj \
@@ -586,21 +587,46 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            build \
-            | xcpretty || xcodebuild \
-            -project KlyxSign.xcodeproj \
-            -scheme KlyxSign \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee "$RUNNER_TEMP/build.log" | xcpretty
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            xcodebuild \
+              -project KlyxSign.xcodeproj \
+              -scheme KlyxSign \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              build 2>&1 | tee "$RUNNER_TEMP/build.log"
+            status=$?
+          fi
+          # Compiler errors otherwise live only in the raw job log, which the
+          # checks API cannot read. Annotate them at their positions and keep a
+          # copy in the job summary; annotations cap at ten entries.
+          if [ "$status" -ne 0 ]; then
+            grep -E ':[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/build.log" \
+              | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -40 > "$RUNNER_TEMP/build-errors"
+            {
+              echo "## Build errors"
+              echo '```'
+              cat "$RUNNER_TEMP/build-errors"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Build::$(wc -l < "$RUNNER_TEMP/build-errors" | tr -d ' ') error(s). Full report: job summary."
+            while IFS= read -r line; do
+              if [[ "$line" =~ ^([^:]+):([0-9]+):([0-9]+):\ error:\ (.*)$ ]]; then
+                echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[4]}"
+              fi
+            done < "$RUNNER_TEMP/build-errors"
+          fi
+          exit "$status"
 
       # The unit tests were compiled but never executed anywhere: this is the
       # first place KlyxSignTests actually runs. Simulator, unsigned, Debug.
       - name: Test on the iOS Simulator
         run: |
+          set +e
           set -o pipefail
           xcodebuild \
             -project KlyxSign.xcodeproj \
@@ -609,15 +635,36 @@ jobs:
             -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
             -derivedDataPath build-test \
             CODE_SIGNING_ALLOWED=NO \
-            test \
-            | xcpretty || xcodebuild \
-            -project KlyxSign.xcodeproj \
-            -scheme KlyxSign \
-            -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
-            -derivedDataPath build-test \
-            CODE_SIGNING_ALLOWED=NO \
-            test
+            test 2>&1 | tee "$RUNNER_TEMP/test.log" | xcpretty
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            xcodebuild \
+              -project KlyxSign.xcodeproj \
+              -scheme KlyxSign \
+              -configuration Debug \
+              -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+              -derivedDataPath build-test \
+              CODE_SIGNING_ALLOWED=NO \
+              test 2>&1 | tee "$RUNNER_TEMP/test.log"
+            status=$?
+          fi
+          if [ "$status" -ne 0 ]; then
+            grep -E ':[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/test.log" \
+              | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -40 > "$RUNNER_TEMP/test-errors"
+            {
+              echo "## Test errors"
+              echo '```'
+              cat "$RUNNER_TEMP/test-errors"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Tests::$(wc -l < "$RUNNER_TEMP/test-errors" | tr -d ' ') error(s). Full report: job summary."
+            while IFS= read -r line; do
+              if [[ "$line" =~ ^([^:]+):([0-9]+):([0-9]+):\ error:\ (.*)$ ]]; then
+                echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[4]}"
+              fi
+            done < "$RUNNER_TEMP/test-errors"
+          fi
+          exit "$status"
 
       - name: Package unsigned IPA
         run: |
