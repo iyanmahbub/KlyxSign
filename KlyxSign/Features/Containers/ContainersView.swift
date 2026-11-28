@@ -79,14 +79,25 @@ struct ContainersView: View {
     /// cheap: it maps the in-memory model, it does not scan the file system.
     private var guests: [GuestAppSummary] { deps.containers.guests() }
 
+    @ViewBuilder
     private var emptyState: some View {
-        ContentUnavailableView {
-            Label("No containers yet", systemImage: "shippingbox")
-        } description: {
-            Text("Import an IPA and it runs here, without installing or expiring.")
-        } actions: {
-            Button("Import IPA") { picking = true }
-                .buttonStyle(.borderedProminent)
+        if #available(iOS 17.0, *) {
+            ContentUnavailableView {
+                Label("No containers yet", systemImage: "shippingbox")
+            } description: {
+                Text("Import an IPA and it runs here, without installing or expiring.")
+            } actions: {
+                Button("Import IPA") { picking = true }
+                    .buttonStyle(.borderedProminent)
+            }
+        } else {
+            VStack(spacing: 8) {
+                Label("No containers yet", systemImage: "shippingbox")
+                Text("Import an IPA and it runs here, without installing or expiring.")
+                Button("Import IPA") { picking = true }
+                    .buttonStyle(.borderedProminent)
+            }
+            .padding()
         }
     }
 }

@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import AppIntents
 #if canImport(AppIntentsUI)
 import AppIntentsUI
 #endif
