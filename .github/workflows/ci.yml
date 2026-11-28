@@ -510,11 +510,25 @@ jobs:
             https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip
           unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
           find "$RUNNER_TEMP/swiftlint" -maxdepth 2 -type f -print
-          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --config .swiftlint.yml 2>"$RUNNER_TEMP/swiftlint-error" || {
-            cat "$RUNNER_TEMP/swiftlint-error"
-            while IFS= read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/swiftlint-error"
-            exit 1
-          }
+          # The violation report goes to stdout. Echo it into the job summary as
+          # well: the checks API caps annotations at ten entries, so without this
+          # a failing lint run is impossible to diagnose from the GitHub UI or API
+          # (the annotation list is all "Linting 'x' (n/45)" progress lines).
+          set +e
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --config .swiftlint.yml \
+            > "$RUNNER_TEMP/swiftlint-out" 2> "$RUNNER_TEMP/swiftlint-error"
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/swiftlint-out"
+          cat "$RUNNER_TEMP/swiftlint-error"
+          {
+            echo "## SwiftLint"
+            echo '```'
+            cat "$RUNNER_TEMP/swiftlint-out" | grep -v "^Linting '" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/swiftlint-error"
+          exit "$status"
 
   # ---------------------------------------------------------------------------
   # The real build
