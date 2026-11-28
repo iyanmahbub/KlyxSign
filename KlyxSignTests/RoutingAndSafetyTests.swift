@@ -230,3 +230,64 @@ final class RepositoryVersionTests: XCTestCase {
         XCTAssertEqual(RepositoryCatalogService.numericComponents("v3"), [3])
     }
 }
+
+// MARK: - Repository source URLs
+
+final class RepositorySourceURLTests: XCTestCase {
+
+    func testBareHostnameGetsHTTPS() {
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("repo.example.com"),
+                       "https://repo.example.com")
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("example.com/repo.json"),
+                       "https://example.com/repo.json")
+    }
+
+    func testExplicitHTTPSIsPreserved() {
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("https://example.com/repo.json"),
+                       "https://example.com/repo.json")
+    }
+
+    func testExplicitHTTPIsPreserved() {
+        // The whole point of the ATS configuration: a user-supplied plain-HTTP source
+        // must reach the network layer as written, not be silently upgraded or dropped.
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("http://example.com/repo.json"),
+                       "http://example.com/repo.json")
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("http://127.0.0.1:8080/repo.json"),
+                       "http://127.0.0.1:8080/repo.json")
+    }
+
+    func testHostnameBeginningWithHTTPIsNotMistakenForAScheme() {
+        // The bug this replaced: `hasPrefix("http")` sees "httpbin.org" as already
+        // having a scheme, leaves it schemeless, and every fetch fails on a relative URL.
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("httpbin.org"),
+                       "https://httpbin.org")
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("httpbin.org/repo.json"),
+                       "https://httpbin.org/repo.json")
+    }
+
+    func testSchemeIsCaseInsensitive() {
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("HTTPS://example.com"),
+                       "HTTPS://example.com")
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("Http://example.com"),
+                       "Http://example.com")
+    }
+
+    func testNonHTTPSchemeIsNotRewritten() {
+        // Not our job to fix an ftp:// source here; the caller validates the scheme
+        // and throws .badURL. Silently prefixing would produce "https://ftp://...".
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("ftp://example.com"),
+                       "ftp://example.com")
+    }
+
+    func testWhitespaceIsTrimmed() {
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("  example.com  "),
+                       "https://example.com")
+    }
+
+    func testEmptyStaysEmpty() {
+        // Callers reject empty input with .emptySource before normalising; this must
+        // not turn "" into "https://".
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL(""), "")
+        XCTAssertEqual(RepositoryCatalogService.normaliseSourceURL("   "), "")
+    }
+}

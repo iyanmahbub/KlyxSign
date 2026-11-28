@@ -108,6 +108,27 @@ echo "info: $MULTI_MAIN file(s) in Engines/ still declare @main; project.yml exc
 
 echo "done."
 
+# 4. Scheme detection when a user types a repository URL.
+#
+#    AppState.addSource decides whether to prepend "https://" with
+#    `if !s.lowercased().hasPrefix("http")`. That is the wrong test twice over:
+#    "httpbin.org" starts with "http" and so stays schemeless (URL(string:) then
+#    yields a relative path and the fetch cannot work), and a scheme of any other
+#    kind passes through untouched. Test for the "://" separator instead.
+#
+#    Patched as a script rather than by hand because Engines/ is vendored verbatim
+#    and the CI gate re-runs this after `git checkout -- Engines`.
+APPSTATE="$ROOT/Engines/KlyxSignerUI/Sources/AppState.swift"
+if grep -q 'if !s.lowercased().hasPrefix("http") { s = "https://" + s }' "$APPSTATE"; then
+  perl -0pi -e 's/if !s\.lowercased\(\)\.hasPrefix\("http"\) \{ s = "https:\/\/" \+ s \}/if s.range(of: "^[A-Za-z][A-Za-z0-9+.\\\\-]*:\/\/", options: .regularExpression) == nil { s = "https:\/\/" + s }/' "$APPSTATE"
+  echo "patched: AppState.addSource scheme detection uses the :// separator"
+elif grep -q 'options: .regularExpression) == nil { s = "https://" + s }' "$APPSTATE"; then
+  echo "ok: AppState.addSource already uses the :// separator"
+else
+  echo "error: AppState.addSource scheme detection has an unexpected shape" >&2
+  exit 1
+fi
+
 # 5. Brand pass: user-facing strings only. Scripted so a re-vendor is reproducible.
 #
 #    Engines/ is vendored verbatim, so anything done by hand here is lost the next

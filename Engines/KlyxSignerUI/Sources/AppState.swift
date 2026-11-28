@@ -411,7 +411,7 @@ final class AppState: ObservableObject {
 
     func addSource(_ raw: String) async {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !s.lowercased().hasPrefix("http") { s = "https://" + s }
+        if s.range(of: "^[A-Za-z][A-Za-z0-9+.\\-]*://", options: .regularExpression) == nil { s = "https://" + s }
         guard let url = URL(string: s) else { show(L("Invalid URL")); return }
         if sources.contains(where: { $0.url == url.absoluteString }) { show(L("Source already added")); return }
         busy = L("Loading source")

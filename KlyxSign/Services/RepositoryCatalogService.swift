@@ -23,10 +23,18 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
     func addSource(_ raw: String) async throws {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw CatalogError.emptySource }
-        guard let url = URL(string: trimmed), url.scheme?.hasPrefix("http") == true else {
+
+        // A URL the user typed is not necessarily a URL the network layer can use.
+        // Normalise once, here, so a bare hostname becomes https rather than being
+        // rejected by an AppState check that only looks for a leading "http".
+        let normalised = Self.normaliseSourceURL(trimmed)
+        guard let url = URL(string: normalised),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else {
             throw CatalogError.badURL(trimmed)
         }
-        await state.addSource(trimmed)
+        await state.addSource(normalised)
         // AppState reports failures through `busy`/alerts; a source that did not appear
         // is the observable failure here.
         if !state.sources.contains(where: { $0.url == trimmed }) {
@@ -83,6 +91,26 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
             }
         }
         return UpdateReport(checked: compared, updates: updates)
+    }
+
+    // MARK: - Source URLs
+
+    /// Turns what a user typed into an absolute http(s) URL.
+    ///
+    /// Bare hostnames get `https://`. An explicit `http://` is preserved: repository
+    /// URLs are user-supplied and unknowable at build time, and App Transport Security
+    /// is configured to permit them (see Config/Info.plist).
+    ///
+    /// The subtlety is the scheme test. Testing `hasPrefix("http")` is wrong in both
+    /// directions: `httpbin.org` looks like it already has a scheme (it does not, and
+    /// stays schemeless, so `URL(string:)` produces a relative path and every fetch
+    /// fails), while `HTTPS://host` looks fine only if you remember to lowercase. Test
+    /// for the scheme *separator* instead.
+    static func normaliseSourceURL(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return trimmed }
+        let hasScheme = trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.\\-]*://", options: .regularExpression) != nil
+        return hasScheme ? trimmed : "https://" + trimmed
     }
 
     // MARK: - Version comparison
