@@ -256,6 +256,36 @@ def apply_fixes():
                 open(path, "w", encoding="utf-8").write(src.replace(old, new))
 
 
+# ------------------------------------- InfoPlist.strings encoding normalisation
+# Xcode 16's CopyStringsFile fails on the binary-plist InfoPlist.strings of the
+# two Traditional Chinese region lprojs ("no --inputencoding specified and could
+# not detect encoding from input file") even though the bytes are identical to
+# the 37 that pass -- the sniffer treats these variant names differently. The
+# text form parses cleanly there, so store these two as UTF-8 .strings. Idempotent:
+# the text form is left untouched on re-runs (plistlib cannot parse it).
+TEXT_INFOPLIST = ["Engines/KlyxSandbox/Resources/zh_Hant_TW.lproj/InfoPlist.strings",
+                  "Engines/KlyxSandbox/Resources/zh_Hant_HK.lproj/InfoPlist.strings"]
+
+
+def text_infoplist():
+    for rel in TEXT_INFOPLIST:
+        path = P(rel)
+        if not os.path.exists(path):
+            continue
+        raw = open(path, "rb").read()
+        if not raw.startswith(b"bplist00"):
+            continue
+        db = plistlib.loads(raw)
+        lines = ["/* Localized versions of Info.plist keys */"]
+        for key in sorted(db):
+            value = str(db[key]).replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'"{key}" = "{value}";')
+        announce("InfoPlist.strings to text", path, 1)
+        if APPLY:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+
+
 # ------------------------------------------------- localization reconciliation
 # KlyxSandbox and KlyxSignerUI both ship an InfoPlist.strings for these eight
 # languages, so two specs copying into the same bundle path is a "Multiple
@@ -400,7 +430,7 @@ def identifiers():
                 open(path, "w", encoding="utf-8").write(src.replace(old, new))
 
 def main():
-    for step in (catalog_values, bplist_names, strings_files,
+    for step in (catalog_values, bplist_names, text_infoplist, strings_files,
                  swift_literals, explicit_strings, apply_fixes,
                  merge_localizations, identifiers):
         step()

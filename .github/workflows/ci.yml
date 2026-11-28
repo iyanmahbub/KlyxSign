@@ -620,18 +620,26 @@ jobs:
               fi
             done < "$RUNNER_TEMP/build-errors"
             if [ ! -s "$RUNNER_TEMP/build-errors" ] || [ "$(wc -l < "$RUNNER_TEMP/build-errors")" -le 3 ]; then
-              # Non-diagnostic or thin failure (linker errors, "Multiple
-              # commands produce"): xcodebuild lists the failing command at the
-              # end, so anchor on the LAST error-ish marker and surface the
-              # window as chunked %0A annotations (each under the ~4KB limit).
+              # Non-diagnostic or thin failure: surface two windows as chunked
+              # %0A annotations (each under the ~4KB message limit) -- the tool
+              # invocation above the first error, and the end-of-log summary.
               total=$(wc -l < "$RUNNER_TEMP/build.log")
-              n=$(grep -nE 'error:|Undefined symbols|commands failed|BUILD FAILED' "$RUNNER_TEMP/build.log" | tail -1 | cut -d: -f1)
-              if [ -z "$n" ]; then n=$total; fi
-              start=$((n > 25 ? n - 25 : 1))
-              end=$((n + 8 < total ? n + 8 : total))
-              sed -n "${start},${end}p" "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/build-window"
+              first=$(grep -nE ':[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/build.log" | head -1 | cut -d: -f1)
+              last=$(grep -nE 'error:|Undefined symbols|commands failed|BUILD FAILED' "$RUNNER_TEMP/build.log" | tail -1 | cut -d: -f1)
               rm -f "$RUNNER_TEMP"/build-chunk-*
-              split -l 10 "$RUNNER_TEMP/build-window" "$RUNNER_TEMP/build-chunk-"
+              emit_window() {
+                sed -n "$1,$2p" "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/build-window"
+                split -l 8 "$RUNNER_TEMP/build-window" "$RUNNER_TEMP/build-chunk-"
+              }
+              if [ -n "$first" ]; then
+                start=$((first > 15 ? first - 15 : 1))
+                emit_window "$start" "$((first + 3))"
+              fi
+              if [ -n "$last" ]; then
+                start=$((last > 8 ? last - 8 : 1))
+                end=$((last + 6 < total ? last + 6 : total))
+                emit_window "$start" "$end"
+              fi
               for f in "$RUNNER_TEMP"/build-chunk-*; do
                 [ -e "$f" ] || continue
                 echo "::error title=Build window::$(sed 's/%/%25/g; s/$/%0A/' "$f" | tr -d '\n')"
