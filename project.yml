@@ -486,6 +486,25 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
+        # @testable import KlyxSign makes the explicit-module scanner re-scan
+        # the app's bridging header with this target's include paths, so the
+        # test bundle needs the same list as KlyxSign to resolve it.
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/Engines/KlyxCoreC/include"
+          - "$(SRCROOT)/Engines/KlyxCoreC/src"
+          - "$(SRCROOT)/Engines/KlyxSandbox"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainer"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/Models"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/MultitaskSupport"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainer/LivePlugInSupport"
+          - "$(SRCROOT)/Engines/KlyxSandbox/ZSign"
+          - "$(SRCROOT)/Engines/KlyxSandbox/litehook/src"
+          - "$(SRCROOT)/Engines/KlyxSandbox/litehook/external/include"
+          - "$(SRCROOT)/Engines/KlyxSignerUI/Sources"
+          - "$(SRCROOT)/KlyxSign/Services"
+          - "$(SRCROOT)/KlyxSign/Shared"
 
 # =============================================================================
 #  Schemes
