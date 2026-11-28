@@ -60,44 +60,29 @@ else
   echo "ok: *-Swift.h imports already point at KlyxSign-Swift.h"
 fi
 
-# 3. Declare +[NSUserDefaults lcShared], which the vendored Swift calls but nobody declares.
+# 3. Keep +[NSUserDefaults lcShared] OUT of the vendored headers.
 #
-#    Found by cross-checking every UserDefaults.lc*() call in the compiled Swift against the
-#    declarations in LiveContainer/utils.h (the NSUserDefaults(LiveContainer) category):
-#
-#      lcAppUrlScheme   called in Swift  -> declared in utils.h: yes
-#      lcMainBundle     called in Swift  -> declared in utils.h: yes
-#      isSideStore      called in Swift  -> declared in utils.h: yes
-#      sideStoreExist   called in Swift  -> declared in utils.h: yes
-#      lcShared         called 6x from LCAppListView.swift and LCTabView.swift
-#                                        -> declared ANYWHERE: no
-#
-#    An exhaustive grep over Engines/KlyxSandbox (all .h/.m/.swift) finds no +lcShared
-#    implementation or declaration, and the file at the pinned upstream commit is identical,
-#    so this is not a vendoring mistake. The nearest sibling is +lcSharedDefaults, which sits
-#    immediately after +lcUserDefaults in LCBootstrap.m's category block; this looks like a
-#    rename in the engine that missed the declaration and its call sites.
-#
-#    THE FIX: declare and implement `lcShared` as an alias of the existing, working
-#    `lcSharedDefaults` (same suite). Adding it next to its sibling is a smaller diff than
-#    editing 4 vendored call sites and keeps behaviour identical.
-if ! grep -q '+ (instancetype)lcShared;' "$ROOT/Engines/KlyxSandbox/LiveContainer/utils.h"; then
-  perl -0pi -e 's/(\+ \(instancetype\)lcSharedDefaults;)/$1\n+ (instancetype)lcShared;/' \
+#    Swift's Objective-C importer elides the class-name suffix from factory
+#    names: `+ (instancetype)lcSharedDefaults` is imported as `lcShared()`,
+#    exactly the name the vendored call sites use. A separate `+lcShared`
+#    alias therefore produces a second `lcShared()` candidate and every call
+#    site fails with "ambiguous use of 'lcShared()'" (and calling the original
+#    name fails with "lcSharedDefaults() has been renamed to lcShared()").
+#    This patch strips the alias if an old tree or re-vendor reintroduces it.
+if grep -q '+ (instancetype)lcShared;' "$ROOT/Engines/KlyxSandbox/LiveContainer/utils.h"; then
+  perl -0pi -e 's/\n\+ \(instancetype\)lcShared;//' \
     "$ROOT/Engines/KlyxSandbox/LiveContainer/utils.h"
-  echo "patched: utils.h declares +lcShared"
+  echo "patched: utils.h drops the +lcShared alias (importer elides 'Defaults')"
 else
-  echo "ok: utils.h already declares +lcShared"
+  echo "ok: utils.h has no +lcShared alias"
 fi
 
-# Implement it after the lcSharedDefaults body, anchored on the end of that method.
-# (Anchoring on the method's opening brace would inject the alias into the middle of the
-#  method body -- verified to produce broken Objective-C.)
-if ! grep -q '+ (instancetype)lcShared {' "$ROOT/Engines/KlyxSandbox/LiveContainer/LCBootstrap.m"; then
-  perl -0pi -e 's/(    return lcSharedDefaults;\n\})/$1\n+ (instancetype)lcShared {\n    return [self lcSharedDefaults];\n}/' \
+if grep -q '+ (instancetype)lcShared {' "$ROOT/Engines/KlyxSandbox/LiveContainer/LCBootstrap.m"; then
+  perl -0pi -e 's/\n\+ \(instancetype\)lcShared \{\n    return \[self lcSharedDefaults\];\n\}//' \
     "$ROOT/Engines/KlyxSandbox/LiveContainer/LCBootstrap.m"
-  echo "patched: LCBootstrap.m implements +lcShared"
+  echo "patched: LCBootstrap.m drops the +lcShared alias"
 else
-  echo "ok: LCBootstrap.m already implements +lcShared"
+  echo "ok: LCBootstrap.m has no +lcShared alias"
 fi
 
 # 2. Sanity: exactly one @main must remain reachable for the app target.

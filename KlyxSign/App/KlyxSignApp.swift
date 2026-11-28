@@ -173,9 +173,9 @@ enum KlyxBootstrap {
                 hidden.append(model)
             } else {
                 apps.append(model)
-                // `urlSchemes` returns `NSMutableArray<NSString *>*`, imported as
-                // `[String]` with no optionality, so it is merged directly.
-                schemes?.formUnion(info.urlSchemes())
+                // `urlSchemes` is an untyped NSArray in the ObjC surface, so the
+                // bridge hands back [Any]; only the strings join the union.
+                schemes?.formUnion(info.urlSchemes().compactMap { $0 as? String })
             }
             if info.is32bitEmulator {
                 arm32.append(model)
@@ -186,13 +186,14 @@ enum KlyxBootstrap {
         DataManager.shared.model.arm32EmuApps = arm32
         DataManager.shared.model.hiddenApps = hidden
         if let schemes {
-            UserDefaults.lcSharedDefaults().set(Array(schemes), forKey: "LCGuestURLSchemes")
+            UserDefaults.lcShared().set(Array(schemes), forKey: "LCGuestURLSchemes")
         }
     }
 
     /// From LiveContainerSwiftUIApp.initMiscellaneous().
     ///
-    /// NOTE: this lives on `UserDefaults.lcSharedDefaults()`, which is declared in an *extension*
+    /// NOTE: this lives on `UserDefaults.lcShared()`, the Swift name of the vendored
+    /// `+lcSharedDefaults` (the importer elides the class-name suffix). Declared in an *extension*
     /// in LiveContainerSwiftUI/Utilities/Shared.swift. Swift extensions need no import
     /// inside one module, so this resolves — but it is a dependency on vendored code that
     /// would break silently if that file were ever excluded.

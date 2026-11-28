@@ -127,15 +127,19 @@ final class DependencyContainer: ObservableObject {
         jobProgress = clamped
 
         guard let job else {
-            LiveActivityCoordinator.shared.finish(status: status.isEmpty ? "Done" : status)
+            if #available(iOS 16.2, *) {
+                LiveActivityCoordinator.shared.finish(status: status.isEmpty ? "Done" : status)
+            }
             return
         }
-        if jobProgress <= 0 {
-            LiveActivityCoordinator.shared.begin(kind: Self.kind(for: job),
-                                                 subject: subject,
-                                                 status: status.isEmpty ? job.title : status)
-        } else {
-            LiveActivityCoordinator.shared.publish(progress: clamped, status: status)
+        if #available(iOS 16.2, *) {
+            if jobProgress <= 0 {
+                LiveActivityCoordinator.shared.begin(kind: Self.kind(for: job),
+                                                     subject: subject,
+                                                     status: status.isEmpty ? job.title : status)
+            } else {
+                LiveActivityCoordinator.shared.publish(progress: clamped, status: status)
+            }
         }
     }
 

@@ -619,7 +619,7 @@ class AppInfoProvider {
         let isMaximized = decoratedVC?.isMaximized ?? false
         
         // when a fullscreen multitask app is brought to front, optionally hide other windows
-        if UserDefaults.lcSharedDefaults().bool(forKey: "LCMaxOneAppOnStage") && isMaximized {
+        if UserDefaults.lcShared().bool(forKey: "LCMaxOneAppOnStage") && isMaximized {
             MultitaskDockManager.shared.minimizeAllWindows(except: decoratedVC)
         }
         

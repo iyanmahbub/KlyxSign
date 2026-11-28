@@ -196,27 +196,24 @@ final class RepositoryIntegrityTests: XCTestCase {
         XCTAssertTrue(shared.contains("static let ipa"))
     }
 
-    // MARK: - Undeclared NSUserDefaults category method
+    // MARK: - NSUserDefaults category names as Swift imports them
 
-    /// `UserDefaults.lcShared()` is called from compiled vendored Swift but declared nowhere
-    /// upstream. Tools/klyx-prepare.sh adds the declaration and implementation as an alias of
-    /// +lcSharedDefaults. If that patch is missing, the Swift side fails to compile with
-    /// "type 'UserDefaults' has no member 'lcShared'" — and the error points at vendored code,
-    /// which makes it confusing to diagnose.
-    func testLCSharedIsDeclaredAndImplemented() throws {
+    /// `UserDefaults.lcShared()` in the vendored Swift resolves through
+    /// `+ (instancetype)lcSharedDefaults`: the Objective-C importer elides the
+    /// class-name suffix ("Defaults"), so that method is imported as `lcShared()`.
+    /// A separate `+lcShared` alias is NOT a fix -- it produces a second
+    /// `lcShared()` candidate and every call site fails with "ambiguous use of
+    /// 'lcShared()'". The alias must stay out of the vendored headers.
+    func testLCSharedAliasStaysOut() throws {
         let header = try read("Engines/KlyxSandbox/LiveContainer/utils.h")
-        XCTAssertTrue(header.contains("+ (instancetype)lcShared;"),
-                      "Run Tools/klyx-prepare.sh: utils.h must declare +lcShared")
+        XCTAssertTrue(header.contains("+ (instancetype)lcSharedDefaults;"),
+                      "utils.h must declare +lcSharedDefaults: it imports as lcShared()")
+        XCTAssertFalse(header.contains("+ (instancetype)lcShared;"),
+                       "Run Tools/klyx-prepare.sh: the +lcShared alias must be removed")
 
         let impl = try read("Engines/KlyxSandbox/LiveContainer/LCBootstrap.m")
-        XCTAssertTrue(impl.contains("+ (instancetype)lcShared {"),
-                      "Run Tools/klyx-prepare.sh: LCBootstrap.m must implement +lcShared")
-
-        // The patch must not have been injected into the middle of lcSharedDefaults.
-        XCTAssertFalse(impl.contains("+ (instancetype)lcSharedDefaults {\n+ (instancetype)lcShared {"),
-                       "The lcShared alias landed inside lcSharedDefaults' body")
-        // And it must delegate, not duplicate storage logic.
-        XCTAssertTrue(impl.contains("return [self lcSharedDefaults];"))
+        XCTAssertFalse(impl.contains("+ (instancetype)lcShared {"),
+                       "Run Tools/klyx-prepare.sh: LCBootstrap.m must not implement +lcShared")
     }
 
     /// Every other lc* category member the compiled Swift calls must already be declared

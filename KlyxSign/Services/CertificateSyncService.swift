@@ -43,7 +43,7 @@ final class CertificateSyncService: ObservableObject {
     static let shared = CertificateSyncService()
 
     /// Shared suite the KlyxSandbox engines read.
-    private static let shared = UserDefaults(suiteName: Klyx.appGroupID)
+    private static let engineDefaults = UserDefaults(suiteName: Klyx.appGroupID)
     private static let dataKey = "LCCertificateData"
     private static let passwordKey = "LCCertificatePassword"
 
@@ -113,8 +113,8 @@ final class CertificateSyncService: ObservableObject {
 
     /// Removes the mirror when the last certificate is deleted.
     func clear() {
-        Self.shared?.removeObject(forKey: Self.dataKey)
-        Self.shared?.removeObject(forKey: Self.passwordKey)
+        Self.engineDefaults?.removeObject(forKey: Self.dataKey)
+        Self.engineDefaults?.removeObject(forKey: Self.passwordKey)
         UserDefaults.standard.removeObject(forKey: Self.dataKey)
         UserDefaults.standard.removeObject(forKey: Self.passwordKey)
         lastSyncedID = nil
@@ -127,6 +127,6 @@ final class CertificateSyncService: ObservableObject {
 
     /// Whether the engines can currently sign at all.
     var enginesHaveCertificate: Bool {
-        (Self.shared?.data(forKey: Self.dataKey) ?? UserDefaults.standard.data(forKey: Self.dataKey)) != nil
+        (Self.engineDefaults?.data(forKey: Self.dataKey) ?? UserDefaults.standard.data(forKey: Self.dataKey)) != nil
     }
 }

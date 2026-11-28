@@ -140,7 +140,10 @@ final class ContainerRuntimeService: ContainerRuntimePort {
             throw ContainerError.importFailed(error.localizedDescription)
         }
 
-        let info = LCAppInfo(bundlePath: destination.path)
+        guard let info = LCAppInfo(bundlePath: destination.path) else {
+            try? fm.removeItem(at: destination)
+            throw ContainerError.importFailed("The copied app could not be read.")
+        }
         info.relativeBundlePath = name
         info.isShared = false
         guard let bundleID = info.bundleIdentifier(), !bundleID.isEmpty else {
