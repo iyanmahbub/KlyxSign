@@ -503,11 +503,11 @@ jobs:
           PY
 
       - name: SwiftLint
-        uses: realm/SwiftLint@v1
-        with:
-          strict: true
-          # Vendored code is excluded in .swiftlint.yml.
-          args: --config .swiftlint.yml
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
+            https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip
+          unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --config .swiftlint.yml
 
   # ---------------------------------------------------------------------------
   # The real build
