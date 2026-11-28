@@ -27,7 +27,7 @@ final class LocalTransferHTTPTests: XCTestCase {
         XCTAssertEqual(request?.path, "/health")
         XCTAssertEqual(request?.headers["host"], "klyxsign.local")
         XCTAssertEqual(request?.headers["x-test"], "yes")
-        XCTAssertEqual(request?.body ?? Data("body-must-be-empty"), Data())
+        XCTAssertEqual(request?.body ?? Data("body-must-be-empty".utf8), Data())
     }
 
     func testHeaderNamesAreLowercased() {
