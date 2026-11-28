@@ -94,40 +94,77 @@ enum SmartInstallRouter {
             ?? (plist["CFBundleName"] as? String)
             ?? bundleID
 
-        // --- Push capability -------------------------------------------------
-        // UIBackgroundModes containing "remote-notification" is the only
-        // Info.plist-declared requirement for APNs; the aps-environment
+        // --- Inputs the decision needs ---------------------------------------
+        // Push capability: UIBackgroundModes containing "remote-notification" is the
+        // only Info.plist-declared requirement for APNs; the aps-environment
         // entitlement lives in the profile, not the app.
         let backgroundModes = plist["UIBackgroundModes"] as? [String] ?? []
-        let hasPush = backgroundModes.contains("remote-notification")
 
-        // --- Extensions ------------------------------------------------------
+        // Extensions: a host app carries .appex bundles in PlugIns/ or Extensions/.
         let ext = plist["NSExtension"] as? [String: Any]
-        let extPoint = ext?["NSExtensionPointIdentifier"] as? String
-        let isExtensionItself = extPoint != nil
+        let isExtensionItself = ext?["NSExtensionPointIdentifier"] != nil
 
-        // A host app carries .appex bundles in PlugIns/ or Extensions/.
         var extensionBundles: [String] = []
         for folder in ["PlugIns", "Extensions"] {
             let dir = appBundle.appendingPathComponent(folder, isDirectory: true)
-            let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+            let items = (try? FileManager.default.contentsOfDirectory(at: dir,
+                                                                     includingPropertiesForKeys: nil)) ?? []
             extensionBundles += items.filter { $0.pathExtension == "appex" }.map(\.lastPathComponent)
         }
-        let hasExtensions = isExtensionItself || !extensionBundles.isEmpty
 
-        var reasons: [String] = []
-        if hasPush { reasons.append("uses push notifications") }
-        if !extensionBundles.isEmpty { reasons.append("ships app extensions (\(extensionBundles.count))") }
-        if isExtensionItself { reasons.append("is itself an app extension") }
+        let decision = decide(backgroundModes: backgroundModes,
+                              extensionBundleNames: extensionBundles,
+                              isExtensionItself: isExtensionItself)
 
-        let mode: InstallPlan.Mode = (hasPush || hasExtensions) ? .springboard : .container
-
-        return InstallPlan(mode: mode,
+        // Facts and display text are computed separately: `reasons` is prose, these are
+        // what the UI and the tests assert on. Deriving a boolean from the reason string
+        // would make a copy-edit change the app's behaviour.
+        return InstallPlan(mode: decision.mode,
                            appBundle: appBundle,
                            bundleID: bundleID,
                            displayName: displayName,
-                           reasons: reasons,
-                           hasPush: hasPush,
-                           hasExtensions: hasExtensions)
+                           reasons: decision.reasons,
+                           hasPush: hasPush(in: backgroundModes),
+                           hasExtensions: isExtensionItself || !extensionBundles.isEmpty)
+    }
+
+    /// Reason string used when push forced SpringBoard. Kept as a constant because the
+    /// split between "why" and "what was detected" matters to callers: `reasons` is
+    /// display text, the two booleans are facts.
+    static let pushReason = "uses push notifications"
+
+    /// The routing decision, with no I/O and no plist parsing.
+    ///
+    /// This is the whole policy: container mode is the default because it needs no
+    /// per-install provisioning and outlives a free profile, and SpringBoard mode is
+    /// forced exactly when the app depends on services keyed to an *installed* bundle
+    /// identity (APNs registration, extension discovery). Extracted from `inspect`
+    /// so it can be tested without building an IPA on disk.
+    ///
+    /// - Parameters:
+    ///   - backgroundModes: the app's `UIBackgroundModes` array, verbatim.
+    ///   - extensionBundleNames: `.appex` bundle names found in `PlugIns/`/`Extensions/`.
+    ///   - isExtensionItself: true when the bundle *is* an extension (has `NSExtension`).
+    static func decide(backgroundModes: [String],
+                       extensionBundleNames: [String],
+                       isExtensionItself: Bool) -> (mode: InstallPlan.Mode, reasons: [String]) {
+        let usesPush = hasPush(in: backgroundModes)
+        let hasExtensions = isExtensionItself || !extensionBundleNames.isEmpty
+
+        var reasons: [String] = []
+        if usesPush { reasons.append(pushReason) }
+        if !extensionBundleNames.isEmpty {
+            reasons.append("ships app extensions (\(extensionBundleNames.count))")
+        }
+        if isExtensionItself { reasons.append("is itself an app extension") }
+
+        return ((usesPush || hasExtensions) ? .springboard : .container, reasons)
+    }
+
+    /// Whether the app declares APNs. Case-insensitive on purpose: `UIBackgroundModes`
+    /// is documented as lowercase, but an IPA's plist is untrusted input and a
+    /// capitalised value must not silently downgrade a push app into container mode.
+    static func hasPush(in backgroundModes: [String]) -> Bool {
+        backgroundModes.contains { $0.lowercased() == "remote-notification" }
     }
 }

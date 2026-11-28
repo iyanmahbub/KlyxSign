@@ -93,14 +93,49 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
     func evaluateAtStartup() {
         guard let pending: String = read(Key.pending) else { return }
         let startedAt: Double = read(Key.pendingAt) ?? 0
-        let age = Date().timeIntervalSince1970 - startedAt
-        defer { remove(Key.pending); remove(Key.pendingAt) }
+        let decision = Self.startupDecision(pendingBundleID: pending,
+                                            startedAt: startedAt,
+                                            now: Date().timeIntervalSince1970,
+                                            alreadyActive: isActive)
+        // The record is consumed either way: a stale one is noise, not evidence, and
+        // leaving it behind would make it escalate on a later launch once it is only
+        // *more* stale.
+        remove(Key.pending)
+        remove(Key.pendingAt)
 
-        guard age >= 0, age < Key.staleness else { return }
+        if case .escalate(let bundleID) = decision {
+            activate(for: bundleID)
+        }
+    }
 
-        // Do not override a switch the user already threw deliberately.
-        guard !isActive else { return }
-        activate(for: pending)
+    /// What a launch record means, with no storage and no clock of its own.
+    ///
+    /// Split out of `evaluateAtStartup` because the escalation policy is the part that
+    /// can be wrong, and it was untestable while it read `UserDefaults` and `Date()`.
+    static func startupDecision(pendingBundleID: String,
+                                startedAt: Double,
+                                now: Double,
+                                alreadyActive: Bool) -> StartupDecision {
+        // A record stamped in the future cannot come from a real earlier launch:
+        // either the clock moved or the record is corrupt. Neither is evidence.
+        let age = now - startedAt
+        guard age >= 0 else { return .ignoreCorruptRecord }
+        guard age < Key.staleness else { return .ignoreStaleRecord }
+        // A user who already chose Safe Mode must not be second-guessed.
+        guard !alreadyActive else { return .ignoreAlreadyActive }
+        return .escalate(bundleID: pendingBundleID)
+    }
+
+    /// Outcome of reading the launch record at startup.
+    enum StartupDecision: Equatable {
+        /// The last launch never reported healthy: enter Safe Mode for this guest.
+        case escalate(bundleID: String)
+        /// Older than the staleness window; treated as a force-quit, not a crash.
+        case ignoreStaleRecord
+        /// Negative age: clock change or corrupt record.
+        case ignoreCorruptRecord
+        /// Safe Mode is already on; keep the user's choice.
+        case ignoreAlreadyActive
     }
 
     // MARK: - User control
