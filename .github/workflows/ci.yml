@@ -95,7 +95,8 @@ jobs:
   # ---------------------------------------------------------------------------
   integrity:
     name: Integrity & lint
-    runs-on: ubuntu-latest
+    # SwiftLint's Linux release links libxml2.so.2, shipped on 24.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -396,7 +397,8 @@ jobs:
               for target in re.findall(r'(?:src|href)="([^"]+)"', body):
                   targets.append(("", target))
               for _text, target in targets:
-                  if target.startswith(("http://", "https://", "mailto:")):
+                  # Custom URL schemes (e.g. livecontainer://) are external links too.
+                  if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target) or target.startswith("//"):
                       continue
                   rel, _, anchor = target.partition("#")
                   resolved = os.path.normpath(os.path.join(os.path.dirname(path), rel)) if rel else path
@@ -503,11 +505,16 @@ jobs:
           PY
 
       - name: SwiftLint
-        uses: realm/SwiftLint@v1
-        with:
-          strict: true
-          # Vendored code is excluded in .swiftlint.yml.
-          args: --config .swiftlint.yml
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
+            https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip
+          unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
+          find "$RUNNER_TEMP/swiftlint" -maxdepth 2 -type f -print
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --config .swiftlint.yml 2>"$RUNNER_TEMP/swiftlint-error" || {
+            cat "$RUNNER_TEMP/swiftlint-error"
+            while IFS= read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/swiftlint-error"
+            exit 1
+          }
 
   # ---------------------------------------------------------------------------
   # The real build

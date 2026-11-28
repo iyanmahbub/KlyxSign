@@ -18,13 +18,12 @@ final class CertificateService: CertificatePort {
     private var state: AppState { AppState.shared }
 
     func certificates() -> [CertificateSummary] {
-        let mirrored = CertificateSyncService.shared.enginesHaveCertificate
         return state.certificates.map {
             CertificateSummary(id: $0.id.uuidString,
                                nickname: $0.nickname,
                                expiresAt: $0.expires,
                                daysLeft: $0.daysLeft,
-                               isMirroredToEngines: mirrored)
+                               isMirroredToEngines: CertificateSyncService.shared.isSynced($0))
         }
     }
 

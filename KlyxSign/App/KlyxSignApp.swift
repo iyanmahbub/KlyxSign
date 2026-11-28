@@ -144,7 +144,7 @@ enum KlyxBootstrap {
         loadDataAndTweakFolders()
         // Mirror whatever certificate KlyxSignerUI already has into the engines.
         Task { @MainActor in
-            CertificateSyncService.shared.syncCurrentCertificate(from: AppState.shared)
+            CertificateSyncService.shared.observe(AppState.shared)
         }
     }
 

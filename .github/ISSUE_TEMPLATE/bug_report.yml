@@ -34,3 +34,20 @@ body:
       description: Which app and version? Does it use push notifications or contain extensions? Do not attach private IPAs, certificates, or credentials.
     validations:
       required: true
+  - type: dropdown
+    id: routing
+    attributes:
+      label: Install routing mode
+      options:
+        - Container
+        - SpringBoard
+        - Unknown / not applicable
+    validations:
+      required: true
+  - type: textarea
+    id: entitlements
+    attributes:
+      label: IPA entitlements
+      description: List relevant entitlement keys or paste a redacted inspector report. Do not include UDIDs, credentials, or provisioning profiles.
+    validations:
+      required: false
