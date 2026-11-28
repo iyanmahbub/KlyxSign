@@ -8,6 +8,7 @@ Sign, install and run IPAs without a Mac, a developer account, or Xcode.
 [![iOS 16.0+](https://img.shields.io/badge/iOS-16.0%2B-000?logo=apple&logoColor=fff)](#)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-f43f5e)](LICENSE)
 [![Build](https://github.com/raynmahbub/KlyxSign/actions/workflows/ci.yml/badge.svg)](https://github.com/raynmahbub/KlyxSign/actions/workflows/ci.yml)
+[![Changelog](https://img.shields.io/badge/changelog-view-a0a0ad)](CHANGELOG.md)
 
 ![KlyxSign Demo](docs/assets/hero-demo.gif)
 
