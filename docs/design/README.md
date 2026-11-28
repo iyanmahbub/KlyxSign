@@ -12,12 +12,15 @@ being split between the docs and the source.
 ```
 KlyxSign/Resources/Brand/          ← every image the brand owns
 ├── Brandmaster.png                the master · 2048 · the source of truth
-├── AppIcon1024.png                generated · 1024 · the master, resampled 1:2
+├── AppIcon1024.png                generated · 1024 · Light appearance, opaque RGB
+├── AppIcon1024Dark.png            generated · 1024 · Dark appearance, transparent
+├── AppIcon1024Tinted.png          generated · 1024 · Tinted appearance, grayscale
 ├── AppIconDrawn.png               recovered · 1024 · the previous icon, kept
 └── Brandmark.png                  generated · 512 · the master, plate baked in
 
-docs/site/assets/                  ← the site's copy
-└── favicon.png                    generated · 64 · the brandmark, scaled
+docs/site/assets/                  ← the site's copy (Pages serves this, not Brand/)
+├── favicon.png                    generated · 64 · the brandmark, scaled
+└── logo.png                       generated · 512 · the brandmark, byte-identical
 
 docs/design/                       ← documentation only, no images except history
 ├── README.md                      this file
@@ -28,6 +31,26 @@ The rule: **an image the build or the site serves lives under a `Resources/` or
 `assets/` directory; `docs/design/` holds prose and retired files.** The master used
 to sit in `docs/design/archive/`, which meant the source of the brand lived in the
 documentation tree and the documentation described a file it did not own.
+
+## iOS 26/27: three appearances, one artwork
+
+The Home Screen can render an app icon six ways, and the asset catalog expresses
+three of them as files: **Light** (the default), **Dark** and **Tinted**. All three
+here are derived from `Brandmaster.png`, so the mark cannot drift between them.
+
+| Variant | Encoding | Why it is what it is |
+|:--|:--|:--|
+| `AppIcon1024.png` | RGB, opaque | An alpha channel is ITMS-90717. Also full bleed — iOS applies its own mask. |
+| `AppIcon1024Dark.png` | RGBA, transparent | Apple requires a transparent background so the system draws its own backdrop. Alpha comes from the master's own luminance, so the bloom stays a soft glow instead of flattening to a silhouette. |
+| `AppIcon1024Tinted.png` | RGB, R=G=B | The system infuses the user's tint, so the artwork must carry no hue of its own. |
+
+Omitting Dark and Tinted is legal — Xcode synthesises both. But the synthesised Dark
+flattens the bloom, which is the one thing this artwork is actually doing, so all
+three are supplied explicitly.
+
+Every rule in that table is asserted by `Tools/render-icon.py`, not assumed: a
+flattened dark icon and a colourised tinted icon both fail the build, verified by
+breaking each one deliberately.
 
 ## The previous icon, kept
 
@@ -45,7 +68,7 @@ that passes `--strict`: one connected piece, and contrast well above threshold.
 Two icons, one shipped, one archived, both reproducible:
 
 ```
-python3 Tools/render-icon.py        # the shipped icon, from the master
+python3 Tools/render-icon.py        # all three appearances, from the master
 python3 Tools/brand/render-drawn.py # the archived icon, from geometry
 ```
 

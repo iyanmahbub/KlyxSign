@@ -79,10 +79,23 @@ def test_source_links():
 def test_self_consistency():
     print("self-consistency")
     links = B.all_links(ipa_url="https://example.com/KlyxSign.ipa")
-    check("all schemes present", set(links) == set(B.SOURCE_SCHEMES) | set(B.INSTALL_SCHEMES),
+    check("all schemes present",
+          set(links) == set(B.SOURCE_SCHEMES) | set(B.INSTALL_SCHEMES)
+          | {B.FEATHER_SCHEME, "altdirect"},
           sorted(links))
-    check("every link is https-only input",
-          all("%3A%2F%2F" in v for v in links.values()))
+    # Feather is the exception: it takes the feed in the path, so the URL inside it is
+    # deliberately not percent-encoded. Encoding it produces `feather://source/https%3A
+    # %2F%2F...`, which Feather does not parse as a URL at all.
+    path_form = {B.FEATHER_SCHEME, "altdirect"}
+    encoded = {k: v for k, v in links.items() if k not in path_form}
+    check("every ?url= link encodes its argument once",
+          all("%3A%2F%2F" in v for v in encoded.values()), sorted(encoded))
+    check("feather keeps the feed as a path",
+          links[B.FEATHER_SCHEME] == f"feather://source/{B.FEED}", links[B.FEATHER_SCHEME])
+    check("feather is not query-encoded",
+          "%3A%2F%2F" not in links[B.FEATHER_SCHEME], links[B.FEATHER_SCHEME])
+    check("altdirect takes a plain query parameter",
+          links["altdirect"] == f"{B.ALTDIRECT}?url={B.FEED}", links["altdirect"])
     check("markdown wraps the link", B.markdown("AltStore", "x") == "[Add to AltStore](x)")
 
 

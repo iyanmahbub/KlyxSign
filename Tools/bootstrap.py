@@ -47,6 +47,17 @@ SOURCE_SCHEMES = {
     "livecontainer": "LiveContainer",
 }
 
+# Feather takes the feed in the *path*, not a `?url=` parameter:
+#   feather://source/<url>
+# Treating it like the others produces a link that silently does nothing, so it is a
+# separate shape rather than another entry in the dict above.
+FEATHER_SCHEME = "feather"
+
+# AltDirect is not a store; it is a redirector page that offers every store at once.
+# It is the honest answer to "I do not know which sideloader you use", and it takes the
+# feed as a query parameter, unencoded by us because it parses the whole query string.
+ALTDIRECT = "https://altdirect.app/"
+
 # Schemes that install one .ipa. Argument is the IPA URL, not the feed.
 # `klyxsign` is first-party: KlyxDeepLink routes it, DeviceLink performs the install.
 INSTALL_SCHEMES = {
@@ -72,6 +83,16 @@ def source_link(scheme, feed=FEED):
     return f"{scheme}://source?url={encode(feed)}"
 
 
+def feather_link(feed=FEED):
+    """`feather://source/<feed>` -- note the path form, not `?url=`."""
+    return f"{FEATHER_SCHEME}://source/{feed}"
+
+
+def altdirect_link(feed=FEED):
+    """AltDirect's redirector, which then offers AltStore, Feather, SideStore, ..."""
+    return f"{ALTDIRECT}?url={feed}"
+
+
 def install_link(ipa_url, scheme="klyxsign"):
     """`klyxsign://install?url=<ipa>` -- our own one-tap, no-computer install."""
     if scheme not in INSTALL_SCHEMES:
@@ -91,6 +112,8 @@ def markdown(store_name, link):
 def all_links(feed=FEED, ipa_url=None):
     """Every link the project publishes, keyed by scheme."""
     out = {s: source_link(s, feed) for s in SOURCE_SCHEMES}
+    out[FEATHER_SCHEME] = feather_link(feed)
+    out["altdirect"] = altdirect_link(feed)
     if ipa_url:
         out.update({s: install_link(ipa_url, s) for s in INSTALL_SCHEMES})
     return out
@@ -101,6 +124,8 @@ def main():
     print()
     for scheme, name in SOURCE_SCHEMES.items():
         print(f"{name:<14}{source_link(scheme)}")
+    print(f"{'Feather':<14}{feather_link()}")
+    print(f"{'AltDirect':<14}{altdirect_link()}")
     print()
     for scheme, name in INSTALL_SCHEMES.items():
         example = (f"https://github.com/{REPO}/releases/latest/download/KlyxSign.ipa")

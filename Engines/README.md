@@ -119,3 +119,23 @@ Consequences that affect KlyxSign as a whole:
 - Upstream identity strings (bundle ids `dev.murk.*`, display name `SayoSign`,
   `sayosign://` URL scheme, localized strings) still appear under `KlyxSignerUI/`;
   `Tools/klyx-presentation.py` rewrites the ones that actually ship.
+
+## Project-level gaps
+
+These are the app's own limits rather than the engines'. They used to sit in the
+README's "Known limits" section; they live here because this page is the one the
+other docs link to for the full list.
+
+- **No release has been tagged yet.** The build workflow exists and has not run, so
+  treat the first green build as the milestone.
+- **`libsayoidev.a` is absent**, so the Apple ID / Anisette path does not link yet:
+  `cargo build --release --target aarch64-apple-ios` in `Engines/KlyxIdev`, then add
+  `-lsayoidev`.
+- **No `.mobileprovision` picker** — signing keeps the app's existing entitlements; a
+  profile-driven flow is not wired.
+- **`SafeModeGuard` cannot see a guest crash.** It catches a failed hand-off, not a
+  guest that starts and then dies on its own.
+- **Guests cannot be killed from the host.** They are separate processes; use the app
+  switcher.
+- **iOS decides when background renewal runs.** Best-effort by platform design — use a
+  Shortcut automation for a guaranteed run.

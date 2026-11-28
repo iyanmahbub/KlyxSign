@@ -12,15 +12,41 @@
 [![CI](https://github.com/raynmahbub/KlyxSign/actions/workflows/ci.yml/badge.svg)](https://github.com/raynmahbub/KlyxSign/actions/workflows/ci.yml)
 [![Changelog](https://img.shields.io/badge/changelog-view-a0a0ad)](CHANGELOG.md)
 
-[**⬇︎ Stable**](https://github.com/raynmahbub/KlyxSign/releases) &nbsp;·&nbsp;
-[**⚡ Nightly**](https://github.com/raynmahbub/KlyxSign/actions/workflows/ci.yml) &nbsp;·&nbsp;
-[**📖 Docs**](docs/getting-started.md)
+[**📖 Docs**](docs/getting-started.md) &nbsp;·&nbsp;
+[**🧩 Add as a Source**](#-add-as-a-source) &nbsp;·&nbsp;
+[**⚡ Nightly**](https://github.com/raynmahbub/KlyxSign/actions/workflows/ci.yml)
 
 <sub>Nightly builds are CI artifacts — a GitHub sign-in is required to download them.</sub>
 
 ![KlyxSign demo](docs/site/assets/hero-demo.gif)
 
 </div>
+
+---
+
+## ⬇️ Download
+
+<p align="center">
+  <a href="https://github.com/raynmahbub/KlyxSign/releases/latest">
+    <img src="https://img.shields.io/badge/Download-.ipa-f43f5e?style=for-the-badge&logo=apple&logoColor=white" alt="Download .ipa" height="52">
+  </a>
+  &nbsp;
+  <a href="#-add-as-a-source">
+    <img src="https://img.shields.io/badge/Add%20as%20a-Source-14141a?style=for-the-badge&logo=rss&logoColor=f43f5e" alt="Add as a Source" height="52">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/raynmahbub/KlyxSign/releases/latest"><strong>⬇︎ Download the latest .ipa</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://raynmahbub.github.io/KlyxSign/"><strong>🌐 Web portal</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#-add-as-a-source"><strong>🧩 Add as a Source</strong></a>
+</p>
+
+<sub>The IPA is **unsigned on purpose** — a signed copy would be bound to someone
+else's certificate and die with it. You sign it once with your own identity; see
+[Bootstrap](#-bootstrap--get-klyxsign-onto-the-phone).</sub>
 
 ---
 
@@ -162,34 +188,65 @@ excluded-file lists in `project.yml` are not optional.
 
 ---
 
-## 📦 Add as a source
+## 🧩 Add as a Source
 
-KlyxSign publishes a repository feed, so AltStore, SideStore and LiveContainer pick
-up new builds without downloading each IPA by hand.
+KlyxSign publishes a repository feed, so AltStore, SideStore, Feather and
+LiveContainer pick up new builds without downloading each IPA by hand.
 
-**Feed:** `https://raynmahbub.github.io/KlyxSign/source.json`
+<p align="center">
+  <img src="docs/site/assets/logo.png" width="84" alt="KlyxSign logo">
+  <br>
+  <strong>KlyxSign</strong>
+  <br>
+  <sub><code>https://raynmahbub.github.io/KlyxSign/source.json</code></sub>
+</p>
 
-| App | One tap | Feed |
-|:--|:--|:--|
-| AltStore | `altstore://source?url=<feed>` | ✅ |
-| SideStore | `sidestore://source?url=<feed>` | ✅ |
-| LiveContainer | `livecontainer://source?url=<feed>` | ✅ |
+Pick your sideloader — one tap adds the feed:
 
-The `<feed>` value must be percent-encoded — which is what the buttons on the
-[portal](https://raynmahbub.github.io/KlyxSign/) and these snippets do for you:
+| Sideloader | One tap |
+|:--|:--|
+| **AltStore** | [`altstore://source?url=…`](altstore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json) |
+| **SideStore** | [`sidestore://source?url=…`](sidestore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json) |
+| **Feather** | [`feather://source/…`](feather://source/https://raynmahbub.github.io/KlyxSign/source.json) |
+| **LiveContainer** | [`livecontainer://source?url=…`](livecontainer://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json) |
+| **Not sure? Use AltDirect** | [`altdirect.app/?url=…`](https://altdirect.app/?url=https://raynmahbub.github.io/KlyxSign/source.json) |
+
+**AltDirect** is the catch-all: it is a redirector that shows a button for every
+sideloader you have installed, so you do not have to know in advance which one you
+will use — or add the feed by hand on a machine without any of them.
+
+### Copyable markup
+
+These snippets render the logo and add the feed, for a README, a page, or a chat
+message. The `<feed>` in each one is percent-encoded exactly once:
 
 ```markdown
-[Add to AltStore](altstore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
-[Add to SideStore](sidestore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
-[Add to LiveContainer](livecontainer://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+[![Add to AltStore](https://img.shields.io/badge/AltStore-add%20source-f43f5e?logo=apple&logoColor=white)](altstore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+
+[![Add to SideStore](https://img.shields.io/badge/SideStore-add%20source-f43f5e)](sidestore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+
+[![Add to Feather](https://img.shields.io/badge/Feather-add%20source-f43f5e)](feather://source/https://raynmahbub.github.io/KlyxSign/source.json)
+
+[![Add to LiveContainer](https://img.shields.io/badge/LiveContainer-add%20source-f43f5e)](livecontainer://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+
+[![Add via AltDirect](https://img.shields.io/badge/AltDirect-add%20source-14141a)](https://altdirect.app/?url=https://raynmahbub.github.io/KlyxSign/source.json)
+```
+
+The same thing as HTML, if the target page does not render Markdown:
+
+```html
+<a href="altstore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json">
+  <img src="docs/site/assets/logo.png" width="20" alt=""> Add KlyxSign to AltStore
+</a>
 ```
 
 Scheme handlers only exist on a device with that app installed. From a desktop
 browser, paste the feed URL into the app's own *add source* field instead.
 
-Every generated link above comes from `Tools/bootstrap.py`, and
-`Tools/test-bootstrap.py` proves the encoding round-trips — including the
-double-encoding bug that would otherwise produce dead links.
+Every link above comes from `Tools/bootstrap.py`, and `Tools/test-bootstrap.py`
+proves the encoding round-trips — including that Feather takes the feed in the path
+rather than in a `?url=` parameter, which is a different shape and silently fails if
+you encode it like the others.
 
 ---
 
@@ -285,29 +342,6 @@ python3 Tools/render-icon.py --check # icon: size, alpha, full bleed, contrast
 
 ---
 
-## Known limits
-
-Real, and reported in-app rather than hidden. Other guides link here, and it is
-better to state a limit once than to let a user discover it.
-
-- **No release has been tagged yet.** The build workflow exists and has not run, so
-  treat the first green build as the milestone.
-- **`libsayoidev.a` is absent**, so the Apple ID / Anisette path does not link yet:
-  `cargo build --release --target aarch64-apple-ios` in `Engines/KlyxIdev`, then add
-  `-lsayoidev`.
-- **No `.mobileprovision` picker** — signing keeps the app's existing entitlements; a
-  profile-driven flow is not wired.
-- **`SafeModeGuard` cannot see a guest crash.** It catches a failed hand-off, not a
-  guest that starts and then dies on its own.
-- **Guests cannot be killed from the host.** They are separate processes; use the app
-  switcher.
-- **iOS decides when background renewal runs.** Best-effort by platform design — use a
-  Shortcut automation for a guaranteed run.
-
-Deeper list in [Engines/README.md](Engines/README.md).
-
----
-
 ## 📚 Documentation
 
 | Guide | Covers |
@@ -315,8 +349,8 @@ Deeper list in [Engines/README.md](Engines/README.md).
 | 📘 [Getting started](docs/getting-started.md) | Bootstrapping the app, first certificate, first install, failure modes |
 | 🧭 [Using KlyxSign](docs/usage.md) | All five tabs, the routing sheet, importing, automation, backup, storage layout |
 | ⚖️ [Signing & routing limits](docs/signing-limits.md) | Why it cannot self-install, how routing decides, cleartext policy, Safe Mode's blind spot |
-| 🎨 [Brand artwork](docs/design/README.md) | Where the brand lives, which files are generated, and why the master is not the icon |
-| 🔧 [Engines](Engines/README.md) | The vendored upstream projects and full limitation list |
+| 🎨 [Brand artwork](docs/design/README.md) | Where the brand lives, which files are generated, how the master reads at small sizes, and the iOS 26/27 icon appearances |
+| 🔧 [Engines](Engines/README.md) | The vendored upstream projects, the full limitation list, and the app's own known gaps |
 | 🗂️ [Repository layout](docs/architecture/layout.md) | Every directory and why it sits there |
 
 ---

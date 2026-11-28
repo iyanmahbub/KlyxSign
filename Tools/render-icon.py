@@ -88,10 +88,14 @@ OUT = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "AppIcon1024.png")
 MASTER = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "Brandmaster.png")
 # The previous icon, kept. Not shipped; present so the recovery is verified, not assumed.
 DRAWN = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "AppIconDrawn.png")
+BRAND_DIR = os.path.join(ROOT, "KlyxSign", "Resources", "Brand")
 # --strict turns the measured findings (contrast, connectivity) into failures.
 STRICT = "--strict" in sys.argv
 MARK = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "Brandmark.png")
 FAVICON = os.path.join(ROOT, "docs", "site", "assets", "favicon.png")
+# Served copy of the brandmark: Pages publishes docs/site/, so this is the only form of
+# the logo a feed `iconURL` or a raw HTML <img> can actually load.
+LOGO = os.path.join(ROOT, "docs", "site", "assets", "logo.png")
 
 MARK_SIZE = 512
 FAVICON_SIZE = 64
@@ -185,6 +189,55 @@ def squircle_mask(size, n=5.0, ss=3):
                     a + a * (st ** (2 / n)) * (1 if math.sin(t) >= 0 else -1)))
     d.polygon(pts, fill=255)
     return m.resize((size, size), Image.LANCZOS)
+
+
+def from_master_dark(size=SIZE):
+    """The Dark appearance: the master's glow as transparency.
+
+    iOS 26/27 draws its own dark backdrop behind the dark icon, so this variant must
+    be transparent where the artwork is dark -- Apple's rule is a transparent
+    background, not a black one. Deriving alpha from the master's own luminance keeps
+    the bloom as a soft glow instead of flattening it to a silhouette, which is the
+    difference between the icon looking lit and looking cut out.
+    """
+    master = Image.open(MASTER).convert("RGB")
+    if master.size != (size, size):
+        master = master.resize((size, size), Image.LANCZOS)
+    # Lift the pixels slightly so the mark reads on a dark backdrop, then use the
+    # un-lifted luminance as alpha. Cap the floor so the field stays fully clear.
+    px = master.load()
+    out = Image.new("RGBA", (size, size))
+    op = out.load()
+    for y in range(size):
+        for x in range(size):
+            r, g, b = px[x, y]
+            lum = rel_lum((r, g, b))
+            alpha = max(0.0, min(1.0, (lum - 0.02) / 0.55))
+            lift = 1.16
+            op[x, y] = (min(255, int(r * lift)), min(255, int(g * lift)),
+                        min(255, int(b * lift)), int(round(alpha * 255)))
+    return out
+
+
+def from_master_tinted(size=SIZE):
+    """The Tinted appearance: grayscale, opaque.
+
+    The system infuses the user's tint into this artwork, so it must carry no colour
+    of its own. Luminance goes to all three channels equally -- that is what makes it
+    grayscale in the sense Apple means, and it survives actool's checks where an
+    8-bit `L` PNG is a needless gamble.
+    """
+    master = Image.open(MASTER).convert("RGB")
+    if master.size != (size, size):
+        master = master.resize((size, size), Image.LANCZOS)
+    px = master.load()
+    out = Image.new("RGB", (size, size))
+    op = out.load()
+    for y in range(size):
+        for x in range(size):
+            v = int(round(255 * rel_lum(px[x, y]) ** 0.85))
+            op[x, y] = (v, v, v)
+    return out
 
 
 def brandmark(size=MARK_SIZE):
@@ -366,9 +419,75 @@ def verify(path):
                       "worst_contrast": round(worst, 2), "glyph_px": len(mark)}
 
 
+def verify_appearances():
+    """Assert the iOS 26/27 Dark and Tinted variants, which have hard rules.
+
+    Xcode will happily compile a Dark icon that is opaque, or a Tinted icon that still
+    carries colour, and the mistake only shows up on a Home Screen set to Dark or
+    Tinted -- or in App Store validation, months later. These are cheap to check and
+    each one corresponds to something Apple actually requires.
+    """
+    problems = []
+    dark_path = os.path.join(BRAND_DIR, "AppIcon1024Dark.png")
+    tinted_path = os.path.join(BRAND_DIR, "AppIcon1024Tinted.png")
+
+    # Dark: transparent background, so the system's own backdrop shows through.
+    if not os.path.exists(dark_path):
+        problems.append("AppIcon1024Dark.png is missing; iOS 26/27 expects a Dark "
+                        "appearance to be declared")
+    else:
+        im = Image.open(dark_path)
+        if im.size != (SIZE, SIZE):
+            problems.append(f"dark icon is {im.size[0]}x{im.size[1]}, expected "
+                            f"{SIZE}x{SIZE}")
+        if im.mode not in ("RGBA", "LA"):
+            problems.append(f"dark icon has no alpha channel (mode {im.mode}); Apple "
+                            f"requires a transparent background")
+        else:
+            px = im.load()
+            corners = [px[0, 0], px[SIZE - 1, 0], px[0, SIZE - 1],
+                       px[SIZE - 1, SIZE - 1]]
+            if max(c[3] for c in corners) > 16:
+                problems.append("dark icon corners are opaque; Apple requires a "
+                                "transparent background so the system draws its own")
+
+    # Tinted: grayscale, because the system infuses the user's colour into it.
+    if not os.path.exists(tinted_path):
+        problems.append("AppIcon1024Tinted.png is missing; iOS 26/27 expects a Tinted "
+                        "appearance to be declared")
+    else:
+        im = Image.open(tinted_path)
+        if im.size != (SIZE, SIZE):
+            problems.append(f"tinted icon is {im.size[0]}x{im.size[1]}, expected "
+                            f"{SIZE}x{SIZE}")
+        rgb = im.convert("RGB")
+        px = rgb.load()
+        spread = 0
+        for y in range(0, SIZE, 4):
+            for x in range(0, SIZE, 4):
+                r, g, b = px[x, y]
+                spread = max(spread, abs(r - g), abs(g - b), abs(r - b))
+        if spread > 2:
+            problems.append(f"tinted icon is not grayscale (max channel spread "
+                            f"{spread}); the system tints it, so it must carry no hue")
+
+    # The light icon must stay opaque: an alpha channel is ITMS-90717.
+    im = Image.open(OUT)
+    if im.mode not in ("RGB", "P"):
+        problems.append(f"app icon mode is {im.mode}; an alpha channel is ITMS-90717")
+
+    return problems
+
+
 def main():
     if "--check" not in sys.argv:
         art = from_master()
+        dark_path = os.path.join(os.path.dirname(OUT), "AppIcon1024Dark.png")
+        tinted_path = os.path.join(os.path.dirname(OUT), "AppIcon1024Tinted.png")
+        from_master_dark().save(dark_path, "PNG", optimize=True)
+        print(f"wrote {os.path.relpath(dark_path, ROOT)}")
+        from_master_tinted().save(tinted_path, "PNG", optimize=True)
+        print(f"wrote {os.path.relpath(tinted_path, ROOT)}")
         os.makedirs(os.path.dirname(OUT), exist_ok=True)
         art.save(OUT, "PNG", optimize=True)
         print(f"wrote {os.path.relpath(OUT, ROOT)}")
@@ -382,6 +501,14 @@ def main():
             FAVICON, "PNG", optimize=True)
         print(f"wrote {os.path.relpath(FAVICON, ROOT)}")
 
+        # A public copy for feed and README markup. `KlyxSign/Resources/Brand/` is the
+        # source of truth, but it is not served, so a feed's `iconURL` or a raw HTML
+        # <img> cannot reach it. Pages serves `docs/site/` only, so the logo gets a copy
+        # there -- same bytes, one hop, no second original.
+        os.makedirs(os.path.dirname(LOGO), exist_ok=True)
+        mark.save(LOGO, "PNG", optimize=True)
+        print(f"wrote {os.path.relpath(LOGO, ROOT)}")
+
     result = verify(OUT)
     if isinstance(result, list):
         print("error:", "; ".join(result))
@@ -392,6 +519,13 @@ def main():
             print("error:", p)
         return 1
     print("icon ok:", ", ".join(f"{k}={v}" for k, v in stats.items()))
+
+    problems = verify_appearances()
+    if problems:
+        for p in problems:
+            print("error:", p)
+        return 1
+    print("appearances ok: light opaque RGB, dark transparent, tinted grayscale")
 
     problems = []
     for path, size in ((MARK, MARK_SIZE), (FAVICON, FAVICON_SIZE)):

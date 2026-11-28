@@ -72,9 +72,28 @@ ASSETS = [
 
 # (destination set, source file in Brand/, staged filename, Contents.json)
 OWN = [
-    ("AppIcon.appiconset", "AppIcon1024.png", "AppIcon1024.png", {
-        "images": [{"filename": "AppIcon1024.png", "idiom": "universal",
-                    "platform": "ios", "size": "1024x1024"}],
+    # iOS 26/27 single-size icon set: one 1024 source plus the Dark and Tinted
+    # appearances. Apple's rules for the variants are specific, and each one is
+    # enforced by Tools/render-icon.py rather than assumed:
+    #   * the default icon is opaque RGB -- an alpha channel here is ITMS-90717;
+    #   * the Dark icon keeps a TRANSPARENT background so the system can draw its own
+    #     backdrop behind it;
+    #   * the Tinted icon is grayscale, because the system infuses the user's colour
+    #     into it and any hue of its own would fight that.
+    # Omitting Dark and Tinted is legal -- Xcode synthesises both -- but the
+    # synthesised Dark flattens the master's bloom into a silhouette, which is exactly
+    # the character this artwork is carrying.
+    ("AppIcon.appiconset", None, None, {
+        "images": [
+            {"filename": "AppIcon1024.png", "idiom": "universal",
+             "platform": "ios", "size": "1024x1024"},
+            {"appearances": [{"appearance": "luminosity", "value": "dark"}],
+             "filename": "AppIcon1024Dark.png", "idiom": "universal",
+             "platform": "ios", "size": "1024x1024"},
+            {"appearances": [{"appearance": "luminosity", "value": "tinted"}],
+             "filename": "AppIcon1024Tinted.png", "idiom": "universal",
+             "platform": "ios", "size": "1024x1024"},
+        ],
         "info": {"author": "xcode", "version": 1}}),
     # The in-app logo is the plated brandmark, not the app icon. Theme.swift's
     # BrandMark clips and strokes whatever it is given, and that is correct for the
@@ -115,20 +134,38 @@ def write_contents(path, payload, xcode_style=False):
 
 
 def stage_own_art(dst_root):
+    """Copy the brand derivatives an asset set declares.
+
+    The files to copy are read from the set's own Contents.json, so a set can carry
+    more than one image -- the app icon carries three, one per appearance -- without
+    this loop needing to know which is which. That also means a stray file cannot be
+    staged: only what the manifest names is copied, and only what is copied is named.
+    """
     n = 0
     for folder, source, filename, contents in OWN:
-        src = P(BRAND, source)
         dst_dir = os.path.join(dst_root, folder)
-        dst = os.path.join(dst_dir, filename)
-        if not os.path.exists(src):
-            print(f"  error: missing brand art {BRAND}/{source}", file=sys.stderr)
-            return n, False
-        if os.path.exists(dst):
-            continue
-        n += 1
         if APPLY:
             os.makedirs(dst_dir, exist_ok=True)
-            shutil.copyfile(src, dst)
+        for entry in contents.get("images", []):
+            # Two names, and they are not the same thing: `name` is what the catalog
+            # calls the file (a set may stage `logo.png`), `source` is what it is
+            # called in Brand/. Collapsing them is how Logo.imageset started looking
+            # for a Brand/logo.png that has never existed.
+            name = entry.get("filename") or filename
+            if not name:
+                continue
+            src_name = source or name
+            src = P(BRAND, src_name)
+            dst = os.path.join(dst_dir, name)
+            if not os.path.exists(src):
+                print(f"  error: missing brand art {BRAND}/{src_name}", file=sys.stderr)
+                return n, False
+            if os.path.exists(dst):
+                continue
+            n += 1
+            if APPLY:
+                shutil.copyfile(src, dst)
+        if APPLY:
             write_contents(os.path.join(dst_dir, "Contents.json"), contents)
     return n, True
 

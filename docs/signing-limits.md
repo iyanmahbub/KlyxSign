@@ -196,7 +196,7 @@ recommendation.
 
 This page covers signing and routing. For build-level gaps — a missing static library,
 an uncompiled tree, engine-level limitations — see
-[Known limits](../README.md#known-limits) and [Engines/README.md](../Engines/README.md).
+[Engines/README.md](../Engines/README.md), which keeps the full list.
 
 ---
 

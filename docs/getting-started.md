@@ -101,7 +101,7 @@ the certificate is fine, the app may be encrypted with FairPlay; the inspector r
 **An app installs but a guest app hangs on launch.** Safe Mode should catch the next
 launch and start the guest with tweaks bypassed, plus a banner offering to turn them
 back on. If a guest starts and then dies on its own, Safe Mode cannot see that yet —
-see [known limits](../README.md#known-limits).
+it catches a failed hand-off, not a guest that dies after it starts.
 
 **Every launch of a guest crashes.** Turn off tweak injection for that guest in its
 settings. If it still crashes, the guest is incompatible with the container, not

@@ -48,9 +48,12 @@ does contain one file.
 │   ├── System/
 │   └── Resources/
 │       └── Brand/            every image the brand owns
-│           ├── Brandmaster.png   master artwork — the only non-generated file
-│           ├── AppIcon1024.png   generated · square, full bleed, opaque
-│           └── Brandmark.png     generated · plate baked in
+│           ├── Brandmaster.png       master artwork — the only non-generated image
+│           ├── AppIcon1024.png       generated · Light · opaque RGB
+│           ├── AppIcon1024Dark.png   generated · Dark · transparent background
+│           ├── AppIcon1024Tinted.png generated · Tinted · grayscale
+│           ├── AppIconDrawn.png      recovered · the previous icon, not staged
+│           └── Brandmark.png         generated · plate baked in
 │
 ├── Platform/                 the Live Activity extension target's root
 │   ├── KlyxSignLiveActivity.swift   WidgetKit extension
