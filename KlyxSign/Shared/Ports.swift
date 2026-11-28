@@ -93,12 +93,16 @@ struct RenewalReport {
     var renewed: Int
     /// Certificates that can only be replaced by a user-initiated Apple ID sign-in.
     var needsInteraction: Int
+    /// Certificates inside the renewal window that nothing here can replace on its
+    /// own: they are flagged for the user, never silently counted as "renewed".
+    var expiringSoon: Int
     var failures: [String]
 
     var summary: String {
         if checked == 0 { return "Nothing to check." }
         var parts = ["\u{2713} \(checked) checked"]
         if renewed > 0 { parts.append("\(renewed) renewed") }
+        if expiringSoon > 0 { parts.append("\(expiringSoon) expiring soon") }
         if needsInteraction > 0 { parts.append("\(needsInteraction) need your Apple ID") }
         if !failures.isEmpty { parts.append("\(failures.count) failed") }
         return parts.joined(separator: " \u{00B7} ")
@@ -172,6 +176,9 @@ protocol ContainerRuntimePort: AnyObject {
     /// Copies a picked file into the inbox. The feature layer never sees a
     /// security-scoped URL or a file system call.
     func importIPA(from picked: URL) async throws -> URL
+    /// Installs an IPA as a container guest: unpacks it and registers the .app
+    /// under the guest roots so `launch(_:)` can run it in-process.
+    func importGuest(from ipa: URL) async throws -> GuestAppSummary
     func setTweaksEnabled(_ enabled: Bool, for guest: String)
 }
 
@@ -255,7 +262,12 @@ protocol LibraryPort: AnyObject {
 protocol SafeModePort: AnyObject {
     var isActive: Bool { get }
     var faultingGuestName: String? { get }
+    /// Whether the Safe Mode banner should be shown. Separate from `isActive`:
+    /// "Keep off" keeps tweak injection disabled while hiding the banner.
+    var isBannerVisible: Bool { get }
     func setActive(_ active: Bool)
+    /// Hides the banner without touching the tweak-injection switch.
+    func dismissBanner()
     /// Called by the runtime right before a launch; records that a session began.
     func noteLaunch(bundleID: String, guestName: String)
     /// Called when a guest reaches a healthy state (heartbeat). Clears the watchdog.

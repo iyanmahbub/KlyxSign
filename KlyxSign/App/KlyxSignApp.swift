@@ -20,7 +20,18 @@
 import SwiftUI
 import UIKit
 
+/// The process entry point. `@main` lands here rather than on `KlyxSignApp`
+/// because a pending guest launch must be dispatched BEFORE SwiftUI/UIKit starts
+/// (the same position upstream's LiveContainer/main.c held): `KlyxSignApp.main()`
+/// only runs once the guest path has had its chance. See GuestLaunchGate.
 @main
+enum KlyxSignEntry {
+    static func main() {
+        GuestLaunchGate.dispatch()
+        KlyxSignApp.main()
+    }
+}
+
 struct KlyxSignApp: App {
     @UIApplicationDelegateAdaptor(KlyxAppDelegate.self) private var appDelegate
 
@@ -31,6 +42,10 @@ struct KlyxSignApp: App {
     @StateObject private var state = AppState.shared
     @StateObject private var certImport = CertificateImportCoordinator.shared
     @ObservedObject private var localization = LocalizationManager.shared
+    /// Held by the App struct, not created inside `body`: an inline
+    /// `.environmentObject(DownloadHelper())` would hand every view a fresh,
+    /// empty instance on each re-evaluation.
+    @StateObject private var downloadHelper = DownloadHelper()
 
     var body: some Scene {
         WindowGroup {
@@ -44,7 +59,7 @@ struct KlyxSignApp: App {
                 // Stand-in for the SceneDelegate that KlyxSandbox's modifiers expect;
                 // see KlyxSceneBridge.swift for why upstream never injects one.
                 .environmentObject(KlyxSceneBridge.delegate)
-                .environmentObject(DownloadHelper())
+                .environmentObject(downloadHelper)
                 .environment(\.locale, localization.locale)
                 .environment(\.layoutDirection, localization.layoutDirection)
                 .tint(Theme.rose)
@@ -93,16 +108,15 @@ final class KlyxAppDelegate: NSObject, UIApplicationDelegate {
         return configuration
     }
 
-    func application(_ application: UIApplication,
-                     didBecomeActiveNotification: Notification) {}
-
     func applicationDidBecomeActive(_ application: UIApplication) {
         KlyxSceneBridge.adoptKeyWindow()
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
-        // Re-arm the refresh request; iOS coalesces these.
-        DependencyContainer.shared.start()
+        // Re-arm the refresh request; iOS coalesces these. `DependencyContainer.start()`
+        // cannot do this again: it early-returns on `guard !didStart`, which used to
+        // leave the BGAppRefreshTask chain dead after the first background entry.
+        BackgroundRenewalService.shared.schedule()
     }
 
     func application(_ app: UIApplication,

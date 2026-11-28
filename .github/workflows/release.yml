@@ -229,6 +229,10 @@ jobs:
           # section per release. RELEASE_NOTES.md is throwaway (it only names the release
           # being published right now); this file is the history.
           VERSION="${{ steps.version.outputs.version }}"
+          # Build the next changelog beside the current one, then move it into place.
+          # Writing `> CHANGELOG.md` while `tail` reads CHANGELOG.md truncates the file
+          # under the reader: the shell opens the redirect (emptying the file) before
+          # `tail` ever looks at it, so the accumulated history died every release.
           {
             echo "# Changelog"
             echo ""
@@ -238,10 +242,11 @@ jobs:
             echo ""
             cat CHANGELOG_SECTION.md
             if [ -f CHANGELOG.md ]; then
-              # drop the two header lines so sections concatenate under one title
+              # drop the three header lines so sections concatenate under one title
               tail -n +4 CHANGELOG.md
             fi
-          } > CHANGELOG.md
+          } > CHANGELOG.next.md
+          mv CHANGELOG.next.md CHANGELOG.md
           head -40 CHANGELOG.md
 
       # ---------------------------------------------------------------------
@@ -286,6 +291,34 @@ jobs:
           data["latest"] = entry
           data["name"] = "KlyxSign"
           data["identifier"] = "com.klyxsign.app"
+          data["minOS"] = "16.0"
+
+          # AltStore-style shape, maintained in lockstep with `versions`:
+          # apps: [{name, bundleIdentifier, versions: [{version, downloadURL,
+          # size, date, minOSVersion}]}]. Store readers (AltStore and friends)
+          # expect exactly this nesting — top-level `versions` is the portal's own
+          # shape and the reader's fallback, not the store schema.
+          alt_entry = {
+              "version": version,
+              "downloadURL": url,
+              "size": size,
+              "date": entry["published"],
+              "minOSVersion": "16.0",
+          }
+          apps = data.setdefault("apps", [])
+          app = apps[0] if apps else {
+              "name": "KlyxSign",
+              "bundleIdentifier": "com.klyxsign.app",
+              "minOSVersion": "16.0",
+              "versions": [],
+          }
+          app_versions = [v for v in app.get("versions", []) if v.get("version") != version]
+          app_versions.insert(0, alt_entry)
+          app["versions"] = app_versions[:25]
+          app["name"] = "KlyxSign"
+          app["bundleIdentifier"] = "com.klyxsign.app"
+          app["minOSVersion"] = "16.0"
+          data["apps"] = [app]
 
           with open(path, "w") as f:
               json.dump(data, f, indent=2)

@@ -10,7 +10,7 @@
 //  implementation that can drift.
 //
 //  iOS 16 is the floor (`AppIntents` and `AppShortcutsProvider` arrived there; the app
-//  deploys to 15.0). `ShortcutsLink()` in Settings has the same guard.
+//  deploys to 16.0). `ShortcutsLink()` in Settings has the same guard.
 //
 
 import AppIntents

@@ -7,7 +7,7 @@ A WidgetKit extension that presents KlyxSign's in-flight jobs (download, sign, i
 - Extension point: `com.apple.widgetkit-extension`
 - App Group: `group.com.klyxsign.app`
 - Deployment: iOS 16.1 for the activity itself (ActivityKit); the extension builds at the
-  project's 15.0 floor and simply does not appear below 16.1.
+  project's 16.0 floor and simply does not appear below 16.1.
 
 ## Why the attributes type lives in two targets
 

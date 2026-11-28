@@ -57,11 +57,11 @@ struct ContainersView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if deps.safeModePort.isActive {
+            if deps.safeModePort.isBannerVisible {
                 SafeModeBanner(
                     guestName: deps.safeModePort.faultingGuestName,
                     onDisable: { deps.safeModePort.setActive(false) },
-                    onKeepOff: { deps.safeModePort.setActive(true) }
+                    onKeepOff: { deps.safeModePort.dismissBanner() }
                 )
             }
         }

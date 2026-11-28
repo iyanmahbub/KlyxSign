@@ -62,7 +62,7 @@ enum GuestStore {
                 let info = LCAppInfo(bundlePath: url.path)
                 info.relativeBundlePath = name
                 info.isShared = root.isShared
-                guard (info.bundleIdentifier() as String?).isEmpty == false else { continue }
+                guard let bundleID = info.bundleIdentifier(), !bundleID.isEmpty else { continue }
                 configure(info, root.isShared)
                 found.append(info)
             }

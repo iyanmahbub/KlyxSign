@@ -27,9 +27,20 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (NSProgress *)signWithAppPath:(NSString *)appPath
                        bundleId:(NSString *)bundleId
-                           cert:(NSData *)key
-                           pass:(NSString *)pass
-              completionHandler:(void (^)(BOOL success, NSError *_Nullable error))completionHandler;
+                           cert:(nullable NSData *)key
+                           pass:(nullable NSString *)pass
+              completionHandler:(void (^_Nullable)(BOOL success, NSError *_Nullable error))completionHandler;
+
+// Signs an .ipa (or .tipa) archive: unpacks to workDir, signs the .app inside and
+// re-packs to outputPath. This is the entry the host's SigningEngineService uses;
+// signWithAppPath: stays the unpacked-.app path LCUtils.m calls.
++ (NSProgress *)signIPAAtPath:(NSString *)ipaPath
+                   outputPath:(NSString *)outPath
+                      workDir:(NSString *)workDir
+                     bundleId:(nullable NSString *)bundleId
+                         cert:(nullable NSData *)key
+                         pass:(nullable NSString *)pass
+            completionHandler:(void (^_Nullable)(BOOL success, NSError *_Nullable error))completionHandler;
 
 + (BOOL)adhocSignMachOAtPath:(NSString *)path
                     bundleId:(NSString *)bundleId
@@ -37,16 +48,16 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (NSProgress *)signMachOPathArr:(NSArray<NSString *> *)machoPathArr
                         bundleId:(NSString *)bundleId
-                            cert:(NSData *)key
-                            pass:(NSString *)pass
-               completionHandler:(void (^)(BOOL success, NSError *_Nullable error))completionHandler;
+                            cert:(nullable NSData *)key
+                            pass:(nullable NSString *)pass
+               completionHandler:(void (^_Nullable)(BOOL success, NSError *_Nullable error))completionHandler;
 
 // Used for ADP/Enterprise certificates only; not part of the normal JIT-less path.
-+ (nullable NSString *)getTeamIdWithCert:(NSData *)cert pass:(NSString *)pass;
++ (nullable NSString *)getTeamIdWithCert:(nullable NSData *)cert pass:(nullable NSString *)pass;
 
-+ (int)checkCert:(NSData *)cert
-            pass:(NSString *)pass
-completionHandler:(void (^)(int status, NSDate *_Nullable expirationDate,
++ (int)checkCert:(nullable NSData *)cert
+            pass:(nullable NSString *)pass
+completionHandler:(void (^_Nullable)(int status, NSDate *_Nullable expirationDate,
                             NSString *_Nullable organizationalUnitName,
                             NSString *_Nullable error))completionHandler;
 

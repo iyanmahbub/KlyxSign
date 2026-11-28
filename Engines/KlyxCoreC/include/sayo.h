@@ -77,6 +77,13 @@ int sayo_sign_ipa(const char *ipa_in, const char *ipa_out, const char *work_dir,
                   const sayo_sign_options *opts,
                   sayo_progress_fn progress, void *ctx);
 
+/* Signs one Mach-O file (dylib or executable) in place. `identity` may be NULL for
+   an ad-hoc signature (code directory only, no CMS) -- the shape TrollStore
+   archives need. `ent_xml` may be NULL to keep the binary free of entitlements. */
+int sayo_sign_macho_file(const char *path, const char *ident, const char *team,
+                         const uint8_t *ent_xml, size_t ent_xml_len,
+                         const sayo_identity *identity);
+
 int sayo_extract_deb(const char *deb_path, const char *dest_dir);
 int sayo_collect_tweak_dylibs(const char *root, char ***out_paths, size_t *out_count);
 void sayo_free_paths(char **paths, size_t count);

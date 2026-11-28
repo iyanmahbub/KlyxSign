@@ -152,9 +152,30 @@ fi
 #    still compiled. Everything that changes Engines/ must live in a script.
 KLYX_FROM_PREPARE=1 python3 "$ROOT/Tools/klyx-presentation.py"
 
+# 5b. Behavioural patches to the engines: NULL provisioning profiles in the C
+#     signer, ad-hoc Mach-O signing, the statically linked ZSigner in LCUtils.m,
+#     and LiveContainerMain's return path in a monolithic build. Anchored and
+#     idempotent; see the tool's docstring for the full list.
+python3 "$ROOT/Tools/klyx-engine-patches.py"
+
 # 6. Draw the app icon from its geometry (deterministic, and verified by the
 #    script itself: one connected glyph, full bleed, no alpha, contrast >= 3:1).
-python3 "$ROOT/Tools/render-icon.py"
+#
+#    Pillow is only needed to *render*; the outputs are committed. Machines
+#    without Pillow (bare macOS runners, minimal containers) keep the committed
+#    artwork instead of failing the whole prepare pass -- CI's integrity job
+#    installs Pillow and runs `render-icon.py --check`, so a stale icon is still
+#    caught there. A missing output with no Pillow is still an error.
+if python3 -c 'import PIL' >/dev/null 2>&1; then
+  python3 "$ROOT/Tools/render-icon.py"
+elif [ -f "$ROOT/KlyxSign/Resources/Brand/AppIcon1024.png" ] \
+     && [ -f "$ROOT/KlyxSign/Resources/Brand/Brandmark.png" ]; then
+  echo "skipped: render-icon.py needs Pillow; keeping the committed brand artwork"
+else
+  echo "error: Pillow is not installed and the brand artwork is missing" >&2
+  echo "       pip install pillow   (then re-run Tools/klyx-prepare.sh)" >&2
+  exit 1
+fi
 
 # 7. Assemble the app's single asset catalog from Brand/ and the engine trees.
 python3 "$ROOT/Tools/stage-assets.py"

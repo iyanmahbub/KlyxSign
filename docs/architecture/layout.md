@@ -3,36 +3,14 @@
 Where everything lives, and why. If a path looks wrong, read the first section
 before moving anything.
 
-## Read this first: `main` contains only `README.md`
+## Read this first: `main` carries the tree
 
-This repository's source lives on the branch under active development, not on
-`main`. At the time of writing:
-
-| | `main` | this branch |
-|---|---|---|
-| Files | **1** (`README.md`) | 450 |
-| Commits ahead | — | 39 |
-
-So a comparison against `main` reports **every** directory as "missing", and no
-folder can look like it is in the right place. That is not a path defect and
-rearranging directories cannot fix it: `main` is simply an initial commit that
-predates the project being imported.
-
-**The correction is a merge, not a `git mv`** — and that is the repository owner's
-call, not a structural edit:
-
-```bash
-git checkout main
-git merge --ff-only arena/afb2f538-klyxsign   # 39 commits, README already present
-```
-
-`git merge --ff-only` works because `main` is an ancestor of the branch: nothing
-diverges, so no content is merged and nothing is lost. Afterwards `main` has the
-same 450 files and the "mismatch" is gone for good.
-
-`Tools/check-paths.py` fails the build if the checkout is inconsistent with its own
-`HEAD`. It cannot detect this case, because nothing is inconsistent — `main` really
-does contain one file.
+At one point `main` contained only `README.md` and the sources lived solely on a
+development branch, so a comparison against `main` reported every directory as
+"missing". That merge has since happened: `main` now carries the full tree, and a
+branch cut from it compares clean. `Tools/check-paths.py` still guards the
+property that matters here — the checkout must be consistent with its own `HEAD`,
+paths present and in exact case.
 
 ## The tree
 
@@ -44,7 +22,7 @@ does contain one file.
 │   ├── DesignSystem/         shared views and tokens
 │   ├── Services/             adapters — the only layer that touches engines and disk
 │   ├── Storage/
-│   ├── Shared/               Ports.swift (10 protocols) + constants; inert
+│   ├── Shared/               Ports.swift (11 protocols) + constants; inert
 │   ├── System/
 │   └── Resources/
 │       └── Brand/            every image the brand owns
@@ -69,7 +47,7 @@ does contain one file.
 │   └── KlyxHook/
 │
 ├── KlyxSignTests/            unit tests
-├── Config/                   Info.plist
+├── Config/                   Info.plist · KlyxSign.entitlements
 ├── Tools/                    build, verification and generation scripts
 │   ├── klyx-prepare.sh       the one entry point; idempotent
 │   ├── check-paths.py        structure gate (see below)

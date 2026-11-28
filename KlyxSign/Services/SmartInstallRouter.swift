@@ -47,6 +47,8 @@ struct InstallPlan {
     var appBundle: URL
     var bundleID: String
     var displayName: String
+    /// CFBundleShortVersionString, for the signed-library record created at install.
+    var version: String = ""
     /// Human-readable reasons SpringBoard mode was chosen; empty for container mode.
     var reasons: [String]
     var hasPush: Bool
@@ -93,6 +95,9 @@ enum SmartInstallRouter {
         let displayName = (plist["CFBundleDisplayName"] as? String)
             ?? (plist["CFBundleName"] as? String)
             ?? bundleID
+        let version = (plist["CFBundleShortVersionString"] as? String)
+            ?? (plist["CFBundleVersion"] as? String)
+            ?? "0"
 
         // --- Inputs the decision needs ---------------------------------------
         // Push capability: UIBackgroundModes containing "remote-notification" is the
@@ -123,6 +128,7 @@ enum SmartInstallRouter {
                            appBundle: appBundle,
                            bundleID: bundleID,
                            displayName: displayName,
+                           version: version,
                            reasons: decision.reasons,
                            hasPush: hasPush(in: backgroundModes),
                            hasExtensions: isExtensionItself || !extensionBundles.isEmpty)

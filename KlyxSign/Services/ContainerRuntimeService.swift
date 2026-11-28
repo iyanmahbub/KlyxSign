@@ -17,6 +17,9 @@ final class ContainerRuntimeService: ContainerRuntimePort {
 
     private let safeMode: SafeModePort
     private let inbox: URL
+    /// The launch delegate `runApp` consults for JIT/multitask prompts. Held here
+    /// (a plain delegate protocol, so nothing else keeps it alive).
+    private let guestDelegate = GuestLaunchDelegate()
     /// Set by `stopAll()`, surfaced in the UI so the limitation is visible.
     private(set) var lastStopNote: String?
 
@@ -49,6 +52,11 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         }) else {
             throw ContainerError.guestNotFound(id)
         }
+
+        // The delegate answers the JIT and multitask prompts `runApp` raises;
+        // with a nil delegate the multitask path aborts silently (LCAppModel
+        // guards on the delegate's answer) and JIT is never requested.
+        app.delegate = guestDelegate
 
         let bundleID = app.appInfo.relativeBundlePath ?? id
         // Recorded *before* the hand-off: if the process dies during the hand-off the
@@ -87,6 +95,66 @@ final class ContainerRuntimeService: ContainerRuntimePort {
             throw ContainerError.importFailed(error.localizedDescription)
         }
         return destination
+    }
+
+    /// Installs an IPA as a container guest: unpacks to scratch space, copies the
+    /// .app under the guest roots and registers it with the shared model, so the
+    /// very next `guests()` / `launch(_:)` sees it. This is what "Add to
+    /// Containers" promises — no SpringBoard install, no provisioning profile.
+    func importGuest(from ipa: URL) async throws -> GuestAppSummary {
+        let scoped = ipa.startAccessingSecurityScopedResource()
+        defer { if scoped { ipa.stopAccessingSecurityScopedResource() } }
+
+        let work = KlyxPaths.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+        try SayoCore.unzip(ipa, to: work)
+
+        let payload = work.appendingPathComponent("Payload", isDirectory: true)
+        guard let appBundle = (try? FileManager.default.contentsOfDirectory(at: payload,
+                                                                          includingPropertiesForKeys: nil))?
+            .first(where: { $0.pathExtension == "app" }) else {
+            throw ContainerError.importFailed("The IPA has no Payload/*.app inside it.")
+        }
+        return try register(appBundle: appBundle)
+    }
+
+    private func register(appBundle: URL) throws -> GuestAppSummary {
+        let fm = FileManager.default
+        let root = LCPath.bundlePath
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+
+        // The guest's directory name is its relative bundle path; keep the .app's
+        // own name and only disambiguate on collision.
+        var name = appBundle.lastPathComponent
+        var destination = root.appendingPathComponent(name)
+        var suffix = 2
+        while fm.fileExists(atPath: destination.path) {
+            name = appBundle.deletingPathExtension().lastPathComponent + "-\(suffix).app"
+            destination = root.appendingPathComponent(name)
+            suffix += 1
+        }
+        do {
+            try fm.copyItem(at: appBundle, to: destination)
+        } catch {
+            throw ContainerError.importFailed(error.localizedDescription)
+        }
+
+        let info = LCAppInfo(bundlePath: destination.path)
+        info.relativeBundlePath = name
+        info.isShared = false
+        guard let bundleID = info.bundleIdentifier(), !bundleID.isEmpty else {
+            try? fm.removeItem(at: destination)
+            throw ContainerError.importFailed("The copied app has no bundle identifier.")
+        }
+        DataManager.shared.model.apps.append(LCAppModel(appInfo: info))
+        return GuestAppSummary(
+            id: name,
+            bundleID: bundleID,
+            displayName: info.displayName() ?? name,
+            isRunning: false,
+            tweaksEnabled: !(info.dontLoadTweakLoader || info.dontInjectTweakLoader)
+        )
     }
 
     // MARK: - Tweaks

@@ -89,7 +89,7 @@ private struct ShortcutsButton: View {
     var body: some View {
         if #available(iOS 16.0, *) {
             // `ShortcutsLink` is an AppIntentsUI view introduced in iOS 16, so it cannot
-            // be named in a type that has to exist at the 15.0 deployment floor; it is
+            // be named in a type that has to exist at the 16.0 deployment floor; it is
             // reached through this available-guarded wrapper.
             ModernShortcutsLink()
         } else {
@@ -184,7 +184,9 @@ struct VaultBackupView: View {
         defer { busy = false }
         do {
             exported = try await deps.vault.export(password: password)
-            password = ""
+            // Only the confirmation is cleared. "Restore from file" reads the same
+            // `password` field (that is the archive's password), so wiping it after
+            // every export forced a retype of a password just used.
             confirming = ""
         } catch {
             self.error = error.localizedDescription

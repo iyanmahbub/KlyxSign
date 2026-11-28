@@ -444,11 +444,12 @@ static int sign_slice(slice *s, const char *ident, const char *team,
     uint32_t hash_off = (uint32_t)(ident_off + idlen + teamlen + nspecial * 32);
     uint32_t cd_len = hash_off + ncode * 32;
 
-    size_t chain_total = id->cert_len;
-    for (size_t i = 0; i < id->chain_count; i++) chain_total += id->chain_len[i];
-    size_t cms_reserve = chain_total + 4096;
-    size_t nblobs = 2 + (has_ent ? 1 : 0) + (has_dent ? 1 : 0) + 1;
-    size_t sb_len = 12 + nblobs * 8 + cd_len + reqs.len + ents.len + dents.len + 8 + cms_reserve;
+    /* id == NULL means ad-hoc: no CMS slot at all (ldid-style code directory). */
+    size_t chain_total = id ? id->cert_len : 0;
+    for (size_t i = 0; id && i < id->chain_count; i++) chain_total += id->chain_len[i];
+    size_t cms_reserve = id ? chain_total + 4096 : 0;
+    size_t nblobs = 2 + (has_ent ? 1 : 0) + (has_dent ? 1 : 0) + (id ? 1 : 0);
+    size_t sb_len = 12 + nblobs * 8 + cd_len + reqs.len + ents.len + dents.len + (id ? 8 + cms_reserve : 0);
     uint32_t datasize = (uint32_t)((sb_len + 15) & ~(size_t)15);
 
     if (sayo_buf_reserve(d, (size_t)dataoff + datasize > d->len ? (size_t)dataoff + datasize - d->len : 0)) return -1;
@@ -517,7 +518,8 @@ static int sign_slice(slice *s, const char *ident, const char *team,
     memcpy(cdhash_out, cdh, 20);
 
     sayo_buf cms;
-    if (cms_sign(id, cd.data, cd.len, cdh, &cms)) {
+    sayo_buf_init(&cms);
+    if (id && cms_sign(id, cd.data, cd.len, cdh, &cms)) {
         sayo_buf_free(&cd); sayo_buf_free(&reqs); sayo_buf_free(&ents); sayo_buf_free(&dents);
         return -1;
     }
@@ -529,7 +531,7 @@ static int sign_slice(slice *s, const char *ident, const char *team,
 
     sayo_buf sb;
     sayo_buf_init(&sb);
-    uint32_t real_len = (uint32_t)(12 + nblobs * 8 + cd.len + reqs.len + ents.len + dents.len + 8 + cms.len);
+    uint32_t real_len = (uint32_t)(12 + nblobs * 8 + cd.len + reqs.len + ents.len + dents.len + (id ? 8 + cms.len : 0));
     blob_hdr(&sb, 0xfade0cc0, real_len);
     sayo_buf_be32(&sb, (uint32_t)nblobs);
     uint32_t off = (uint32_t)(12 + nblobs * 8);
@@ -537,13 +539,15 @@ static int sign_slice(slice *s, const char *ident, const char *team,
     sayo_buf_be32(&sb, 2); sayo_buf_be32(&sb, off); off += (uint32_t)reqs.len;
     if (has_ent) { sayo_buf_be32(&sb, 5); sayo_buf_be32(&sb, off); off += (uint32_t)ents.len; }
     if (has_dent) { sayo_buf_be32(&sb, 7); sayo_buf_be32(&sb, off); off += (uint32_t)dents.len; }
-    sayo_buf_be32(&sb, 0x10000); sayo_buf_be32(&sb, off);
+    if (id) { sayo_buf_be32(&sb, 0x10000); sayo_buf_be32(&sb, off); }
     sayo_buf_append(&sb, cd.data, cd.len);
     sayo_buf_append(&sb, reqs.data, reqs.len);
     if (has_ent) sayo_buf_append(&sb, ents.data, ents.len);
     if (has_dent) sayo_buf_append(&sb, dents.data, dents.len);
-    blob_hdr(&sb, 0xfade0b01, (uint32_t)(8 + cms.len));
-    sayo_buf_append(&sb, cms.data, cms.len);
+    if (id) {
+        blob_hdr(&sb, 0xfade0b01, (uint32_t)(8 + cms.len));
+        sayo_buf_append(&sb, cms.data, cms.len);
+    }
     sayo_buf_fill(&sb, 0, datasize - sb.len);
 
     sayo_buf_append(d, sb.data, sb.len);

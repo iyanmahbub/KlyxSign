@@ -49,6 +49,11 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
         static let active = "KlyxSafeModeActive"
         static let faultingName = "KlyxSafeModeGuestName"
         static let faultingBundleID = "KlyxSafeModeGuestBundleID"
+        /// Every guest whose tweak loading was switched off by Safe Mode. More than
+        /// one guest can fault before the user comes back, so restoring must visit
+        /// all of them, not just the last.
+        static let disabledGuests = "KlyxSafeModeDisabledGuests"
+        static let bannerDismissed = "KlyxSafeModeBannerDismissed"
         static let pending = "KlyxSafeModePendingLaunch"
         static let pendingAt = "KlyxSafeModePendingLaunchAt"
         /// A launch record older than this is treated as stale rather than crashed:
@@ -58,12 +63,24 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
 
     @Published private(set) var isActive: Bool
     @Published private(set) var faultingGuestName: String?
+    /// Banner visibility is its own switch: "Keep off" must be able to hide the
+    /// banner while leaving tweak injection disabled.
+    @Published private(set) var isBannerVisible: Bool
 
     private init() {
-        defaults = UserDefaults(suiteName: Klyx.appGroupID) ?? .standard
+        let suite = UserDefaults(suiteName: Klyx.appGroupID) ?? .standard
+        defaults = suite
         fallback = .standard
-        isActive = defaults.bool(forKey: Key.active)
-        faultingGuestName = defaults.string(forKey: Key.faultingName)
+        // Locals, then assignments: `read` is an instance method and cannot run
+        // before every stored property is initialised.
+        let active = suite.bool(forKey: Key.active)
+        let name = suite.string(forKey: Key.faultingName) ?? UserDefaults.standard.string(forKey: Key.faultingName)
+        let dismissed = (suite.object(forKey: Key.bannerDismissed) as? Bool)
+            ?? (UserDefaults.standard.object(forKey: Key.bannerDismissed) as? Bool)
+            ?? false
+        isActive = active
+        faultingGuestName = name
+        isBannerVisible = active && !dismissed
     }
 
     // MARK: - Launch bookkeeping (SafeModePort)
@@ -148,27 +165,49 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
         }
     }
 
+    /// Hides the banner without touching the tweak-injection switch: the user keeps
+    /// Safe Mode's protection and stops being nagged by a banner they understood.
+    func dismissBanner() {
+        isBannerVisible = false
+        write(true, Key.bannerDismissed)
+    }
+
     /// Turns Safe Mode on and bypasses tweak loading for the guest that faulted.
     func activate(for bundleID: String?) {
         write(true, Key.active)
         isActive = true
+        // A new incident re-shows the banner, even if an earlier one was dismissed.
+        remove(Key.bannerDismissed)
+        isBannerVisible = true
         if let bundleID {
             applySafeModeToGuest(bundleID, enabled: true)
+            var disabled: [String] = read(Key.disabledGuests) ?? []
+            if !disabled.contains(bundleID) {
+                disabled.append(bundleID)
+                write(disabled, Key.disabledGuests)
+            }
         }
     }
 
     private func deactivate() {
         write(false, Key.active)
         isActive = false
+        isBannerVisible = false
 
-        // Restore tweak loading for every guest, so switching Safe Mode off is not a
-        // one-way door: the user does not have to find the app's settings to re-arm it.
-        let bundleID: String? = read(Key.faultingBundleID)
-        if let bundleID {
+        // Restore tweak loading for every guest Safe Mode switched off (there can
+        // be more than one if several faulted before the user returned), so
+        // switching Safe Mode off is not a one-way door.
+        let disabled: [String] = (read(Key.disabledGuests) ?? []) as [String]
+        let legacy: String? = read(Key.faultingBundleID)
+        var all = disabled
+        if let legacy, !all.contains(legacy) { all.append(legacy) }
+        for bundleID in all {
             applySafeModeToGuest(bundleID, enabled: false)
         }
+        remove(Key.disabledGuests)
         remove(Key.faultingBundleID)
         remove(Key.faultingName)
+        remove(Key.bannerDismissed)
         faultingGuestName = nil
     }
 
@@ -184,7 +223,7 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
         //    `LCAppInfo`; patching a second instance read back from disk would leave the
         //    in-memory copy stale and the next launch would still inject tweaks.
         let live = DataManager.shared.model.apps
-            .filter { matches($0.appInfo, bundleID) }
+            .filter { $0.appInfo.bundleIdentifier() == bundleID || $0.appInfo.relativeBundlePath == bundleID }
             .map(\.appInfo)
 
         // 2. Only when the model has not loaded this guest yet (early startup, before the

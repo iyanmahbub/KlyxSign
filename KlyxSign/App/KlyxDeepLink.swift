@@ -91,20 +91,31 @@ enum KlyxDeepLink {
     private static func installOverTunnel(_ url: URL,
                                           workspace: KlyxWorkspace,
                                           deps: DependencyContainer) async {
+        deps.report(job: .install, progress: 0, subject: url.lastPathComponent)
         do {
             guard let device = deps.deviceInstall else {
                 workspace.routerError = "This build has no pairing tunnel wired."
+                deps.report(job: nil, progress: 1, status: "Failed")
                 return
             }
             guard device.isPaired else {
                 workspace.routerError = "Pair this iPhone first: Settings → Installing → Pair this iPhone."
+                deps.report(job: nil, progress: 1, status: "Failed")
                 return
             }
             try await device.installRemoteIPA(from: url) { percent, stage in
                 workspace.installProgress = (percent, stage)
+                if percent > 0 {
+                    deps.report(job: .install, progress: Double(percent) / 100,
+                                subject: url.lastPathComponent, status: stage)
+                }
             }
+            workspace.installProgress = nil
+            deps.report(job: nil, progress: 1, status: "Installed")
         } catch {
+            workspace.installProgress = nil
             workspace.routerError = error.localizedDescription
+            deps.report(job: nil, progress: 1, status: "Failed")
         }
     }
 
@@ -112,11 +123,14 @@ enum KlyxDeepLink {
     private static func downloadAndRoute(_ url: URL,
                                          workspace: KlyxWorkspace,
                                          deps: DependencyContainer) async {
+        deps.report(job: .download, progress: 0, subject: url.lastPathComponent)
         do {
             let local = try await deps.transport.downloadIPA(from: url)
+            deps.report(job: nil, progress: 1, status: "Downloaded")
             workspace.evaluate(local)
         } catch {
             workspace.routerError = error.localizedDescription
+            deps.report(job: nil, progress: 1, status: "Failed")
         }
     }
 }

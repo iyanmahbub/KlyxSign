@@ -304,6 +304,9 @@ static void rename_nested(const char *dir, const char *old_main, const char *new
 
 static void copy_provision(const char *dir, const uint8_t *prov, size_t len) {
     char p[4096];
+    /* No profile supplied: keep whatever embedded.mobileprovision the bundle has
+       instead of truncating it to an empty file. */
+    if (!prov || !len) return;
     path_join(p, sizeof p, dir, "embedded.mobileprovision");
     sayo_write_file(p, prov, len);
     strlist bundles = { 0 }, machos = { 0 };
@@ -422,16 +425,53 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     static const sayo_sign_options none = { 0 };
     if (!o) o = &none;
     sayo_buf px;
-    if (sayo_provision_plist_xml(provision, provision_len, &px)) return -1;
-    pl_node *prof = pl_parse(px.data, px.len);
-    sayo_buf_free(&px);
-    if (!prof) { sayo_set_error("cannot parse provisioning profile"); return -1; }
-    pl_node *ents = pl_clone(pl_get(prof, "Entitlements"));
-    pl_node *teams = pl_get(prof, "TeamIdentifier");
+    pl_node *ents = NULL;
     char team[64] = "";
-    if (teams && teams->type == PL_ARRAY && teams->count && teams->items[0]->type == PL_STRING)
-        snprintf(team, sizeof team, "%s", teams->items[0]->str);
-    pl_free(prof);
+    const uint8_t *prov = provision;
+    size_t prov_len = provision_len;
+    sayo_buf embedded;
+    sayo_buf_init(&embedded);
+    if (!prov || !prov_len) {
+        /* Entitlements-preserving mode: no profile was handed in (the KlyxSign
+           shim re-signs apps that already carry their entitlements). Use the
+           bundle's own embedded.mobileprovision when it has one. */
+        char ep[4096];
+        path_join(ep, sizeof ep, app, "embedded.mobileprovision");
+        if (is_file(ep) && sayo_read_file(ep, &embedded) == 0 && embedded.len) {
+            prov = embedded.data;
+            prov_len = embedded.len;
+        }
+    }
+    if (prov && prov_len) {
+        if (sayo_provision_plist_xml(prov, prov_len, &px)) { sayo_buf_free(&embedded); return -1; }
+        pl_node *prof = pl_parse(px.data, px.len);
+        sayo_buf_free(&px);
+        if (!prof) { sayo_buf_free(&embedded); sayo_set_error("cannot parse provisioning profile"); return -1; }
+        ents = pl_clone(pl_get(prof, "Entitlements"));
+        pl_node *teams = pl_get(prof, "TeamIdentifier");
+        if (teams && teams->type == PL_ARRAY && teams->count && teams->items[0]->type == PL_STRING)
+            snprintf(team, sizeof team, "%s", teams->items[0]->str);
+        pl_free(prof);
+    } else {
+        /* No profile at all: synthesise a minimal wildcard set from the signing
+           certificate's team so the bundle keeps its identity and can still be
+           debugged (get-task-allow), which is what a sideloaded re-sign needs. */
+        sayo_cert_info ci;
+        memset(&ci, 0, sizeof ci);
+        if (id && id->cert_der && sayo_cert_parse(id->cert_der, id->cert_len, &ci) == 0 && ci.subject_ou[0])
+            snprintf(team, sizeof team, "%s", ci.subject_ou);
+        else
+            snprintf(team, sizeof team, "UNKNOWN");
+        ents = pl_new(PL_DICT);
+        char appid[600];
+        snprintf(appid, sizeof appid, "%s.*", team);
+        pl_set(ents, "application-identifier", pl_new_str(appid));
+        pl_set(ents, "com.apple.developer.team-identifier", pl_new_str(team));
+        pl_node *gta = pl_new(PL_BOOL);
+        gta->i = 1;
+        pl_set(ents, "get-task-allow", gta);
+    }
+    sayo_buf_free(&embedded);
     if (!ents || !*team) { pl_free(ents); sayo_set_error("profile is missing entitlements or team"); return -1; }
     if (o->entitlements_xml_path) {
         pl_node *extra = pl_parse_file(o->entitlements_xml_path);
@@ -518,6 +558,30 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     int rc = sign_bundle(&c, app, true);
     pl_free(ents);
     if (progress && rc == 0) progress(pctx, 0.9, "sign");
+    return rc;
+}
+
+int sayo_sign_macho_file(const char *path, const char *ident, const char *team,
+                         const uint8_t *ent_xml, size_t ent_xml_len,
+                         const sayo_identity *id) {
+    /* Signs one loose Mach-O in place: tweak dylibs (signMachOPathArr:) and the
+       executable the archive path ad-hoc-signs. `id` NULL means ad-hoc. */
+    uint8_t cdh[20];
+    sayo_buf eder;
+    sayo_buf_init(&eder);
+    if (ent_xml && ent_xml_len) {
+        pl_node *e = pl_parse(ent_xml, ent_xml_len);
+        if (e && e->type == PL_DICT) ent_to_der(e, &eder);
+        pl_free(e);
+    }
+    int rc = macho_sign(path,
+                        (ident && *ident) ? ident : "adhoc",
+                        (team && *team) ? team : "UNKNOWN",
+                        ent_xml, ent_xml_len,
+                        eder.len ? eder.data : NULL, eder.len,
+                        NULL, false, NULL, false, false, false,
+                        id, cdh);
+    sayo_buf_free(&eder);
     return rc;
 }
 

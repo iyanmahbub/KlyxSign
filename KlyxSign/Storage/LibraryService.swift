@@ -31,8 +31,11 @@ final class LibraryService: LibraryPort {
               let index = state.signed.firstIndex(where: { $0.id == uuid }) else {
             throw LibraryError.notFound(id)
         }
-        state.signed.remove(at: index)
-        state.save()
+        // `deleteSigned` owns removal end to end: the .ipa on disk, the container
+        // data and the pending expiry notification all die with the record.
+        // Removing only from `state.signed` (the earlier behaviour) leaked all
+        // three compared to the vendored screen's own remove path.
+        state.deleteSigned(state.signed[index])
     }
 }
 
