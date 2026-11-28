@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-render-hero.py -- build docs/assets/hero-demo.gif.
+render-hero.py -- build docs/site/assets/hero-demo.gif.
 
-60 frames, 800x420, 15 fps (4 s loop), dark glassmorphism matching docs/style.css.
+60 frames, 800x420, 15 fps (4 s loop), dark glassmorphism matching docs/site/style.css.
 
 Layout is written in *logical* 800x420 units. Everything is drawn through a small
 `Scaled` wrapper that multiplies coordinates by S and creates fonts at
@@ -18,7 +18,7 @@ the code actually decides:
   3. Paid .p12        -- what SigningEngineService can verify (checkCert)
   4. Live Activity    -- progress off-app, Lock Screen / Dynamic Island
 
-Palette is parsed from docs/style.css so the GIF cannot drift from the portal.
+Palette is parsed from docs/site/style.css so the GIF cannot drift from the portal.
 
 Run: python3 Tools/render-hero.py
 """
@@ -37,8 +37,9 @@ S = 2                      # supersample factor
 FRAMES = 60
 FPS = 15
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "docs", "assets", "hero-demo.gif")
-CSS = os.path.join(HERE, "..", "docs", "style.css")
+SITE = os.path.join(HERE, "..", "docs", "site")
+OUT = os.path.join(SITE, "assets", "hero-demo.gif")
+CSS = os.path.join(SITE, "style.css")
 
 FONT_DIR = "/usr/share/fonts/truetype/dejavu"
 SANS = os.path.join(FONT_DIR, "DejaVuSans.ttf")

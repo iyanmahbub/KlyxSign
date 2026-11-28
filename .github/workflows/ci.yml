@@ -266,7 +266,8 @@ jobs:
           import sys
 
           FILES = ["README.md", "docs/getting-started.md", "docs/usage.md",
-                   "docs/signing-limits.md"]
+                   "docs/signing-limits.md", "docs/site/vendor/README.md",
+                   "Platform/KlyxSignLiveActivity/README.md", "Engines/README.md"]
 
           def slug(heading: str) -> str:
               text = heading.strip().lower()

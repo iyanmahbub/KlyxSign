@@ -18,7 +18,7 @@
 
 <sub>Nightly builds are CI artifacts — a GitHub sign-in is required to download them.</sub>
 
-![KlyxSign demo](docs/assets/hero-demo.gif)
+![KlyxSign demo](docs/site/assets/hero-demo.gif)
 
 </div>
 

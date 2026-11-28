@@ -52,9 +52,9 @@ R9  Every port member a strict layer calls exists on the protocol (see R7), and 
     check signatures, but it does catch an adapter written against an invented API —
     which happened here: SigningEngineService called `KlyxSignerShim.isSigningAvailable()`
     and `signIPA(_:certificateID:)`, neither of which exists. The real type is `ZSigner`.
-R8b `minOS` in `docs/source.json`, `KLYX.minimumOS` in `docs/app.js`, the static
-    "iOS X+" strings in `docs/index.html`, and the `"minOS"` the release workflow
-    writes into `source.json` must all equal `project.yml`'s deploymentTarget.
+R8b `minOS` in `docs/site/source.json`, `KLYX.minimumOS` in `docs/site/app.js`, the
+    static "iOS X+" strings in `docs/site/index.html`, and the `"minOS"` the release
+    workflow writes into `source.json` must all equal `project.yml`'s deploymentTarget.
     Without this, raising the floor silently left the portal advertising iOS 15
     and the release job republishing that wrong value on every tag.
 R8  The deployment floor agrees with the host code. NavigationStack, LabeledContent,
@@ -313,8 +313,8 @@ def check_floor_consistency(failures: list[str]) -> str:
 
     sources = {
         # path -> list of (label, regex, expected capture)
-        "docs/source.json": [('"minOS"', r'"minOS"\s*:\s*"([\d.]+)"', expected)],
-        "docs/app.js": [("minimumOS", r"minimumOS:\s*([\d.]+)", expected_major)],
+        "docs/site/source.json": [('"minOS"', r'"minOS"\s*:\s*"([\d.]+)"', expected)],
+        "docs/site/app.js": [("minimumOS", r"minimumOS:\s*([\d.]+)", expected_major)],
         ".github/workflows/release.yml": [('"minOS"', r'"minOS"\s*:\s*"([\d.]+)"', expected)],
     }
 
@@ -340,11 +340,11 @@ def check_floor_consistency(failures: list[str]) -> str:
                                     f"project.yml says {want!r}")
 
     # The static markup in index.html states the floor in prose; catch both spellings.
-    index = open(os.path.join(ROOT, "docs/index.html"), encoding="utf-8").read()
+    index = open(os.path.join(ROOT, "docs/site/index.html"), encoding="utf-8").read()
     for match in set(re.findall(r"iOS (\d+\.\d+)", index)):
         checked += 1
         if match != expected:
-            failures.append(f"floor-drift: docs/index.html says iOS {match}, "
+            failures.append(f"floor-drift: docs/site/index.html says iOS {match}, "
                             f"but project.yml says iOS {expected}")
     return f"{expected} pinned across {checked} published reference(s)"
 

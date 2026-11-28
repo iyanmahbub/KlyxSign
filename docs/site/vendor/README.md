@@ -32,8 +32,8 @@ the rest of this project's GPL-3.0 obligations without adding constraints.
 npm pack qrcode-generator@2.0.4 jszip@3.10.2
 tar -xzf qrcode-generator-2.0.4.tgz
 tar -xzf jszip-3.10.2.tgz
-cp package/dist/qrcode.js      docs/vendor/qrcode-generator-2.0.4.js
-cp package/dist/jszip.min.js   docs/vendor/jszip-3.10.2.min.js
+cp package/dist/qrcode.js      docs/site/vendor/qrcode-generator-2.0.4.js
+cp package/dist/jszip.min.js   docs/site/vendor/jszip-3.10.2.min.js
 ```
 
 Then update the table above. Do not hand-edit the vendored files.
