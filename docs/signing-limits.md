@@ -149,19 +149,46 @@ omission.
 
 ---
 
-## Repository URLs and TLS
+## Repository URLs and cleartext
 
-Repository sources must be `http` or `https`. The app's ATS policy allows local
-networking — the uploader on `klyxsign.local` and the loopback install server both need
-plain HTTP — but does **not** blanket-allow arbitrary cleartext.
+Repository sources accept `http` and `https`. Both work, including plain HTTP to a
+public host, because repository URLs are chosen by the user at runtime and cannot be
+known when the app is built.
 
-What that means in practice:
+**Which scheme gets used:**
 
-- `https://` sources work normally.
-- `http://` sources on the public internet are refused by the system before KlyxSign
-  sees a response. The fix is to publish the repository over HTTPS; that is the right
-  fix for a public repository in any case.
-- Local plain-HTTP endpoints the app itself exposes keep working.
+| You type | What is fetched |
+|---|---|
+| `example.com/repo.json` | `https://example.com/repo.json` — a scheme is assumed when none is given |
+| `https://example.com/repo.json` | as written |
+| `http://example.com/repo.json` | as written, plain HTTP |
+| `ftp://example.com` | rejected — only `http` and `https` are sources |
+| `httpbin.org` | `https://httpbin.org` — a hostname that merely *starts* with "http" is not mistaken for a scheme |
+
+**Why App Transport Security permits cleartext.** `Config/Info.plist` sets
+`NSAllowsArbitraryLoads` and nothing else under `NSAppTransportSecurity`. It has to be
+this key rather than a narrower one, for three reasons that all apply at once:
+
+- A user can enter a repository URL the app has never seen, so an
+  `NSExceptionDomains` allowlist — which can only name hosts known in advance — cannot
+  cover it.
+- `NSAllowsLocalNetworking` covers only local addresses, so it would block a remote
+  `http://` source.
+- `NSAllowsLocalNetworking` also **cancels** `NSAllowsArbitraryLoads`: on iOS 10 and
+  later the fine-grained keys make the system ignore arbitrary loads entirely. Shipping
+  both is the failure mode where the plist reads as permissive and every remote
+  `http://` request still fails with `NSURLErrorDomain -1022`. `Tools/klyx-arch-check.py`
+  asserts this shape so it cannot be reintroduced.
+
+Local networking is covered by the same key: the Wi-Fi uploader at
+`http://klyxsign.local:8080` and the on-device install server at
+`http://127.0.0.1:PORT` continue to work.
+
+**Prefer HTTPS anyway.** The scheme is assumed to be HTTPS when you omit it, and every
+public AltStore and SideStore repository is served over HTTPS. Plain HTTP means anyone
+on the network path can read and modify what you download. Cleartext support exists so a
+self-hosted source on a LAN or a host with no certificate is still usable — not as a
+recommendation.
 
 ---
 

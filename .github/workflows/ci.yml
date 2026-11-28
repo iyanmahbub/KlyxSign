@@ -281,8 +281,12 @@ jobs:
           broken = 0
           for path in FILES:
               body = re.sub(r"```.*?```", "", open(path, encoding="utf-8").read(), flags=re.S)
-              for match in re.finditer(r"\[([^\]]+)\]\(([^)\s]+)\)", body):
-                  target = match.group(2)
+              # Markdown links and HTML src/href, so the README's <img> and the
+              # badge links are checked too.
+              targets = re.findall(r"\[([^\]]+)\]\(([^)\s]+)\)", body)
+              for target in re.findall(r'(?:src|href)="([^"]+)"', body):
+                  targets.append(("", target))
+              for _text, target in targets:
                   if target.startswith(("http://", "https://", "mailto:")):
                       continue
                   rel, _, anchor = target.partition("#")

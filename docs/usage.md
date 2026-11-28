@@ -27,9 +27,9 @@ leave it off.
 Repository browsing. Add a source URL and KlyxSign fetches its catalogue. Installs from
 here go through the same router as manual imports.
 
-- Sources are added by URL. **Use `https://`.** The app accepts an `http://` URL but
-  iOS refuses to load it for a public host, so the fetch fails
-  ([why](signing-limits.md#repository-urls-and-tls)).
+- Sources are added by URL, `http` or `https`. A bare hostname assumes `https://`.
+  Plain HTTP is supported for sources you host yourself, but it is readable by anyone
+  on the network path — [prefer HTTPS](signing-limits.md#repository-urls-and-cleartext).
 - Clearing a source removes it and its cache. The installed apps are untouched.
 - **Check for updates** compares the library against what each source advertises and
   reports a candidate only when the source's version is genuinely *newer* — a source
