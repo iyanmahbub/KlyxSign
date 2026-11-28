@@ -317,6 +317,7 @@ Deeper list in [Engines/README.md](Engines/README.md).
 | ⚖️ [Signing & routing limits](docs/signing-limits.md) | Why it cannot self-install, how routing decides, cleartext policy, Safe Mode's blind spot |
 | 🎨 [Brand artwork](docs/design/README.md) | Where the brand lives, which files are generated, and why the master is not the icon |
 | 🔧 [Engines](Engines/README.md) | The vendored upstream projects and full limitation list |
+| 🗂️ [Repository layout](docs/architecture/layout.md) | Every directory and why it sits there |
 
 ---
 
