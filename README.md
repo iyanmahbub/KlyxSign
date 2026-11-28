@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="KlyxSign/Resources/Brand/AppIcon1024.png" width="120" alt="KlyxSign">
+<img src="KlyxSign/Resources/Brand/Brandmark.png" width="120" alt="KlyxSign">
 
 # KlyxSign
 

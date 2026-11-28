@@ -396,6 +396,8 @@ final class RepositoryIntegrityTests: XCTestCase {
         XCTAssertTrue(yml.contains("KlyxSign/Resources/Assets.xcassets"))
         XCTAssertTrue(yml.contains("\"Assets.xcassets/**\""), "upstream catalogs must be excluded")
         XCTAssertTrue(exists("KlyxSign/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json"))
+        XCTAssertTrue(exists("KlyxSign/Resources/Brand/Brandmark.png"),
+                      "the plated brandmark, used where no mask is applied")
         XCTAssertTrue(exists("KlyxSign/Resources/Brand/AppIcon1024.png"),
                       "brand art is source and must not live only in the generated catalog")
         XCTAssertTrue(yml.contains("ASSETCATALOG_COMPILER_APPICON_NAME: \"AppIcon\""))

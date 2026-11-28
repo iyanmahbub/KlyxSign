@@ -27,9 +27,27 @@ The last one is why the gradient runs cream -> coral over the *whole* letter whi
 the background glow sits low and dark: the previous icon's lower half fell to 1.7:1
 against its own bloom.
 
+Three derivatives, one artwork
+------------------------------
+The K is defined once and emitted at the three sizes the project actually uses.
+They are not interchangeable, and the difference is deliberate:
+
+  AppIcon     1024x1024, square, full bleed, opaque. iOS applies its own mask, so
+              a plate or a rounded corner drawn here would be masked twice. This
+              is the only file asset catalogs and release artwork may reference.
+
+  Brandmark    512x512, the same art with the plate -- rounded corners, hairline
+              edge, dark surround -- baked in. Anything that renders the mark
+              WITHOUT masking it needs the plate in the pixels: the README at
+              width=120, the in-app logo at 44 pt, and a site favicon. Feeding
+              those the AppIcon shows a hard square, which is what happened before
+              this distinction existed.
+
+  Favicon       64x64 from Brandmark, for docs/site.
+
 Usage:
-    python3 Tools/render-icon.py            # write the PNG
-    python3 Tools/render-icon.py --check    # verify the committed PNG only
+    python3 Tools/render-icon.py            # write all three
+    python3 Tools/render-icon.py --check    # verify them without rewriting
 """
 
 import math
@@ -40,6 +58,11 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "AppIcon1024.png")
+MARK = os.path.join(ROOT, "KlyxSign", "Resources", "Brand", "Brandmark.png")
+FAVICON = os.path.join(ROOT, "docs", "site", "assets", "favicon.png")
+
+MARK_SIZE = 512
+FAVICON_SIZE = 64
 
 SIZE = 1024
 SS = 4                      # supersample factor; downsampled for clean edges
@@ -172,6 +195,60 @@ def build():
     return art.resize((SIZE, SIZE), Image.LANCZOS)
 
 
+def squircle_mask(size, n=5.0, ss=3):
+    """Apple's icon shape, as a superellipse. Only for the plate: iOS masks the
+    app icon itself, but a README or an image view draws whatever it is given."""
+    S = size * ss
+    m = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(m)
+    a = S / 2
+    pts = []
+    for i in range(720):
+        t = 2 * math.pi * i / 720
+        ct, st = abs(math.cos(t)), abs(math.sin(t))
+        pts.append((a + a * (ct ** (2 / n)) * (1 if math.cos(t) >= 0 else -1),
+                    a + a * (st ** (2 / n)) * (1 if math.sin(t) >= 0 else -1)))
+    d.polygon(pts, fill=255)
+    return m.resize((size, size), Image.LANCZOS)
+
+
+def brandmark(size=MARK_SIZE):
+    """The mark as it should appear when nothing else will round it.
+
+    Square corners here are the whole point: the caller is a Markdown image, a
+    SwiftUI `Image` clipped by Theme.swift, or a browser tab. All three show the
+    raw pixels, so the plate has to be part of the artwork.
+    """
+    src = Image.open(OUT).convert("RGB").resize((size, size), Image.LANCZOS)
+    plate = squircle_mask(size)
+    canvas = Image.new("RGB", (size, size), BG_EDGE)
+
+    tile = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    tile.paste(src.convert("RGBA"), (0, 0), plate)
+
+    # Hairline edge lifted from the iOS visual language: it keeps the dark plate
+    # from bleeding into a dark page while barely registering on a light one.
+    edge = ImageDraw.Draw(tile)
+    ring = squircle_mask(size)
+    inner = ring.filter(ImageFilter.GaussianBlur(1))
+    ring_px, inner_px, tile_px = ring.load(), inner.load(), tile.load()
+    r = max(1, size // 256)
+    for y in range(size):
+        for x in range(size):
+            if ring_px[x, y] > 128:
+                # is this pixel within `r` of the shape's boundary?
+                near = any(0 <= x + dx < size and 0 <= y + dy < size
+                           and ring_px[x + dx, y + dy] <= 128
+                           for dx in range(-r, r + 1) for dy in (-r, r))
+                if near:
+                    c = tile_px[x, y]
+                    tile_px[x, y] = (min(255, c[0] + 46), min(255, c[1] + 46),
+                                     min(255, c[2] + 48), c[3])
+
+    canvas.paste(tile, (0, 0), tile)
+    return canvas
+
+
 def verify(path):
     """Assert the artifact matches its specification.
 
@@ -280,6 +357,15 @@ def main():
         art.save(OUT, "PNG", optimize=True)
         print(f"wrote {os.path.relpath(OUT, ROOT)}")
 
+        mark = brandmark()
+        mark.save(MARK, "PNG", optimize=True)
+        print(f"wrote {os.path.relpath(MARK, ROOT)}")
+
+        os.makedirs(os.path.dirname(FAVICON), exist_ok=True)
+        mark.resize((FAVICON_SIZE, FAVICON_SIZE), Image.LANCZOS).save(
+            FAVICON, "PNG", optimize=True)
+        print(f"wrote {os.path.relpath(FAVICON, ROOT)}")
+
     result = verify(OUT)
     if isinstance(result, list):
         print("error:", "; ".join(result))
@@ -290,6 +376,21 @@ def main():
             print("error:", p)
         return 1
     print("icon ok:", ", ".join(f"{k}={v}" for k, v in stats.items()))
+
+    problems = []
+    for path, size in ((MARK, MARK_SIZE), (FAVICON, FAVICON_SIZE)):
+        if not os.path.exists(path):
+            problems.append(f"{os.path.relpath(path, ROOT)} is missing")
+            continue
+        im = Image.open(path)
+        if im.size != (size, size):
+            problems.append(f"{os.path.relpath(path, ROOT)} is {im.size[0]}x{im.size[1]},"
+                            f" expected {size}x{size}")
+    if problems:
+        for p in problems:
+            print("error:", p)
+        return 1
+    print(f"mark ok: {MARK_SIZE}px brandmark, {FAVICON_SIZE}px favicon")
     return 0
 
 

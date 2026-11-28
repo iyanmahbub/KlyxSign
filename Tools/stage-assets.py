@@ -31,10 +31,14 @@ up by name at runtime. Each line below is a real dependency, not a guess:
   Logo, LaunchBackground         signer UI Theme.swift; installer background
   AccentColor        our own coral
 
-`AppIcon1024.png` is the single source for both the app icon and the in-app logo.
-They were byte-identical files under two names, which put four copies of the same
-image in the tree; if the logo ever needs to differ, give it its own source file in
-`Brand/` rather than reintroducing a duplicate.
+`Brand/` holds two derivatives of one drawn artwork, and they are not
+interchangeable:
+
+  AppIcon1024.png   square, full bleed, opaque -- iOS masks it itself
+  Brandmark.png     the same art with the plate baked in, for anything that
+                    renders it unmasked (README, in-app logo, favicon)
+
+Both are produced by `Tools/render-icon.py`, so neither can drift from the other.
 """
 
 import json
@@ -64,7 +68,6 @@ ASSETS = [
     (SANDBOX, "Twitter.imageset"),
     (SIGNER, "AccentColor.colorset"),
     (SIGNER, "LaunchBackground.colorset"),
-    (SIGNER, "Logo.imageset"),
 ]
 
 # (destination set, source file in Brand/, staged filename, Contents.json)
@@ -73,7 +76,13 @@ OWN = [
         "images": [{"filename": "AppIcon1024.png", "idiom": "universal",
                     "platform": "ios", "size": "1024x1024"}],
         "info": {"author": "xcode", "version": 1}}),
-    ("Logo.imageset", "AppIcon1024.png", "logo.png", {
+    # The in-app logo is the plated brandmark, not the app icon. Theme.swift's
+    # BrandMark clips and strokes whatever it is given, and that is correct for the
+    # square icon; but the icon is also used for the installer's served bitmap and
+    # anywhere the image is drawn uncropped, where a full-bleed square reads as a
+    # hard-edged tile. The brandmark has the plate in its pixels, so it is right in
+    # both places, and it is generated from the same artwork by render-icon.py.
+    ("Logo.imageset", "Brandmark.png", "logo.png", {
         "images": [{"filename": "logo.png", "idiom": "universal"}],
         "info": {"author": "xcode", "version": 1}}),
 ]
