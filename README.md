@@ -84,7 +84,7 @@ in the routing sheet.
 
 - **`.p12` import** — the only route to signatures that outlive 7 days and keep the
   app's own entitlements
-- **Apple ID sign-in** — anisette-backed, for a free 7-day certificate
+- **Apple ID sign-in** — Anisette-backed, for a free 7-day certificate
 - **Certificate sync** — pushes the identity to both engines so neither signs blind
 - **OCSP re-check before every renewal** — a revoked certificate is never reused
 - **FairPlay probe** — reads `cryptid` from the Mach-O `encryption_info_command` so
@@ -125,7 +125,7 @@ Island** (iOS 16.1+). Isolated in its own extension target under
 
 ### 🌐 Repository feed
 
-Publish and consume AltStore-format source feeds, so a installed KlyxSign can pick
+Publish and consume AltStore-format source feeds, so an installed KlyxSign can pick
 up new guest-app builds without handling IPAs by hand.
 
 ### 🖥️ Web portal — [`docs/site/`](docs/site/)
