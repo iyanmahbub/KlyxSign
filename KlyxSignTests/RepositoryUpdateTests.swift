@@ -12,6 +12,7 @@
 import XCTest
 @testable import KlyxSign
 
+@MainActor
 final class RepositoryUpdateTests: XCTestCase {
 
     private typealias InstalledRef = RepositoryCatalogService.InstalledRef

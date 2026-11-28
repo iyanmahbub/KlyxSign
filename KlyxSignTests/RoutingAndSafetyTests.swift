@@ -21,6 +21,7 @@ import XCTest
 
 // MARK: - Routing
 
+@MainActor
 final class SmartInstallRouterTests: XCTestCase {
 
     private func decide(_ modes: [String] = [],
@@ -99,6 +100,7 @@ final class SmartInstallRouterTests: XCTestCase {
 
 // MARK: - Safe Mode
 
+@MainActor
 final class SafeModeGuardTests: XCTestCase {
 
     private let now: Double = 1_700_000_000
@@ -160,6 +162,7 @@ final class SafeModeGuardTests: XCTestCase {
 
 // MARK: - Version comparison
 
+@MainActor
 final class RepositoryVersionTests: XCTestCase {
 
     func testNewerMajorMinorPatch() {
@@ -233,6 +236,7 @@ final class RepositoryVersionTests: XCTestCase {
 
 // MARK: - Repository source URLs
 
+@MainActor
 final class RepositorySourceURLTests: XCTestCase {
 
     func testBareHostnameGetsHTTPS() {

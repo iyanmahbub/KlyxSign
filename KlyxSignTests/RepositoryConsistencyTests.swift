@@ -69,6 +69,7 @@ private func stringLiterals(in source: String) -> [String] {
     return out
 }
 
+@MainActor
 final class RepositoryConsistencyTests: XCTestCase {
 
     // MARK: - Locating the checkout

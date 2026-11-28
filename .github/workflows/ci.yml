@@ -690,11 +690,10 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error title=Tests::$(wc -l < "$RUNNER_TEMP/test-errors" | tr -d ' ') error(s). Full report: job summary."
-            while IFS= read -r line; do
-              if [[ "$line" =~ ^([^:]+):([0-9]+):([0-9]+):\ error:\ (.*)$ ]]; then
-                echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[4]}"
-              fi
-            done < "$RUNNER_TEMP/test-errors"
+            cut -d: -f1 "$RUNNER_TEMP/test-errors" | sort | uniq -c | sort -rn | head -7 | while read -r n f; do
+              msg=$(grep -F "$f:" "$RUNNER_TEMP/test-errors" | head -12 | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+              echo "::error file=$f,title=$n error(s)::$msg"
+            done
             if [ ! -s "$RUNNER_TEMP/test-errors" ] || [ "$(wc -l < "$RUNNER_TEMP/test-errors")" -le 3 ]; then
               total=$(wc -l < "$RUNNER_TEMP/test.log")
               first=$(grep -niE 'error|cannot|no such|not found|missing|failed' "$RUNNER_TEMP/test.log" | head -1 | cut -d: -f1)

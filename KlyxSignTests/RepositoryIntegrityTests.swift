@@ -11,6 +11,7 @@
 
 import XCTest
 
+@MainActor
 final class RepositoryIntegrityTests: XCTestCase {
 
     // MARK: - Locating the checkout

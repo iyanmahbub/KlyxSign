@@ -13,6 +13,7 @@
 import XCTest
 @testable import KlyxSign
 
+@MainActor
 final class LocalTransferHTTPTests: XCTestCase {
 
     // MARK: - Request parsing
