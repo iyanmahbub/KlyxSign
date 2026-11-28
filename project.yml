@@ -77,6 +77,12 @@ targets:
     deploymentTarget: "15.0"   # vendored C: builds at the old floor unchanged
     sources:
       - path: Engines/KlyxHook/SayoHook.c
+    # SayoHook.c implements MSHookMessageEx with the Objective-C runtime
+    # (class_/method_ functions). The file is pure C, so nothing auto-links
+    # libobjc and the framework fails to link with undefined _class_addMethod,
+    # _method_setImplementation & friends.
+    dependencies:
+      - sdk: libobjc.tbd
     # No Info.plist is vendored for this framework: Engines/KlyxHook/Info.plist is
     # the *hook dylib's* plist (CFBundlePackageType is not FMWK), so XcodeGen
     # generates a correct one instead of reusing it.

@@ -620,12 +620,15 @@ jobs:
               fi
             done < "$RUNNER_TEMP/build-errors"
             if [ ! -s "$RUNNER_TEMP/build-errors" ]; then
-              # Non-diagnostic failure ("Multiple commands produce", xcodebuild
-              # errors): surface the log tail as one %0A-encoded annotation so
-              # the run is self-describing even without the job summary.
-              tail -12 "$RUNNER_TEMP/build.log" | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n' \
-                > "$RUNNER_TEMP/build-tail"
-              echo "::error title=Build tail::$(cat "$RUNNER_TEMP/build-tail")"
+              # Non-diagnostic failure ("Multiple commands produce", linker
+              # errors): surface a window around the first error marker as one
+              # %0A-encoded annotation so the run is self-describing.
+              n=$(grep -nE 'error:|Undefined symbols' "$RUNNER_TEMP/build.log" | head -1 | cut -d: -f1)
+              if [ -z "$n" ]; then n=$(wc -l < "$RUNNER_TEMP/build.log"); fi
+              start=$((n > 18 ? n - 18 : 1))
+              sed -n "${start},$((n + 3))p" "$RUNNER_TEMP/build.log" \
+                | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n' > "$RUNNER_TEMP/build-tail"
+              echo "::error title=Build failure window::$(cat "$RUNNER_TEMP/build-tail")"
             fi
           fi
           exit "$status"
@@ -672,9 +675,12 @@ jobs:
               fi
             done < "$RUNNER_TEMP/test-errors"
             if [ ! -s "$RUNNER_TEMP/test-errors" ]; then
-              tail -12 "$RUNNER_TEMP/test.log" | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n' \
-                > "$RUNNER_TEMP/test-tail"
-              echo "::error title=Test tail::$(cat "$RUNNER_TEMP/test-tail")"
+              n=$(grep -nE 'error:|Undefined symbols|failed' "$RUNNER_TEMP/test.log" | head -1 | cut -d: -f1)
+              if [ -z "$n" ]; then n=$(wc -l < "$RUNNER_TEMP/test.log"); fi
+              start=$((n > 18 ? n - 18 : 1))
+              sed -n "${start},$((n + 3))p" "$RUNNER_TEMP/test.log" \
+                | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n' > "$RUNNER_TEMP/test-tail"
+              echo "::error title=Test failure window::$(cat "$RUNNER_TEMP/test-tail")"
             fi
           fi
           exit "$status"
