@@ -413,6 +413,10 @@ targets:
       # Private framework; its tbd ships in the iOS SDK. LCUtils.m's JIT
       # detection reads IODeviceTree:/chosen/memory-map through it.
       - sdk: IOKit.framework
+      # libarchive, declared by the vendored Utilities/archive.h shims that
+      # unarchive.m uses for .ipa extraction. /usr/lib/libarchive.tbd ships
+      # in the SDK.
+      - sdk: libarchive.tbd
       # The Live Activity extension, embedded in PlugIns/. `codeSign: false` keeps the
       # unsigned-IPA build working in CI: the extension is not signed independently, the
       # app's signature covers the bundle, and a signed build only needs the app's
