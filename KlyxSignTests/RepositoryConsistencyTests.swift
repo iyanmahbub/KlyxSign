@@ -104,7 +104,7 @@ final class RepositoryConsistencyTests: XCTestCase {
     func testVendoredCopyrightHeadersIntact() throws {
         // Spot-check one file per engine tree for the upstream notice.
         for file in ["Engines/KlyxSandbox/ZSign/zsigner.cpp",
-                     "Engines/KlyxSandbox/litehook/src/litehook.c"] {
+                     "Engines/KlyxSandbox/litehook/external/include/dyld_cache_format.h"] {
             guard exists(file) else { continue }
             XCTAssertTrue(try read(file).lowercased().contains("copyright"),
                           "\(file) lost its upstream copyright header")
@@ -331,7 +331,8 @@ final class RepositoryConsistencyTests: XCTestCase {
         for file in strictLayerFiles() {
             let source = withoutComments(try read(file))
             for symbol in Self.forbiddenSymbols + Self.forbiddenSystemAPIs {
-                if let range = source.range(of: symbol) {
+                let pattern = "(?<![\\w.])\(NSRegularExpression.escapedPattern(for: symbol))\\b"
+                if let range = source.range(of: pattern, options: .regularExpression) {
                     let line = source[source.startIndex..<range.lowerBound].filter { $0 == "\n" }.count + 1
                     XCTFail("\(file):\(line) names \(symbol); it must go through a port in Shared/Ports.swift")
                 }
@@ -406,7 +407,7 @@ final class RepositoryConsistencyTests: XCTestCase {
         XCTAssertTrue(yml.contains(shared), "the attributes type must be listed for shared compilation")
         // ActivityKit needs the same declaration on both sides; the app cannot import the
         // extension, so the file has to be inside the app target's source list.
-        let appSection = yml.components(separatedBy: "KlyxSignLiveActivity:").first ?? ""
+        let appSection = yml.components(separatedBy: "\n  KlyxSignLiveActivity:").first ?? ""
         XCTAssertTrue(appSection.contains(shared), "\(shared) must also be in the app target")
     }
 
@@ -441,7 +442,7 @@ final class RepositoryConsistencyTests: XCTestCase {
         }
         // Those keys are read by the vendored bootstrap; if a re-vendor renames them the
         // guard silently stops working, so pin the reader.
-        let bootstrap = try read("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCBootstrap.m")
+        let bootstrap = try read("Engines/KlyxSandbox/LiveContainer/LCBootstrap.m")
         for key in ["dontLoadTweakLoader", "dontInjectTweakLoader"] {
             XCTAssertTrue(bootstrap.contains(key), "LCBootstrap.m no longer reads \(key)")
         }

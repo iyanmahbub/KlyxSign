@@ -681,7 +681,7 @@ jobs:
             status=$?
           fi
           if [ "$status" -ne 0 ]; then
-            grep -E ':[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/test.log" \
+            grep -E ':[0-9]+:([0-9]+:)? error:' "$RUNNER_TEMP/test.log" \
               | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -40 > "$RUNNER_TEMP/test-errors"
             {
               echo "## Test errors"
