@@ -455,12 +455,19 @@ def stage_assets():
     # KlyxSign's own art is source, not generated: it lives in
     # KlyxSign/Resources/Brand/ and is copied into the catalog every run, so
     # deleting the catalog and re-staging it cannot lose the icon.
+    #
+    # ONE source file, two catalog destinations. The app icon and the in-app logo
+    # were byte-identical PNGs stored under two names, which put four copies of the
+    # same 971 KB image in the tree (two in Brand/, two staged into the catalog).
+    # `Brand/AppIcon1024.png` is the single source of truth; both destinations are
+    # copied from it. If the logo ever diverges, give it its own source file here
+    # rather than reintroducing a duplicate.
     own = [
         ("AppIcon.appiconset", "AppIcon1024.png", "AppIcon1024.png", {
             "images": [{"filename": "AppIcon1024.png", "idiom": "universal",
                         "platform": "ios", "size": "1024x1024"}],
             "info": {"author": "xcode", "version": 1}}),
-        ("Logo.imageset", "logo.png", "logo.png", {
+        ("Logo.imageset", "AppIcon1024.png", "logo.png", {
             "images": [{"filename": "logo.png", "idiom": "universal"}],
             "info": {"author": "xcode", "version": 1}}),
     ]
