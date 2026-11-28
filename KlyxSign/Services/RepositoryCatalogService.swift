@@ -58,6 +58,10 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
     /// and `source.apps[].version` is what the source offered at its last refresh. It
     /// therefore reports "no refresh has run" honestly via `checked == 0` when there is
     /// nothing to compare, instead of claiming everything is current.
+    ///
+    /// It also distinguishes *newer* from merely *different*. Plain inequality reported
+    /// a source offering 1.0.0 to a device that already had 2.0.0 as "an update", which
+    /// would have offered users a downgrade.
     func checkForUpdates() async -> UpdateReport {
         let apps = state.library
         guard !apps.isEmpty else { return UpdateReport(checked: 0, updates: []) }
@@ -69,7 +73,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
             guard let repo = state.sources.first(where: { $0.name == app.source }) else { continue }
             for candidate in repo.apps where candidate.bundleID == app.bundleID {
                 compared += 1
-                if candidate.version != app.version {
+                if Self.isNewer(candidate.version, than: app.version) {
                     updates.append(RepositoryAppSummary(id: candidate.id,
                                                         name: candidate.name,
                                                         bundleID: candidate.bundleID,
@@ -79,6 +83,50 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
             }
         }
         return UpdateReport(checked: compared, updates: updates)
+    }
+
+    // MARK: - Version comparison
+
+    /// True when `candidate` is a strictly newer version than `installed`.
+    ///
+    /// Dotted-numeric comparison, so 1.10 is newer than 1.9 (a string compare would say
+    /// the opposite) and 2.0 equals 2.0.0. Deliberately not semver-strict: repositories
+    /// in the wild use "1.0", "1.0.0", "v2", dates and build numbers, and refusing to
+    /// compare any of them would leave the update check silent.
+    ///
+    /// When either side contains a component that is not purely numeric (a `-beta`
+    /// suffix, a hash, a date), it falls back to "any difference counts", which is the
+    /// previous behaviour. That is the safe direction: it can nag about a rebuild, but
+    /// it will not hide a real update.
+    static func isNewer(_ candidate: String, than installed: String) -> Bool {
+        guard let a = numericComponents(candidate), let b = numericComponents(installed) else {
+            return candidate != installed
+        }
+        // Compare positionally, treating a missing component as zero so 2.0 == 2.0.0.
+        for index in 0..<max(a.count, b.count) {
+            let left = index < a.count ? a[index] : 0
+            let right = index < b.count ? b[index] : 0
+            if left != right { return left > right }
+        }
+        return false
+    }
+
+    /// Splits "1.10.2" into [1, 10, 2]. Returns nil if any component is not a plain
+    /// run of digits, so the caller can fall back rather than guess.
+    ///
+    /// A leading "v" is accepted because repositories use it for tags.
+    static func numericComponents(_ version: String) -> [Int]? {
+        var text = version.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.first == "v" || text.first == "V" { text.removeFirst() }
+        guard !text.isEmpty else { return nil }
+
+        var components: [Int] = []
+        for part in text.split(separator: ".", omittingEmptySubsequences: false) {
+            guard !part.isEmpty, part.allSatisfy(\.isNumber),
+                  let value = Int(part) else { return nil }
+            components.append(value)
+        }
+        return components.isEmpty ? nil : components
     }
 }
 
