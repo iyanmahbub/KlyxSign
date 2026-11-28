@@ -177,10 +177,9 @@ final class RepositoryConsistencyTests: XCTestCase {
         // per-language tables to Signer.strings and the presentation pass points
         // LocalizationManager at that table; the sandbox catalog keeps the
         // Localizable name its 339 `lc.*` keys resolve through.
-        XCTAssertFalse(exists("Engines/KlyxSignerUI/Resources/en.lproj/Localizable.strings"),
-                       "the signer's tables must be renamed to Signer.strings")
-        XCTAssertTrue(exists("Engines/KlyxSignerUI/Resources/en.lproj/Signer.strings"),
-                      "run Tools/klyx-prepare.sh: the signer's table must be renamed")
+        XCTAssertEqual(fileList("Engines/KlyxSignerUI/Resources/en.lproj", suffix: ".strings"),
+                       ["Engines/KlyxSignerUI/Resources/en.lproj/Signer.strings"],
+                       "the signer's table must be renamed to Signer.strings and the old name dropped")
         let manager = try read("Engines/KlyxSignerUI/Sources/Localization.swift")
         XCTAssertTrue(manager.contains("table: \"Signer\""),
                       "LocalizationManager must read the Signer table, not Localizable")
