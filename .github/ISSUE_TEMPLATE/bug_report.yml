@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible problem with KlyxSign
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Include expected behavior, steps to reproduce, and relevant logs (remove private information).
+    validations:
+      required: true
+  - type: input
+    id: ios
+    attributes:
+      label: iOS version and device
+      placeholder: iOS 18.2, iPhone 15
+    validations:
+      required: true
+  - type: dropdown
+    id: signing
+    attributes:
+      label: Signing mode
+      options:
+        - Container
+        - Free Apple ID
+        - Paid .p12
+        - Unknown / not applicable
+    validations:
+      required: true
+  - type: textarea
+    id: ipa
+    attributes:
+      label: IPA details
+      description: Which app and version? Does it use push notifications or contain extensions? Do not attach private IPAs, certificates, or credentials.
+    validations:
+      required: true

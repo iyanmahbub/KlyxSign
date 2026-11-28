@@ -194,3 +194,11 @@ because an identifier from the previous name was load-bearing:
 - eight languages collided on `<lang>.lproj/InfoPlist.strings`; the permission string is
   merged into the sandbox file, which becomes the sole owner for those languages.
 
+
+### Local verification
+
+On a clean checkout, install Python dependencies with
+`python3 -m pip install pillow cryptography`, then run `make verify`. The target
+runs the architecture, vault-vector, bootstrap, icon, and preparation checks; it
+fails if the checkout is dirty before or after preparation. The iOS build still
+requires Xcode and the separate CI build checks.
