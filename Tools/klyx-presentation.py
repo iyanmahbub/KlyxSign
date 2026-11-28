@@ -257,33 +257,54 @@ def apply_fixes():
 
 
 # ------------------------------------- InfoPlist.strings encoding normalisation
-# Xcode 16's CopyStringsFile fails on the binary-plist InfoPlist.strings of the
-# two Traditional Chinese region lprojs ("no --inputencoding specified and could
-# not detect encoding from input file") even though the bytes are identical to
-# the 37 that pass -- the sniffer treats these variant names differently. The
-# text form parses cleanly there, so store these two as UTF-8 .strings. Idempotent:
-# the text form is left untouched on re-runs (plistlib cannot parse it).
-TEXT_INFOPLIST = ["Engines/KlyxSandbox/Resources/zh_Hant_TW.lproj/InfoPlist.strings",
-                  "Engines/KlyxSandbox/Resources/zh_Hant_HK.lproj/InfoPlist.strings"]
+# Xcode 16's CopyStringsFile sniffs the input encoding ("detected encoding of
+# input file as Unicode (UTF-8)") and fails binary-plist members of a variant
+# group that also contains text members ("no --inputencoding specified and could
+# not detect encoding from input file"). The Traditional Chinese variants hit
+# this against the signer's text InfoPlist.strings, one language at a time as
+# earlier failures masked later ones. Store every sandbox InfoPlist.strings as
+# UTF-8 text: uniform, and what the signer's own copies use. Idempotent: the
+# text form is skipped on re-runs (plistlib cannot parse it), and a re-vendor
+# re-converts from the upstream bplists (bplist_names has set CFBundleName by
+# the time this runs).
+TEXT_INFOPLIST_GLOB = "Engines/KlyxSandbox/Resources/*.lproj/InfoPlist.strings"
+STRINGS_PAIR = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;')
+STRINGS_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\"}
+
+
+def strings_unescape(value):
+    return re.sub(r"\\(.)", lambda m: STRINGS_ESCAPES.get(m.group(1), m.group(0)), value)
+
+
+def strings_escape(value):
+    return str(value).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def read_strings_text(raw):
+    db = {}
+    for line in raw.splitlines():
+        m = STRINGS_PAIR.match(line)
+        if m:
+            db[strings_unescape(m.group(1))] = strings_unescape(m.group(2))
+    return db
+
+
+def write_strings_text(path, db):
+    lines = ["/* Localized versions of Info.plist keys */"]
+    for key in sorted(db):
+        lines.append(f'"{strings_escape(key)}" = "{strings_escape(db[key])}";')
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
 
 
 def text_infoplist():
-    for rel in TEXT_INFOPLIST:
-        path = P(rel)
-        if not os.path.exists(path):
-            continue
+    for path in sorted(glob.glob(P(TEXT_INFOPLIST_GLOB))):
         raw = open(path, "rb").read()
         if not raw.startswith(b"bplist00"):
             continue
-        db = plistlib.loads(raw)
-        lines = ["/* Localized versions of Info.plist keys */"]
-        for key in sorted(db):
-            value = str(db[key]).replace("\\", "\\\\").replace('"', '\\"')
-            lines.append(f'"{key}" = "{value}";')
         announce("InfoPlist.strings to text", path, 1)
         if APPLY:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write("\n".join(lines) + "\n")
+            write_strings_text(path, plistlib.loads(raw))
 
 
 # ------------------------------------------------- localization reconciliation
@@ -307,15 +328,19 @@ def merge_localizations():
         m = pattern.search(open(signer, encoding="utf-8").read())
         if not m:
             continue
-        value = m.group(1)
-        db = plistlib.load(open(sandbox, "rb"))
+        value = strings_unescape(m.group(1))
+        raw = open(sandbox, "rb").read()
+        if raw.startswith(b"bplist00"):
+            db = plistlib.loads(raw)
+        else:
+            db = read_strings_text(raw.decode("utf-8"))
         if db.get("NSLocalNetworkUsageDescription") == value:
             continue
         db["NSLocalNetworkUsageDescription"] = value
         announce("InfoPlist.strings merge", sandbox, 1)
         if APPLY:
-            with open(sandbox, "wb") as fh:
-                plistlib.dump(db, fh, fmt=plistlib.FMT_BINARY)
+            # The text form: text_infoplist has converted these files already.
+            write_strings_text(sandbox, db)
 
 
 
