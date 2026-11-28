@@ -152,5 +152,9 @@ fi
 #    still compiled. Everything that changes Engines/ must live in a script.
 KLYX_FROM_PREPARE=1 python3 "$ROOT/Tools/klyx-presentation.py"
 
-# 6. Assemble the app's single asset catalog from Brand/ and the engine trees.
+# 6. Draw the app icon from its geometry (deterministic, and verified by the
+#    script itself: one connected glyph, full bleed, no alpha, contrast >= 3:1).
+python3 "$ROOT/Tools/render-icon.py"
+
+# 7. Assemble the app's single asset catalog from Brand/ and the engine trees.
 python3 "$ROOT/Tools/stage-assets.py"
