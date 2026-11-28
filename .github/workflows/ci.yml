@@ -396,7 +396,8 @@ jobs:
               for target in re.findall(r'(?:src|href)="([^"]+)"', body):
                   targets.append(("", target))
               for _text, target in targets:
-                  if target.startswith(("http://", "https://", "mailto:")):
+                  # Custom URL schemes (e.g. livecontainer://) are external links too.
+                  if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target) or target.startswith("//"):
                       continue
                   rel, _, anchor = target.partition("#")
                   resolved = os.path.normpath(os.path.join(os.path.dirname(path), rel)) if rel else path
