@@ -61,6 +61,22 @@ final class RepositoryIntegrityTests: XCTestCase {
         }
     }
 
+    func testBrandSourceIsNotBundledAsResources() throws {
+        let yml = try read("project.yml")
+        // `KlyxSign/Resources/Brand/` owns the artwork; the asset catalog carries the
+        // derivatives the app actually loads. Nothing excludes Brand/ implicitly:
+        // XcodeGen has no .gitignore integration, and it guesses the build phase from
+        // the extension, so an un-excluded PNG under a source path is copied into the
+        // bundle. The failure is silent — a 2.9 MB master and an archived icon ship
+        // and nobody notices until someone audits the .app.
+        XCTAssertTrue(yml.contains("Resources/Brand/**"),
+                      "the app target must exclude Resources/Brand/** so the master "
+                      + "and the archived icon are not copied into the bundle")
+        XCTAssertTrue(yml.contains("KlyxSign/Resources/Assets.xcassets"),
+                      "the catalog must stay a source, since it is what Brand/ is "
+                      + "staged into")
+    }
+
     func testExcludedExtensionTargetsStillExist() {
         // If a re-vendor renames these, the excludes silently stop matching and Xcode
         // starts compiling app extensions into the host.

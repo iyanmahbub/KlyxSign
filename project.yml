@@ -115,6 +115,17 @@ targets:
     sources:
       # ---- Host ------------------------------------------------------------
       - path: KlyxSign
+        excludes:
+          # Brand/ is the artwork's source of truth, not a bundled resource. The
+          # catalog below carries the derivatives it needs (AppIcon.*, Logo), so
+          # letting this path sweep Brand/ would ship the 2.9 MB master, the archived
+          # AppIconDrawn.png and every intermediate that never reaches a screen.
+          #
+          # This exclusion is not cosmetic and it is not hypothetical: XcodeGen's
+          # options have no .gitignore integration (SpecOptions.swift has no such
+          # key), and it guesses a build phase from the file extension, so `.png`s
+          # under a source path land in Copy Bundle Resources by default.
+          - "Resources/Brand/**"
 
       # ---- Engines/KlyxCoreC: the C signing core ---------------------------
       # Public headers are compiled by sources, not added to Headers phase.
