@@ -620,15 +620,22 @@ jobs:
               fi
             done < "$RUNNER_TEMP/build-errors"
             if [ ! -s "$RUNNER_TEMP/build-errors" ]; then
-              # Non-diagnostic failure ("Multiple commands produce", linker
-              # errors): surface a window around the first error marker as one
-              # %0A-encoded annotation so the run is self-describing.
-              n=$(grep -nE 'error:|Undefined symbols' "$RUNNER_TEMP/build.log" | head -1 | cut -d: -f1)
-              if [ -z "$n" ]; then n=$(wc -l < "$RUNNER_TEMP/build.log"); fi
-              start=$((n > 18 ? n - 18 : 1))
-              sed -n "${start},$((n + 3))p" "$RUNNER_TEMP/build.log" \
-                | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n' > "$RUNNER_TEMP/build-tail"
-              echo "::error title=Build failure window::$(cat "$RUNNER_TEMP/build-tail")"
+              # Non-diagnostic failure (linker errors, "Multiple commands
+              # produce"): xcodebuild lists the failing command at the end, so
+              # anchor on the LAST error-ish marker and surface the window as
+              # chunked %0A annotations (each under the ~4KB message limit).
+              total=$(wc -l < "$RUNNER_TEMP/build.log")
+              n=$(grep -nE 'error:|Undefined symbols|commands failed|BUILD FAILED' "$RUNNER_TEMP/build.log" | tail -1 | cut -d: -f1)
+              if [ -z "$n" ]; then n=$total; fi
+              start=$((n > 25 ? n - 25 : 1))
+              end=$((n + 8 < total ? n + 8 : total))
+              sed -n "${start},${end}p" "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/build-window"
+              rm -f "$RUNNER_TEMP"/build-chunk-*
+              split -l 10 "$RUNNER_TEMP/build-window" "$RUNNER_TEMP/build-chunk-"
+              for f in "$RUNNER_TEMP"/build-chunk-*; do
+                [ -e "$f" ] || continue
+                echo "::error title=Build window::$(sed 's/%/%25/g; s/$/%0A/' "$f" | tr -d '\n')"
+              done
             fi
           fi
           exit "$status"
@@ -675,12 +682,18 @@ jobs:
               fi
             done < "$RUNNER_TEMP/test-errors"
             if [ ! -s "$RUNNER_TEMP/test-errors" ]; then
-              n=$(grep -nE 'error:|Undefined symbols|failed' "$RUNNER_TEMP/test.log" | head -1 | cut -d: -f1)
-              if [ -z "$n" ]; then n=$(wc -l < "$RUNNER_TEMP/test.log"); fi
-              start=$((n > 18 ? n - 18 : 1))
-              sed -n "${start},$((n + 3))p" "$RUNNER_TEMP/test.log" \
-                | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n' > "$RUNNER_TEMP/test-tail"
-              echo "::error title=Test failure window::$(cat "$RUNNER_TEMP/test-tail")"
+              total=$(wc -l < "$RUNNER_TEMP/test.log")
+              n=$(grep -nE 'error:|Undefined symbols|commands failed|TEST FAILED|failed' "$RUNNER_TEMP/test.log" | tail -1 | cut -d: -f1)
+              if [ -z "$n" ]; then n=$total; fi
+              start=$((n > 25 ? n - 25 : 1))
+              end=$((n + 8 < total ? n + 8 : total))
+              sed -n "${start},${end}p" "$RUNNER_TEMP/test.log" > "$RUNNER_TEMP/test-window"
+              rm -f "$RUNNER_TEMP"/test-chunk-*
+              split -l 10 "$RUNNER_TEMP/test-window" "$RUNNER_TEMP/test-chunk-"
+              for f in "$RUNNER_TEMP"/test-chunk-*; do
+                [ -e "$f" ] || continue
+                echo "::error title=Test window::$(sed 's/%/%25/g; s/$/%0A/' "$f" | tr -d '\n')"
+              done
             fi
           fi
           exit "$status"
