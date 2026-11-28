@@ -12,6 +12,10 @@
 //  Supported:
 //    klyxsign://install?url=<https url>     download then route through SmartInstallRouter
 //    klyxsign://install?path=<file path>    route a local IPA
+//    klyxsign://install?url=<https url>&tunnel=1
+//                                          also install over the pairing tunnel, which
+//                                          is the no-computer route: KlyxSign pairs with
+//                                          itself on iOS 27 and needs no other app
 //    klyxsign://tab/<containers|discover|library|certificates|settings>
 //    klyxsign://transfer                    start the local uploader
 //    anything else                          AppState.handleOpen(url)
@@ -53,7 +57,14 @@ enum KlyxDeepLink {
             if let path = value("path") {
                 workspace.evaluate(URL(fileURLWithPath: path))
             } else if let remote = value("url"), let remoteURL = URL(string: remote) {
-                Task { await downloadAndRoute(remoteURL, workspace: workspace, deps: deps) }
+                let wantsTunnel = ["1", "true", "yes"].contains((value("tunnel") ?? "").lowercased())
+                Task {
+                    if wantsTunnel {
+                        await installOverTunnel(remoteURL, workspace: workspace, deps: deps)
+                    } else {
+                        await downloadAndRoute(remoteURL, workspace: workspace, deps: deps)
+                    }
+                }
             }
 
         case "transfer":
@@ -68,6 +79,32 @@ enum KlyxDeepLink {
 
         default:
             state.handleOpen(url)
+        }
+    }
+
+    /// Downloads and installs over the pairing tunnel.
+    ///
+    /// Goes through the port rather than naming `DeviceLink` here: `App/` is composition
+    /// and no rule forbids it, but the routing file should not carry engine detail, and a
+    /// test needs to be able to stand in for the tunnel. Progress is reported through the
+    /// workspace so the routing sheet can show it.
+    private static func installOverTunnel(_ url: URL,
+                                          workspace: KlyxWorkspace,
+                                          deps: DependencyContainer) async {
+        do {
+            guard let device = deps.deviceInstall else {
+                workspace.routerError = "This build has no pairing tunnel wired."
+                return
+            }
+            guard device.isPaired else {
+                workspace.routerError = "Pair this iPhone first: Settings → Installing → Pair this iPhone."
+                return
+            }
+            try await device.installRemoteIPA(from: url) { percent, stage in
+                workspace.installProgress = (percent, stage)
+            }
+        } catch {
+            workspace.routerError = error.localizedDescription
         }
     }
 

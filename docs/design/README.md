@@ -63,4 +63,11 @@ the current logo. If you are looking for the logo, it is `Brandmark.png` above.
 | File | Was | Why it is not the mark |
 |---|---|---|
 | `key-artwork.png` | The earlier coral key on obsidian | Its lower half fell to 1.69:1 contrast against its own glow, and it dissolved at 32 px |
-| `k-letter-draft.png` | A first attempt at a K | Its lower-right leg was detached — four disconnected pieces, not a letter |
+| `k-letter-draft.png` | The design the current mark came from | Kept as the reference, but not shippable as pixels: the stem was split by a gap and the lower arm floated clear, giving four disconnected pieces |
+
+`k-letter-draft.png` is the **design of record**. Its composition — thin stem, upper
+arm from the shoulder, lower arm from the foot, arms never crossing the stem — is
+what `Tools/render-icon.py` now draws. What the generator does *not* reproduce is the
+broken geometry: it joins the arms to one continuous lower leg, so the mark is a
+single connected shape and stays legible at 32 px. The archive file remains the
+reference for the look; the generator is the source of the shipped pixels.

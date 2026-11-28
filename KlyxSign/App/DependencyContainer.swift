@@ -33,6 +33,11 @@ final class DependencyContainer: ObservableObject {
     let library: LibraryPort
     let screens: ScreenFactoryPort
 
+    /// On-device install through the pairing tunnel (`klyxsign://install?...&tunnel=1`).
+    /// Optional because it needs a pairing file to be useful and the tunnel is an
+    /// engine facility: a preview or a test builds the container without one.
+    let deviceInstall: DeviceInstallPort?
+
     /// Concrete, because `ContainerRuntimeService` needs the launch-bookkeeping half that
     /// the port does not expose. Features get `safeModePort` instead. Not protocol-typed
     /// like the rest: `Features/` never sees this property, and the arch checker fails
@@ -56,6 +61,7 @@ final class DependencyContainer: ObservableObject {
          certificates: CertificatePort? = nil,
          library: LibraryPort? = nil,
          screens: ScreenFactoryPort? = nil,
+         deviceInstall: DeviceInstallPort? = nil,
          safeMode: SafeModeGuard? = nil) {
 
         let guardService = safeMode ?? SafeModeGuard.shared
@@ -68,6 +74,11 @@ final class DependencyContainer: ObservableObject {
         self.certificates = certificates ?? CertificateService()
         self.library = library ?? LibraryService()
         self.screens = screens ?? ScreenFactory()
+        // Built from the transport adapter that was just resolved, so the tunnel uses
+        // the same download path the deep link already relies on.
+        let resolvedTransport = self.transport
+        self.deviceInstall = deviceInstall
+            ?? DeviceInstallService(transport: resolvedTransport)
     }
 
     /// Called once from the app delegate. Kept separate from `init` so the

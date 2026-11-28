@@ -57,7 +57,7 @@ def test_source_links():
     print("install link")
     ipa = "https://github.com/raynmahbub/KlyxSign/releases/download/v1.0.0/KlyxSign.ipa"
     link = B.install_link(ipa)
-    check("scheme shape", link.startswith("sideinstaller://install?url=https%3A"), link)
+    check("scheme shape", link.startswith("klyxsign://install?url=https%3A"), link)
     check("no double encoding", "%253A" not in link, link)
     check("decodes back to the ipa",
           __import__("urllib.parse").parse.unquote(link.split("url=", 1)[1]) == ipa)

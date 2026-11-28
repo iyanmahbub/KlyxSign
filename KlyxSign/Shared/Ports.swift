@@ -189,6 +189,33 @@ protocol DeviceTransportPort: AnyObject {
     func downloadIPA(from remote: URL) async throws -> URL
 }
 
+/// On-device install through the pairing tunnel.
+///
+/// Separate from `DeviceTransportPort`, which is the LAN uploader: that one moves files
+/// between a browser and the phone, this one puts a signed app onto the phone. Keeping
+/// them apart is what lets `App/KlyxDeepLink.swift` start a `klyxsign://install` job
+/// without reaching into `DeviceLink`.
+///
+/// `App/` is composition, not a strict layer -- `STRICT_DIRS` in
+/// `Tools/klyx-arch-check.py` covers `Features/` and `DesignSystem/` only -- so naming
+/// the engine there would not break a rule. The seam is for substitution and for
+/// reading: the deep-link handler should say *what* it wants done, and one adapter
+/// should be the only place that knows how.
+///
+/// Trust check: no certificate is validated here. The build has no macOS toolchain, so
+/// this protocol is compiled but unexercised; the transport beneath it (`DeviceLink`,
+/// `sayo_idev_*`) already ships in the app and is reached today from `Installer`.
+protocol DeviceInstallPort: AnyObject {
+    /// True when an RPPairing file has been imported.
+    var isPaired: Bool { get }
+    /// Runs the tunnel handshake and reports what it found, without installing.
+    func probe() async throws -> String
+    /// Downloads, signs via the existing router, then installs over the tunnel.
+    /// `progress` receives (percent, stage) on the main queue.
+    func installRemoteIPA(from remote: URL,
+                          progress: @escaping (Int, String) -> Void) async throws
+}
+
 /// Encrypted backup. Implemented by `EncryptedVaultService`.
 protocol VaultBackupPort: AnyObject {
     /// Writes a password-protected `.klyxbackup` to a temporary location and hands

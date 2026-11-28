@@ -79,12 +79,17 @@ INK_BOTTOM = (232, 74, 96)
 # Glyph geometry, in the 1024 unit square. Stem plus two diagonals meeting at the
 # waist: the overlap is what makes it one shape rather than three sticks.
 STROKE = 118
-STEM_X = 372
-TOP = 268
-BOTTOM = 786
-WAIST = 528
-ARM_TOP = (700, 286)
-ARM_BOTTOM = (726, 800)
+STEM_X = 362
+TOP = 258
+BOTTOM = 800
+WAIST = 500
+
+# The arms share the stem's foot and its shoulder instead of crossing it, which is
+# what gives one continuous lower leg. `docs/design/archive/k-letter-draft.png` broke
+# this: its stem stopped, restarted, and its lower arm floated clear of both. The
+# junction has to be a single stroke or the glyph counts as pieces, not a letter.
+ARM_TOP = (712, 268)
+ARM_BOTTOM = (742, 800)
 
 
 def srgb_to_linear(v):
@@ -159,7 +164,13 @@ def glyph_mask():
 
 
 def paint(mask):
-    """Cream-to-coral vertical gradient through the glyph mask, plus a top highlight."""
+    """Glassy fill: vertical gradient, corner sheen, and a rim light.
+
+    The reference draft was a polished capsule with a highlight across its upper
+    left and a bright edge; a flat fill reads as a sticker by comparison. Two passes
+    are enough -- one broad soft sheen, one thin rim -- and both are masked to the
+    glyph so they cannot light up the background.
+    """
     grad = Image.new("RGB", (W, W))
     gp = grad.load()
     y0, y1 = S(TOP - STROKE), S(BOTTOM + STROKE)
@@ -170,15 +181,35 @@ def paint(mask):
         for x in range(W):
             gp[x, y] = c
 
-    # Specular sheen: a soft light band across the upper third, masked to the glyph.
+    def masked(layer_value, blur):
+        """A soft light shape, masked to the glyph and blurred."""
+        l = Image.new("L", (W, W), 0)
+        l.paste(layer_value, (0, 0))
+        l = l.filter(ImageFilter.GaussianBlur(S(blur)))
+        return Image.composite(l, Image.new("L", (W, W), 0), mask)
+
+    # Broad sheen across the upper left, as if light were falling from that corner.
     sheen = Image.new("L", (W, W), 0)
     sd = ImageDraw.Draw(sheen)
-    sd.ellipse([S(-80), S(150), S(760), S(520)], fill=90)
-    sheen = sheen.filter(ImageFilter.GaussianBlur(S(60)))
-    sheen = Image.composite(sheen, Image.new("L", (W, W), 0), mask)
+    sd.ellipse([S(-120), S(120), S(820), S(560)], fill=255)
+    lit = Image.new("RGB", (W, W), (255, 246, 238))
+    art = Image.composite(lit, grad, masked(sheen, 60).point(lambda v: int(v * 0.42)))
 
-    lit = Image.new("RGB", (W, W), (255, 244, 236))
-    return Image.composite(lit, grad, sheen.point(lambda v: int(v * 0.55)))
+    # Rim light: a thin bright outline inside the glyph's own edge.
+    inner = mask.filter(ImageFilter.GaussianBlur(S(9)))
+    rim = Image.new("L", (W, W), 0)
+    rp, ip = rim.load(), inner.load()
+    mp = mask.load()
+    for y in range(0, W, 2):
+        for x in range(0, W, 2):
+            if mp[x, y] > 250 and ip[x, y] < 210:
+                v = int(150 * (1.0 - ip[x, y] / 210.0))
+                for dy in range(2):
+                    for dx in range(2):
+                        if x + dx < W and y + dy < W:
+                            rp[x + dx, y + dy] = max(rp[x + dx, y + dy], v)
+    rim = rim.filter(ImageFilter.GaussianBlur(S(3)))
+    return Image.composite(Image.new("RGB", (W, W), (255, 235, 225)), art, rim)
 
 
 def build():

@@ -20,12 +20,18 @@ What each scheme is for
   altstore://        AltStore adds this repo as a source, then installs from it.
   sidestore://       Same, for SideStore.
   livecontainer://   LiveContainer reuses the shape for its repository list.
-  sideinstaller://   SideInstaller installs a specific .ipa in one step. This is the
-                     no-computer path: from iOS 27 the device can pair with itself,
-                     so pairing, signing and installing all happen on the phone.
+  klyxsign://        Our own. Installs a specific .ipa through KlyxSign's own
+                     pairing tunnel (DeviceLink -> sayo_idev_install), which is the
+                     no-computer path from iOS 27: the device pairs with itself.
 
-The first three add a *catalogue*. The fourth installs a *file*, so it points at the
-release asset rather than the feed -- which is why it takes its own argument.
+The first three add a *catalogue*. `klyxsign://install` acts on a *file*, so it
+points at the release asset rather than the feed -- which is why it takes its own
+argument, and why it is the only scheme here that is first-party.
+
+The three catalogue schemes belong to other apps and cannot be reimplemented: only
+AltStore can add an AltStore source. `klyxsign://` is the opposite case -- the
+receiver, the pairing tunnel and the installer all already live in this repository,
+so this is not a dependency on anyone.
 """
 
 import urllib.parse
@@ -42,8 +48,9 @@ SOURCE_SCHEMES = {
 }
 
 # Schemes that install one .ipa. Argument is the IPA URL, not the feed.
+# `klyxsign` is first-party: KlyxDeepLink routes it, DeviceLink performs the install.
 INSTALL_SCHEMES = {
-    "sideinstaller": "SideInstaller",
+    "klyxsign": "KlyxSign",
 }
 
 
@@ -65,8 +72,8 @@ def source_link(scheme, feed=FEED):
     return f"{scheme}://source?url={encode(feed)}"
 
 
-def install_link(ipa_url, scheme="sideinstaller"):
-    """`sideinstaller://install?url=<ipa>` for a one-tap, no-computer install."""
+def install_link(ipa_url, scheme="klyxsign"):
+    """`klyxsign://install?url=<ipa>` -- our own one-tap, no-computer install."""
     if scheme not in INSTALL_SCHEMES:
         raise ValueError(f"{scheme!r} is not an install scheme; have "
                          f"{sorted(INSTALL_SCHEMES)}")
@@ -98,7 +105,7 @@ def main():
     for scheme, name in INSTALL_SCHEMES.items():
         example = (f"https://github.com/{REPO}/releases/latest/download/KlyxSign.ipa")
         print(f"{name:<14}{install_link(example, scheme)}")
-        print(f"{'':<14}(needs a release that ships that .ipa name)")
+        print(f"{'':<14}(first-party; needs a release that ships that .ipa name)")
 
 
 if __name__ == "__main__":

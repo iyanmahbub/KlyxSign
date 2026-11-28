@@ -111,7 +111,7 @@ Static, offline, and it uploads nothing:
 - **OTA generator** — builds the `itms-services://` link and the `manifest.plist`
   iOS needs
 - **One-tap sources** — AltStore, SideStore, LiveContainer
-- **One-tap install** — SideInstaller, for the no-computer route
+- **One-tap install** — `klyxsign://install`, for the no-computer route
 - **QR hand-off** — move a feed or an install link to the phone without typing
 
 ### 🧱 Engineering
@@ -206,24 +206,25 @@ There are two ways to get past that once.
 ### 🍎 The no-computer route (iOS 27+)
 
 From **iOS 27 the iPhone can pair with itself**, which removes the only step that
-used to need a desktop. [SideInstaller](https://sideinstaller.net/) uses that to
-pair, sign and install entirely on the phone.
-
-KlyxSign emits the link for it — `sideinstaller://install?url=<ipa>` — on the
-portal's install panel whenever a release exists:
+used to need a desktop. KlyxSign already owns every piece of that route — the URL
+scheme, the pairing tunnel and the installer — so the link is first-party:
 
 ```
-sideinstaller://install?url=<percent-encoded https .ipa URL>
+klyxsign://install?url=<percent-encoded https .ipa URL>
 ```
+
+`KlyxDeepLink` routes it, `DeviceLink` performs the install through `sayo_idev_*`
+over its pairing tunnel. The portal shows the button whenever a release exists, and
+that is the whole bootstrap: no other app, no computer.
 
 | Your iOS | What the route needs |
 |:--|:--|
-| **27 or later** | nothing — no computer at any point |
-| **17.4 – 26.7** | one pairing file, made once on a desktop |
+| **27 or later** | nothing — the device pairs with itself |
+| **17.4 – 26.7** | one pairing file, made once on a desktop, then *Settings → Pair this iPhone* |
 | below 17.4 | not supported — use the route below |
 
-> ⚠️ SideInstaller is a third-party project, not part of KlyxSign. Install it only
-> from its official site, and read its source before trusting it with an Apple ID.
+The one prerequisite on every version is a **loopback VPN** (LocalDevVPN or
+equivalent): the install travels over `127.0.0.1`, and iOS needs that tunnel to exist.
 
 ### 🧰 The classic route
 
