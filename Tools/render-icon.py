@@ -115,7 +115,7 @@ BOTTOM = 800
 WAIST = 500
 
 # The arms share the stem's foot and its shoulder instead of crossing it, which is
-# what gives one continuous lower leg. `docs/design/archive/k-letter-draft.png` broke
+# what gives one continuous lower leg. The master artwork (`Brandmaster.png`) broke
 # this: its stem stopped, restarted, and its lower arm floated clear of both. The
 # junction has to be a single stroke or the glyph counts as pieces, not a letter.
 ARM_TOP = (712, 268)

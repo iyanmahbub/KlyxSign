@@ -404,6 +404,16 @@ jobs:
           sys.exit(1 if broken else 0)
           PY
 
+      - name: Paths resolve, and the checkout is intact
+        run: |
+          # Two failures that produce the same symptom -- "the folders are wrong" --
+          # and only one of them is about folders. If the index disagrees with HEAD,
+          # every path looks misplaced while the tree is fine, so that is checked
+          # first. Then every path the repository mentions must exist with exact
+          # case, which is what a case-insensitive laptop hides until a Linux runner
+          # sees it.
+          python3 Tools/check-paths.py
+
       - name: Install links round-trip
         run: |
           # A deep link is a URL inside a URL. Encoding it twice yields
