@@ -65,6 +65,15 @@
 	     URL scheme: klyxsign://
 	     Handled by KlyxSign/Shared/KlyxDeepLink.swift.
 	     ============================================================ -->
+	<!-- Required for ActivityKit. Without this key the host app cannot start a Live
+	     Activity at all: `Activity.request` fails at runtime and the extension's widget
+	     simply never appears, with no build-time error. The extension target does not
+	     need it; the host does. Keep it above CFBundleURLTypes so this file stays in the
+	     order the rest of the plist uses. -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

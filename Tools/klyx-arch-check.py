@@ -35,6 +35,13 @@ R10 `Shared/` must be the ports and nothing else: it may not read the file syste
     `Ports.swift` lives there, and a deep-link router doing its own URLSession +
     FileManager in the same folder broke that promise invisibly, because the strict
     layers only cover Features/ and DesignSystem/.
+R11 Live Activities need three separate things in three places, and a missing one
+    fails silently at runtime rather than at build time: the host app's Info.plist
+    must declare `NSSupportsLiveActivities`, the extension must declare the
+    widgetkit extension point, and both bundles must share the app group. This
+    caught a real gap: the extension target, the coordinator and the app group were
+    all correct, but the host plist had no `NSSupportsLiveActivities` key, so every
+    activity would have been refused with no error.
 R9  Every port member a strict layer calls exists on the protocol (see R7), and every
     *adapter* satisfies its protocol's declared members. R9 checks the second half by
     reading each implementation and confirming it declares each requirement. It cannot
@@ -58,6 +65,7 @@ R6  Engines/ is not modified by this checker's view of the architecture: no file
 from __future__ import annotations
 
 import os
+import plistlib
 import re
 import sys
 
@@ -406,6 +414,50 @@ def check_exported_test_seams(failures: list[str]) -> int:
     return checked
 
 
+def check_live_activity_wiring(failures: list[str]) -> int:
+    """R11: the three places a Live Activity has to be declared."""
+    checked = 0
+
+    # 1. Host app declares support (ActivityKit refuses to start otherwise).
+    info = plistlib.load(open(os.path.join(ROOT, "Config/Info.plist"), "rb"))
+    checked += 1
+    if not info.get("NSSupportsLiveActivities"):
+        failures.append("live-activity: Config/Info.plist has no NSSupportsLiveActivities; "
+                        "Activity.request fails at runtime with no build error")
+
+    # 2. The extension declares the widgetkit point and does not claim a principal class.
+    ext_plist_path = os.path.join(ROOT, "Platform/KlyxSignLiveActivity/Info.plist")
+    ext = plistlib.load(open(ext_plist_path, "rb"))
+    checked += 1
+    point = ext.get("NSExtension", {}).get("NSExtensionPointIdentifier")
+    if point != "com.apple.widgetkit-extension":
+        failures.append(f"live-activity: extension point is {point!r}, "
+                        f"expected 'com.apple.widgetkit-extension'")
+    checked += 1
+    if "NSExtensionPrincipalClass" in ext.get("NSExtension", {}):
+        failures.append("live-activity: a WidgetKit extension must not declare "
+                        "NSExtensionPrincipalClass (it is driven by @main)")
+
+    # 3. Both bundles share one app group, and it matches the Swift constant.
+    app_groups = plistlib.load(
+        open(os.path.join(ROOT, "Config/KlyxSign.entitlements"), "rb")
+    ).get("com.apple.security.application-groups", [])
+    ext_groups = plistlib.load(
+        open(os.path.join(ROOT,
+                          "Platform/KlyxSignLiveActivity/KlyxSignLiveActivity.entitlements"), "rb")
+    ).get("com.apple.security.application-groups", [])
+    swift_group = re.search(r'appGroupID = "([^"]+)"',
+                            open(os.path.join(ROOT, "KlyxSign/Shared/KlyxEnvironment.swift"),
+                                 encoding="utf-8").read()).group(1)
+    checked += 2
+    if ext_groups != app_groups:
+        failures.append(f"live-activity: extension app group {ext_groups} != app's {app_groups}")
+    if app_groups != [swift_group]:
+        failures.append(f"live-activity: entitlements app group {app_groups} != "
+                        f"Klyx.appGroupID {swift_group!r}")
+    return checked
+
+
 def check_identity(failures: list[str]) -> int:
     bundle = "com.klyxsign.app"
     group = "group.com.klyxsign.app"
@@ -462,6 +514,7 @@ def main() -> int:
     adapters = check_adapters_satisfy_ports(failures)
     seams = check_exported_test_seams(failures)
     shared = check_shared_is_inert(failures)
+    live = check_live_activity_wiring(failures)
 
     print(f"checked {files} files in {', '.join(STRICT_DIRS)}")
     print(f"checked {ports} ports and {identity} identity assertions")
@@ -471,6 +524,7 @@ def main() -> int:
     print(f"checked {adapters} adapters against their port requirements")
     print(f"checked {seams} test-referenced app members")
     print(f"kept {shared} Shared/ file(s) inert")
+    print(f"live-activity wiring: {live} assertion(s)")
     if failures:
         print(f"\n{len(failures)} violation(s):")
         for f in failures:
