@@ -129,25 +129,36 @@
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- Cleartext is allowed only where the app genuinely uses it.
+		<!-- Cleartext is allowed because the app reaches plain HTTP endpoints that
+		     cannot be known at build time.
 
-		     NSAllowsLocalNetworking covers the two LAN paths: the Wi-Fi uploader
-		     (http://klyxsign.local:8080, see LocalTransferService) and the on-device
-		     install server (http://127.0.0.1:PORT, see Installer.swift). Both are
-		     plain HTTP by design; they serve a phone from a browser on the same
-		     network, and there is no certificate story for a .local name.
+		     NSAllowsArbitraryLoads is set ALONE, deliberately. iOS 10 and later IGNORE
+		     this key, treating it as false, if any fine grained key is also present:
+		     NSAllowsLocalNetworking, NSAllowsArbitraryLoadsForMedia or
+		     NSAllowsArbitraryLoadsInWebContent. Keeping NSAllowsLocalNetworking beside
+		     it is the trap: the plist reads as permissive while every remote http
+		     request fails with NSURLErrorDomain -1022. Do not add those keys back.
 
-		     NSAllowsArbitraryLoads is deliberately NOT set. It disabled ATS for every
-		     destination the app ever contacted, including App Store endpoints and
-		     user-supplied repository URLs, which is far wider than anything here
-		     needs. A repository URL that a user enters as http:// now fails with a
-		     clear ATS error. That is the intended trade: the app tells people to use
-		     https://, which every public AltStore/SideStore repository does.
+		     What this key covers, all three of which the app uses:
 
-		     If a specific plain-HTTP host ever has to be supported, add it under
-		     NSExceptionDomains with NSExceptionAllowsInsecureHTTPLoads rather than
-		     re-enabling arbitrary loads. -->
-		<key>NSAllowsLocalNetworking</key>
+		       * Local networking: unqualified names, .local, and RFC 1918 addresses.
+		         This is the WiFi uploader on http://klyxsign.local:8080 and the on
+		         device install server on http://127.0.0.1:PORT. Arbitrary loads
+		         already includes local networking, which is why the narrower key is
+		         redundant rather than additional.
+
+		       * Remote repository URLs the user enters at runtime, explicit http://
+		         ones included (RepoParser.fetch). These are user supplied and
+		         unknowable at build time, so an NSExceptionDomains list cannot cover
+		         them; a list can only name hosts known in advance.
+
+		       * IPA downloads that follow a repository's own manifest.
+
+		     HTTPS is still preferred everywhere it can be: a repository URL typed
+		     without a scheme is normalised to https, and every public AltStore and
+		     SideStore repository is served over HTTPS. -->
+
+		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
 

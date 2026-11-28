@@ -475,9 +475,13 @@ def check_live_activity_wiring(failures: list[str]) -> int:
     return checked
 
 
-def check_plists(failures: list[str]) -> int:
-    """R12: every plist parses, and no comment breaks XML."""
+def check_plists(failures: list[str]) -> tuple[int, int]:
+    """R12 + R13: every plist parses, and the ATS policy is what it claims.
+
+    Returns (plists_checked, ats_assertions).
+    """
     checked = 0
+    ats = 0
     plist_paths = ["Config/Info.plist", "Config/KlyxSign.entitlements",
                    "Platform/KlyxSignLiveActivity/Info.plist",
                    "Platform/KlyxSignLiveActivity/KlyxSignLiveActivity.entitlements"]
@@ -493,9 +497,72 @@ def check_plists(failures: list[str]) -> int:
                 failures.append(f"plists: {rel} has '--' inside an XML comment, "
                                 f"which makes the file unparseable")
         try:
-            plistlib.load(open(path, "rb"))
+            parsed = plistlib.load(open(path, "rb"))
         except Exception as exc:                     # noqa: BLE001 - report anything
             failures.append(f"plists: {rel} does not parse: {exc}")
+            continue
+        if rel == "Config/Info.plist":
+            ats = check_app_transport_security(parsed, failures)
+    return checked, ats
+
+
+# Keys that make iOS 10+ ignore NSAllowsArbitraryLoads entirely.
+ATS_OVERRIDES = ("NSAllowsLocalNetworking",
+                 "NSAllowsArbitraryLoadsForMedia",
+                 "NSAllowsArbitraryLoadsInWebContent")
+
+
+def check_app_transport_security(info: dict, failures: list[str]) -> int:
+    """R13: the ATS policy is the one it claims to be.
+
+    The app deliberately allows arbitrary loads: it fetches repository URLs the
+    user types, which can be plain http and are unknowable at build time, plus
+    local-network endpoints (the WiFi uploader and the on-device install server).
+
+    The trap this guards is specific and silent. iOS 10+ ignore
+    NSAllowsArbitraryLoads when any fine-grained key is present, so shipping
+    `NSAllowsArbitraryLoads` + `NSAllowsLocalNetworking` together reads as
+    permissive while blocking every remote http request with -1022. An earlier
+    revision of this file had exactly that shape in reverse (local only), and the
+    comment claimed support the plist did not grant. Assert the real rules.
+    """
+    checked = 0
+    ats = info.get("NSAppTransportSecurity", {})
+    if not isinstance(ats, dict):
+        failures.append("ats: NSAppTransportSecurity is not a dictionary")
+        return 1
+
+    checked += 1
+    if ats.get("NSAllowsArbitraryLoads") is not True:
+        failures.append(
+            "ats: NSAllowsArbitraryLoads is not true, so explicit http:// "
+            "repository URLs and local networking are blocked by App Transport Security")
+
+    checked += 1
+    present = [k for k in ATS_OVERRIDES if k in ats]
+    if present:
+        effect = ("ignore NSAllowsArbitraryLoads entirely"
+                  if ats.get("NSAllowsArbitraryLoads") is True
+                  else "will not substitute for arbitrary loads, since they cover only "
+                       "local or media or web content")
+        failures.append(
+            "ats: " + ", ".join(present) + " is set, which means iOS 10+ " + effect)
+
+    # Exceptions are not needed while arbitrary loads is on, and a half-configured
+    # domain dictionary would silently shadow the global keys for that domain.
+    checked += 1
+    if "NSExceptionDomains" in ats:
+        failures.append(
+            "ats: NSExceptionDomains is set, but NSAllowsArbitraryLoads already covers "
+            "every host; exceptions here only shadow the global policy")
+
+    # The local-network paths the app really exposes, and the privacy string that
+    # must accompany reaching them.
+    checked += 1
+    for key in ("NSLocalNetworkUsageDescription", "NSBonjourServices"):
+        if key not in info:
+            failures.append(f"ats: {key} is missing, but the app serves over the LAN")
+
     return checked
 
 
@@ -550,7 +617,7 @@ def main() -> int:
     # R12 runs first and is allowed to short-circuit: every later check that reads a
     # plist would otherwise raise instead of reporting, which turns a one-line problem
     # into a stack trace. A malformed plist is not something to continue past.
-    plists = check_plists(failures)
+    plists, ats = check_plists(failures)
     if failures:
         print(f"checked {plists} plist(s)")
         print(f"\n{len(failures)} violation(s):")
@@ -578,7 +645,7 @@ def main() -> int:
     print(f"checked {seams} test-referenced app members")
     print(f"kept {shared} Shared/ file(s) inert")
     print(f"live-activity wiring: {live} assertion(s)")
-    print(f"plists parsed: {plists}")
+    print(f"plists parsed: {plists}, ATS policy: {ats} assertion(s)")
     if failures:
         print(f"\n{len(failures)} violation(s):")
         for f in failures:
