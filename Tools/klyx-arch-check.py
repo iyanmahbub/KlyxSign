@@ -472,7 +472,54 @@ def check_live_activity_wiring(failures: list[str]) -> int:
     if app_groups != [swift_group]:
         failures.append(f"live-activity: entitlements app group {app_groups} != "
                         f"Klyx.appGroupID {swift_group!r}")
+
+    # 4. Isolation. The extension is a separate process with a separate target; it must
+    #    stay buildable from the files in its own directory. Anything it shares has to be
+    #    a file that is deliberately compiled into BOTH targets (KlyxJobAttributes), not
+    #    a reach into the app's Services/App/Features layers, which do not exist on that
+    #    side of the module boundary. A stray import here is a build failure at best and
+    #    a broken extension at runtime at worst.
+    ext_dir = os.path.join(ROOT, "Platform/KlyxSignLiveActivity")
+    allowed = {"ActivityKit", "SwiftUI", "WidgetKit", "Foundation", "CoreGraphics"}
+    for name in sorted(os.listdir(ext_dir)):
+        if not name.endswith(".swift"):
+            continue
+        src = strip_comments(open(os.path.join(ext_dir, name), encoding="utf-8").read())
+        for module in re.findall(r"^\s*import\s+(\w+)", src, re.MULTILINE):
+            checked += 1
+            if module not in allowed:
+                failures.append(
+                    f"live-activity: {name} imports {module}; the extension may only use "
+                    f"{sorted(allowed)} so it stays independent of the app target")
+
+    # Nothing outside the extension's own directory may be pulled into its target, other
+    # than the shared attributes file named in project.yml.
+    ext_target = yaml_target_sources("KlyxSignLiveActivity")
+    for path in ext_target:
+        if not (path.startswith("Platform/KlyxSignLiveActivity")
+                or path == "Platform/KlyxSignLiveActivity/KlyxJobAttributes.swift"):
+            failures.append(f"live-activity: target compiles {path}, which is outside "
+                            f"Platform/KlyxSignLiveActivity")
+
     return checked
+
+
+def yaml_target_sources(target: str) -> list[str]:
+    """Source paths declared for a target in project.yml, without a YAML dependency.
+
+    Only the `sources:` list of one target is needed, and the file is machine-written
+    with a predictable shape, so a scoped text scan stays honest and dependency-free.
+    """
+    text = open(os.path.join(ROOT, "project.yml"), encoding="utf-8").read()
+    block = re.search(rf"^  {target}:\n(.*?)(?=^  \w|\Z)", text, re.MULTILINE | re.DOTALL)
+    if not block:
+        return []
+    paths = []
+    for line in block.group(1).split("\n"):
+        m = re.match(r"\s*-\s*path:\s*(\S+)", line)
+        if m:
+            paths.append(m.group(1).strip("\"'"))
+    return paths
 
 
 def check_plists(failures: list[str]) -> tuple[int, int]:
