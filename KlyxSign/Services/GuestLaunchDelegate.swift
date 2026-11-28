@@ -55,7 +55,7 @@ final class GuestLaunchDelegate: NSObject, LCAppModelDelegate {
 
         let candidates = [
             "stikjit://enable-jit?bundle-id=\(bundleID)&pid=\(pid)\(encoded)",
-            "stosdebug://enableJIT?bundleId=\(bundleID)&appName=\(appName)&pid=\(pid)&relaunchApp=false&forcePID=true\(encoded)",
+            "stosdebug://enableJIT?bundleId=\(bundleID)&appName=\(appName)&pid=\(pid)&relaunchApp=false&forcePID=true\(encoded)"
         ]
         for candidate in candidates {
             guard let url = URL(string: candidate), await UIApplication.shared.canOpenURL(url) else { continue }

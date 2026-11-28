@@ -54,7 +54,7 @@ final class RepositoryIntegrityTests: XCTestCase {
             "LiveContainer/main.c",
             "litehook/Tests/**",
             "SayoSignApp.swift",
-            "main.swift",
+            "main.swift"
         ]
         for path in mustExclude {
             XCTAssertTrue(yml.contains(path), "project.yml must exclude \(path)")
@@ -129,7 +129,7 @@ final class RepositoryIntegrityTests: XCTestCase {
             "Engines/KlyxSandbox",
             "Engines/KlyxSandbox/LiveContainer",
             "Engines/KlyxSandbox/LiveContainerSwiftUI",
-            "Engines/KlyxSignerUI/Sources",
+            "Engines/KlyxSignerUI/Sources"
         ]
 
         let pattern = "#(?:include|import)\\s+\"([^\"]+)\""
@@ -227,7 +227,7 @@ final class RepositoryIntegrityTests: XCTestCase {
         let compiledSwift = [
             "Engines/KlyxSandbox/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift",
             "Engines/KlyxSandbox/LiveContainerSwiftUI/Views/LCTabView.swift",
-            "Engines/KlyxSandbox/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift",
+            "Engines/KlyxSandbox/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift"
         ]
 
         let pattern = "UserDefaults\\.(lc[A-Za-z]+)\\("

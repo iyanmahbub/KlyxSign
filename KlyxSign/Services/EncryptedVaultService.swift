@@ -234,12 +234,13 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         // The KDF and the cipher run off the main actor: PBKDF2 at 310k rounds is
         // hundreds of milliseconds of pure CPU on a phone, and `export` is invoked
         // from a button. The work is pure, so the detached task captures values only.
+        // KDF and cipher run off the main actor, in the detached task below.
         let ciphertext = try await Task.detached(priority: .userInitiated) {
-            try Self.sealCiphertext(plaintext: plaintext,
-                                    password: password,
-                                    salt: salt,
-                                    nonceData: nonceData,
-                                    header: header)
+            let key = try Self.deriveKey(password: password, salt: salt, rounds: Self.defaultRounds)
+            return try Self.sealCiphertext(plaintext: plaintext,
+                                           key: key,
+                                           nonceData: nonceData,
+                                           header: header)
         }.value
 
         var archive = header
@@ -291,12 +292,11 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
 
         // KDF + AES-GCM off the main actor, for the same reason as in `export`.
         let plaintext = try await Task.detached(priority: .userInitiated) {
-            try Self.openCiphertext(ciphertext: ciphertext,
-                                    nonceData: nonceData,
-                                    aad: aad,
-                                    password: password,
-                                    salt: salt,
-                                    rounds: rounds)
+            let key = try Self.deriveKey(password: password, salt: salt, rounds: rounds)
+            return try Self.openCiphertext(ciphertext: ciphertext,
+                                           nonceData: nonceData,
+                                           aad: aad,
+                                           key: key)
         }.value
 
         let decoder = JSONDecoder()
@@ -366,14 +366,13 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         return SymmetricKey(data: Data(derived))
     }
 
-    /// Seals `plaintext` and returns ciphertext + tag (the nonce is already in the
-    /// header). Pure value-in/value-out so it can run inside a detached task.
+    /// Seals `plaintext` under `key` and returns ciphertext + tag (the nonce is already
+    /// in the header). Pure value-in/value-out so it can run inside a detached task.
+    /// The key arrives already derived so this stays a 4-parameter function.
     nonisolated static func sealCiphertext(plaintext: Data,
-                                           password: String,
-                                           salt: Data,
+                                           key: SymmetricKey,
                                            nonceData: Data,
                                            header: Data) throws -> Data {
-        let key = try deriveKey(password: password, salt: salt, rounds: defaultRounds)
         let sealed = try AES.GCM.seal(plaintext,
                                       using: key,
                                       nonce: try AES.GCM.Nonce(data: nonceData),
@@ -384,14 +383,12 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
 
     /// Opens `ciphertext` (ciphertext + tag) under the given header as AAD. Every
     /// failure collapses to `wrongPasswordOrCorrupt`: GCM cannot distinguish a bad key
-    /// from a tampered tag, and it must not try.
+    /// from a tampered tag, and it must not try. The key arrives already derived
+    /// (callers wrap this in a detached task together with `deriveKey`).
     nonisolated static func openCiphertext(ciphertext: Data,
                                            nonceData: Data,
                                            aad: Data,
-                                           password: String,
-                                           salt: Data,
-                                           rounds: UInt32) throws -> Data {
-        let key = try deriveKey(password: password, salt: salt, rounds: rounds)
+                                           key: SymmetricKey) throws -> Data {
         let box: AES.GCM.SealedBox
         do {
             box = try AES.GCM.SealedBox(combined: nonceData + ciphertext)

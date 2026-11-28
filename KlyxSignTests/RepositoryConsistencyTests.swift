@@ -3,8 +3,8 @@
 //  KlyxSignTests
 //
 //  The second half of the source-tree contract tests (RepositoryIntegrityTests.swift
-//  holds the first). The split is purely file_length: both halves assert the same kind
-//  of claim -- an agreement between two of this repo's own files that a re-vendor, a
+//  holds the first). The split is purely size: both halves assert the same kind of
+//  claim -- an agreement between two of this repo's own files that a re-vendor, a
 //  rename, or an edit can silently break while the build stays green.
 //
 //  Point KLYX_SRCROOT at the checkout, or they fall back to the test bundle's ancestors.
@@ -12,24 +12,66 @@
 
 import XCTest
 
+// MARK: - Locating the checkout and small file helpers
+//
+// File-scope rather than class members: the consistency class below is long enough
+// to brush `type_body_length`, and every test method in this file (and any future
+// split of it) shares these.
+
+private var root: URL {
+    if let override = ProcessInfo.processInfo.environment["KLYX_SRCROOT"] {
+        return URL(fileURLWithPath: override)
+    }
+    // Walk up from this file until project.yml appears.
+    var dir = URL(fileURLWithPath: #filePath)
+    for _ in 0..<6 {
+        dir.deleteLastPathComponent()
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent("project.yml").path) {
+            return dir
+        }
+    }
+    return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+}
+
+/// Every .swift path under a directory, relative to the checkout root, sorted.
+private func fileListRecursive(_ directory: String) -> [String] {
+    let base = root.appendingPathComponent(directory)
+    let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)
+    var out: [String] = []
+    while let url = walker?.nextObject() as? URL where url.pathExtension == "swift" {
+        out.append(url.path.replacingOccurrences(of: root.path + "/", with: ""))
+    }
+    return out.sorted()
+}
+
+private func fileList(_ directory: String, suffix: String) -> [String] {
+    let base = root.appendingPathComponent(directory)
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+    return names.filter { $0.hasSuffix(suffix) }.map { "\(directory)/\($0)" }.sorted()
+}
+
+/// String literals in a Swift source, ignoring line comments.
+private func stringLiterals(in source: String) -> [String] {
+    var out: [String] = []
+    for line in source.split(separator: "\n", omittingEmptySubsequences: false) {
+        let text = String(line)
+        guard !text.trimmingCharacters(in: .whitespaces).hasPrefix("//") else { continue }
+        var current = ""
+        var inside = false
+        var escaped = false
+        for character in text {
+            if escaped { current.append(character); escaped = false; continue }
+            if character == "\\" && inside { escaped = true; continue }
+            if character == "\"" { if inside { out.append(current); current = "" }; inside.toggle(); continue }
+            if inside { current.append(character) }
+        }
+    }
+    return out
+}
+
 final class RepositoryConsistencyTests: XCTestCase {
 
     // MARK: - Locating the checkout
-
-    private var root: URL {
-        if let override = ProcessInfo.processInfo.environment["KLYX_SRCROOT"] {
-            return URL(fileURLWithPath: override)
-        }
-        // Walk up from this file until project.yml appears.
-        var dir = URL(fileURLWithPath: #filePath)
-        for _ in 0..<6 {
-            dir.deleteLastPathComponent()
-            if FileManager.default.fileExists(atPath: dir.appendingPathComponent("project.yml").path) {
-                return dir
-            }
-        }
-        return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-    }
 
     private func read(_ relative: String) throws -> String {
         try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
@@ -178,7 +220,7 @@ final class RepositoryConsistencyTests: XCTestCase {
     private static let allowedImports: Set<String> = [
         "SwiftUI", "Foundation", "Combine", "CoreGraphics", "Charts",
         "UniformTypeIdentifiers", "AppIntents", "AppIntentsUI", "WidgetKit",
-        "CoreTransferable", "Observation", "PhotosUI",
+        "CoreTransferable", "Observation", "PhotosUI"
     ]
 
     private static let forbiddenSymbols = [
@@ -195,12 +237,12 @@ final class RepositoryConsistencyTests: XCTestCase {
         "BackgroundRenewalService", "CertificateSyncService", "LocalTransferService",
         "SmartInstallRouter", "EncryptedVaultService", "ScreenFactory",
         // engine-owned design tokens
-        "SayoType", "BrandMark",
+        "SayoType", "BrandMark"
     ]
 
     private static let forbiddenSystemAPIs = [
         "FileManager", "UserDefaults", "Keychain", "SecItem", "UIApplication",
-        "URLSession", "CryptoKit",
+        "URLSession", "CryptoKit"
     ]
 
     private func strictLayerFiles() -> [String] {
@@ -384,43 +426,5 @@ final class RepositoryConsistencyTests: XCTestCase {
         for key in ["dontLoadTweakLoader", "dontInjectTweakLoader"] {
             XCTAssertTrue(bootstrap.contains(key), "LCBootstrap.m no longer reads \(key)")
         }
-    }
-
-    // MARK: - Small file helpers
-
-    /// Every .swift path under a directory, relative to the checkout root, sorted.
-    private func fileListRecursive(_ directory: String) -> [String] {
-        let base = root.appendingPathComponent(directory)
-        let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)
-        var out: [String] = []
-        while let url = walker?.nextObject() as? URL where url.pathExtension == "swift" {
-            out.append(url.path.replacingOccurrences(of: root.path + "/", with: ""))
-        }
-        return out.sorted()
-    }
-
-    private func fileList(_ directory: String, suffix: String) -> [String] {
-        let root = root.appendingPathComponent(directory)
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        return names.filter { $0.hasSuffix(suffix) }.map { "\(directory)/\($0)" }.sorted()
-    }
-
-    /// String literals in a Swift source, ignoring line comments.
-    private func stringLiterals(in source: String) -> [String] {
-        var out: [String] = []
-        for line in source.split(separator: "\n", omittingEmptySubsequences: false) {
-            let text = String(line)
-            guard !text.trimmingCharacters(in: .whitespaces).hasPrefix("//") else { continue }
-            var current = ""
-            var inside = false
-            var escaped = false
-            for character in text {
-                if escaped { current.append(character); escaped = false; continue }
-                if character == "\\" && inside { escaped = true; continue }
-                if character == "\"" { if inside { out.append(current); current = "" }; inside.toggle(); continue }
-                if inside { current.append(character) }
-            }
-        }
-        return out
     }
 }
