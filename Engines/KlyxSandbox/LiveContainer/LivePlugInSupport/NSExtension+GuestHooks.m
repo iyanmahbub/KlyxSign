@@ -103,8 +103,16 @@ void hook_discoverPlugInsForAttributes(id self, SEL _cmd, NSDictionary* attribut
     }
     if (!liveProcessBundleId) {
         // can't find liveprocess, we might be in LC2, or liveprocess is not installed, attempt to guess LC1's LiveProcess extension
-        liveProcessBundleId = [[@"com.kdt.livecontainer" stringByAppendingPathExtension:LCSharedUtils.teamIdentifier]
-                              stringByAppendingPathExtension:@"LiveProcess"];
+        NSString *team = LCSharedUtils.teamIdentifier;
+        if (team) {
+            liveProcessBundleId = [[@"com.kdt.livecontainer" stringByAppendingPathExtension:team]
+                                  stringByAppendingPathExtension:@"LiveProcess"];
+        }
+    }
+    if (!liveProcessBundleId) {
+        // No extension to interpose (e.g. unsigned simulator build).
+        orig_discoverPlugInsForAttributes(self, _cmd, attributes, flags, found);
+        return;
     }
     NSDictionary* newAttributes = @{@"NSExtensionIdentifier":liveProcessBundleId};
     orig_discoverPlugInsForAttributes(self, _cmd, newAttributes, flags, ^(NSSet* result, NSError* err) {

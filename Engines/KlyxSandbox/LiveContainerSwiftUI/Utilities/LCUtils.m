@@ -47,7 +47,13 @@
     }
     
     // in LC2, attempt to guess LC1's LiveProcess extension
-    NSString *bundleID = [[@"com.kdt.livecontainer" stringByAppendingPathExtension:LCSharedUtils.teamIdentifier]
+    NSString *team = LCSharedUtils.teamIdentifier;
+    if(!team) {
+        // Unsigned builds (the simulator test host) have no team identifier;
+        // stringByAppendingPathExtension: raises on nil.
+        return nil;
+    }
+    NSString *bundleID = [[@"com.kdt.livecontainer" stringByAppendingPathExtension:team]
                           stringByAppendingPathExtension:@"LiveProcess"];
     if([NSExtension extensionWithIdentifier:bundleID error:nil]) {
         return bundleID;
