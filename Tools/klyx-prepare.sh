@@ -189,6 +189,24 @@ for pair in "zh_TW:zh_Hant_TW" "zh_HK:zh_Hant_HK"; do
   fi
 done
 
+# 4d. Unique Swift file names within the module.
+#
+#     Swift uses file names to distinguish private declarations with the same
+#     name, so two files called CertificatesView.swift in one module are a hard
+#     error ("filename used twice") even when their types differ. The host's
+#     Features/ views already carry distinct type names (EngineCertificatesView,
+#     SignedLibraryView, HostSettingsView); the vendored files keep their type
+#     names (ScreenFactory resolves them) and are renamed on disk only.
+SIGNER_SRC="$ROOT/Engines/KlyxSignerUI/Sources"
+for f in CertificatesView LibraryView SettingsView; do
+  if [ -f "$SIGNER_SRC/$f.swift" ]; then
+    mv "$SIGNER_SRC/$f.swift" "$SIGNER_SRC/Signer$f.swift"
+    echo "patched: $f.swift -> Signer$f.swift"
+  else
+    echo "ok: Signer$f.swift already renamed"
+  fi
+done
+
 # 5. Presentation pass: user-facing strings and internal identifiers only.
 #    Scripted so a re-vendor is reproducible.
 #

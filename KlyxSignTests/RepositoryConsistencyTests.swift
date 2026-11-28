@@ -90,7 +90,7 @@ final class RepositoryConsistencyTests: XCTestCase {
 
     func testAttributionIsPreserved() throws {
         // Renaming an app does not remove the licence obligations of its sources.
-        let settings = try read("Engines/KlyxSignerUI/Sources/SettingsView.swift")
+        let settings = try read("Engines/KlyxSignerUI/Sources/SignerSettingsView.swift")
         XCTAssertTrue(settings.contains("https://github.com/murk-sus/SayoSign"),
                       "The upstream project link must stay reachable: GPL-3.0 attribution.")
         for engine in ["KlyxSandbox", "KlyxSignerUI", "KlyxCoreC", "KlyxHook", "KlyxIdev"] {
