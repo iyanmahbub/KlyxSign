@@ -619,6 +619,14 @@ jobs:
                 echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[4]}"
               fi
             done < "$RUNNER_TEMP/build-errors"
+            if [ ! -s "$RUNNER_TEMP/build-errors" ]; then
+              # Non-diagnostic failure ("Multiple commands produce", xcodebuild
+              # errors): surface the log tail as one %0A-encoded annotation so
+              # the run is self-describing even without the job summary.
+              tail -12 "$RUNNER_TEMP/build.log" | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n' \
+                > "$RUNNER_TEMP/build-tail"
+              echo "::error title=Build tail::$(cat "$RUNNER_TEMP/build-tail")"
+            fi
           fi
           exit "$status"
 
@@ -663,8 +671,26 @@ jobs:
                 echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[4]}"
               fi
             done < "$RUNNER_TEMP/test-errors"
+            if [ ! -s "$RUNNER_TEMP/test-errors" ]; then
+              tail -12 "$RUNNER_TEMP/test.log" | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n' \
+                > "$RUNNER_TEMP/test-tail"
+              echo "::error title=Test tail::$(cat "$RUNNER_TEMP/test-tail")"
+            fi
           fi
           exit "$status"
+
+      - name: Upload xcodebuild logs
+        # The checks API cannot read job logs or summaries; the artifact is the
+        # one reliable read-back channel when a build fails without diagnostics.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-logs
+          path: |
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/test.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Package unsigned IPA
         run: |
