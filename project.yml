@@ -214,8 +214,12 @@ targets:
       #
       # The .lproj trees do not collide: KlyxSandbox ships 39 languages that carry
       # only InfoPlist.strings (CFBundleName), KlyxSignerUI 11 different ones that
-      # carry NSLocalNetworkUsageDescription, and neither set contains Localizable
-      # .strings in a language the other also uses.
+      # carry NSLocalNetworkUsageDescription, and the eight shared languages are
+      # reconciled below (their signer copy excluded here, its permission string
+      # merged into the sandbox file). The signer's localization table is named
+      # Signer.strings, not Localizable: Tools/klyx-prepare.sh renames it, because
+      # Xcode 16 refuses to compile Localizable.xcstrings beside .strings tables
+      # of the same name and the sandbox's catalog owns Localizable.
       - path: Engines/KlyxSandbox/Resources
         buildPhase: resources
         excludes:
@@ -243,16 +247,16 @@ targets:
           # These eight languages also exist in KlyxSandbox and would collide at
           # <lang>.lproj/InfoPlist.strings. Tools/klyx-presentation.py merges this
           # tree's NSLocalNetworkUsageDescription into the sandbox copy, which
-          # then owns the language. Both files are still copied for the other
-          # eleven languages, which do not overlap.
-          - "ar.lproj/**"
-          - "de.lproj/**"
-          - "es.lproj/**"
-          - "fr.lproj/**"
-          - "it.lproj/**"
-          - "ja.lproj/**"
-          - "ru.lproj/**"
-          - "tr.lproj/**"
+          # then owns the language. Only the colliding file is excluded -- the
+          # signer's Signer.strings ships for every language.
+          - "ar.lproj/InfoPlist.strings"
+          - "de.lproj/InfoPlist.strings"
+          - "es.lproj/InfoPlist.strings"
+          - "fr.lproj/InfoPlist.strings"
+          - "it.lproj/InfoPlist.strings"
+          - "ja.lproj/InfoPlist.strings"
+          - "ru.lproj/InfoPlist.strings"
+          - "tr.lproj/InfoPlist.strings"
 
       # ---- KlyxSign: host layers -------------------------------------------
       # The hexagonal split. `KlyxSign` is listed as a folder, which includes

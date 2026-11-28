@@ -162,12 +162,31 @@ final class RepositoryConsistencyTests: XCTestCase {
     func testMergedLocalisationsCarryBothStrings() throws {
         // Tools/klyx-presentation.py merges NSLocalNetworkUsageDescription into the
         // sandbox InfoPlist.strings for the eight shared languages, and
-        // project.yml excludes the signer copy. Both sides must stay in sync.
+        // project.yml excludes the signer copy of that file. Both sides must stay
+        // in sync.
         let yml = try read("project.yml")
         for lang in ["ar", "de", "es", "fr", "it", "ja", "ru", "tr"] {
-            XCTAssertTrue(yml.contains("\"\(lang).lproj/**\""),
-                          "project.yml must exclude \(lang).lproj to avoid a duplicate output")
+            XCTAssertTrue(yml.contains("\"\(lang).lproj/InfoPlist.strings\""),
+                          "project.yml must exclude \(lang).lproj/InfoPlist.strings to avoid a duplicate output")
         }
+    }
+
+    func testSignerTableKeepsItsOwnName() throws {
+        // Xcode 16 refuses to compile Localizable.xcstrings beside .strings
+        // tables of the same name. Tools/klyx-prepare.sh renames the signer's
+        // per-language tables to Signer.strings and the presentation pass points
+        // LocalizationManager at that table; the sandbox catalog keeps the
+        // Localizable name its 339 `lc.*` keys resolve through.
+        XCTAssertFalse(exists("Engines/KlyxSignerUI/Resources/en.lproj/Localizable.strings"),
+                       "the signer's tables must be renamed to Signer.strings")
+        XCTAssertTrue(exists("Engines/KlyxSignerUI/Resources/en.lproj/Signer.strings"),
+                      "run Tools/klyx-prepare.sh: the signer's table must be renamed")
+        let manager = try read("Engines/KlyxSignerUI/Sources/Localization.swift")
+        XCTAssertTrue(manager.contains("table: \"Signer\""),
+                      "LocalizationManager must read the Signer table, not Localizable")
+        let catalog = try read("Engines/KlyxSandbox/Resources/Localizable.xcstrings")
+        XCTAssertTrue(catalog.contains("\"lc.appBanner.addToHomeScreen\""),
+                      "the sandbox's own catalog keys must be intact")
     }
 
     func testSingleAssetCatalogOwnsAppIconAndAccent() throws {

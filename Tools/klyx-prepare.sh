@@ -143,6 +143,31 @@ else
   exit 1
 fi
 
+# 4b. The signer's localization tables must not be named Localizable.
+#
+#     Xcode 16 refuses to compile a string catalog beside .strings tables of the
+#     same name ("Localizable.xcstrings cannot co-exist with other .strings or
+#     .stringsdict tables with the same name"), and the two engines would ship
+#     exactly that: KlyxSandbox resolves its 339 `lc.*` keys through the
+#     Localizable table (its Resources/Localizable.xcstrings), while KlyxSignerUI
+#     keeps per-language .strings that its runtime language switcher loads from
+#     each .lproj bundle (Localization.swift). Renaming the signer's files to
+#     Signer.strings -- one table name per language -- keeps both trees fully
+#     localized; the presentation pass points LocalizationManager at the new
+#     table name below.
+SIGNER_RES="$ROOT/Engines/KlyxSignerUI/Resources"
+RENAMED=0
+for f in "$SIGNER_RES"/*.lproj/Localizable.strings; do
+  [ -e "$f" ] || continue
+  mv "$f" "${f%Localizable.strings}Signer.strings"
+  RENAMED=$((RENAMED + 1))
+done
+if [ "$RENAMED" -gt 0 ]; then
+  echo "patched: $RENAMED signer Localizable.strings -> Signer.strings"
+else
+  echo "ok: signer tables already named Signer.strings"
+fi
+
 # 5. Presentation pass: user-facing strings and internal identifiers only.
 #    Scripted so a re-vendor is reproducible.
 #

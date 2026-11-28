@@ -374,6 +374,14 @@ IDENTIFIERS = [
     # Our own preference key. Pre-release, so a one-time language reset is fine.
     ("Engines/KlyxSignerUI/Sources/Localization.swift",
      'static let storageKey = "sayosign.language"', 'static let storageKey = "klyxsign.language"'),
+    # The signer's localization table. Xcode 16 refuses to compile
+    # Localizable.xcstrings beside .strings tables of the same name, so
+    # Tools/klyx-prepare.sh renames the signer's per-language tables to
+    # Signer.strings and LocalizationManager.string(_:) must read the table by
+    # that name. One pattern covers both lookup call sites in the method.
+    ("Engines/KlyxSignerUI/Sources/Localization.swift",
+     'localizedString(forKey: key, value: "\\u{0}", table: nil)',
+     'localizedString(forKey: key, value: "\\u{0}", table: "Signer")'),
 ]
 
 
