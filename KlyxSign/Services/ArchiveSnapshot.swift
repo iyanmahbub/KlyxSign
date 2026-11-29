@@ -19,8 +19,32 @@ enum ArchiveSnapshot {
         defer { try? fm.removeItem(at: snapshot) }
         let digest = try copyAndHash(source, to: snapshot)
         if let expected, expected != digest { throw SayoError("The IPA changed after review. Inspect it again.") }
+        guard hasZIPLocalFileHeader(snapshot) else {
+            throw SayoError("This file does not begin with the required IPA ZIP header.")
+        }
         try SayoCore.unzip(snapshot, to: tree)
+        try removeAppleDoubleEntries(in: tree)
         return ReviewedIPA(url: source, sha256: digest)
+    }
+
+    private static func hasZIPLocalFileHeader(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 4))?.starts(with: [0x50, 0x4b, 0x03, 0x04]) == true
+    }
+
+    private static func removeAppleDoubleEntries(in root: URL) throws {
+        let fileManager = FileManager.default
+        guard let enumerator = fileManager.enumerator(at: root, includingPropertiesForKeys: nil, options: []) else {
+            return
+        }
+        var appleDoubleURLs: [URL] = []
+        for case let url as URL in enumerator where url.lastPathComponent.hasPrefix("._") {
+            appleDoubleURLs.append(url)
+        }
+        for url in appleDoubleURLs {
+            try fileManager.removeItem(at: url)
+        }
     }
 
     private static func copyAndHash(_ source: URL, to destination: URL) throws -> Data {

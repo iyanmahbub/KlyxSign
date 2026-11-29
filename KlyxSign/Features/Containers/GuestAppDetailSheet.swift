@@ -241,7 +241,7 @@ struct GuestAppDetailSheet: View {
 
             deps.screens.sandboxBackupFilePicker { archiveURL in
                 do {
-                    let stagedURL = try deps.containers.stageIncomingFile(from: archiveURL)
+                    let stagedURL = try deps.containers.stageUniqueIncomingFile(from: archiveURL)
                     Task { await runRestore(from: stagedURL) }
                 } catch {
                     errorMessage = error.localizedDescription
@@ -316,6 +316,7 @@ struct GuestAppDetailSheet: View {
     }
 
     private func runRestore(from url: URL) async {
+        defer { deps.containers.discardStagedFile(url) }
         do {
             let report = try await deps.guestContainers.restoreGuestSandbox(
                 archiveURL: url,

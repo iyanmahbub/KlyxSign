@@ -17,6 +17,8 @@
 //  vendored Containers view has the state it expects.
 //
 
+import KlyxDesignSystem
+import KlyxShared
 import SwiftUI
 import UIKit
 
@@ -42,6 +44,7 @@ struct KlyxSignApp: App {
     @StateObject private var state = AppState.shared
     @StateObject private var certImport = CertificateImportCoordinator.shared
     @ObservedObject private var localization = LocalizationManager.shared
+    @Environment(\.colorScheme) private var systemColorScheme
     /// Held by the App struct, not created inside `body`: an inline
     /// `.environmentObject(DownloadHelper())` would hand every view a fresh,
     /// empty instance on each re-evaluation.
@@ -49,6 +52,12 @@ struct KlyxSignApp: App {
 
     var body: some Scene {
         WindowGroup {
+            let appearance = deps.appearance.settings
+            let palette = KlyxThemeStyle.palette(
+                for: appearance.theme,
+                accent: appearance.accent,
+                systemColorScheme: systemColorScheme
+            )
             KlyxRootView()
                 .environmentObject(deps)
                 .environmentObject(workspace)
@@ -62,8 +71,9 @@ struct KlyxSignApp: App {
                 .environmentObject(downloadHelper)
                 .environment(\.locale, localization.locale)
                 .environment(\.layoutDirection, localization.layoutDirection)
-                .tint(Theme.rose)
-                .preferredColorScheme(preferredScheme)
+                .tint(palette.accent)
+                .background(palette.background.ignoresSafeArea())
+                .preferredColorScheme(KlyxThemeStyle.preferredColorScheme(for: appearance.theme))
                 .onOpenURL { url in
                     KlyxDeepLink.handle(url,
                                         workspace: workspace,
@@ -73,13 +83,6 @@ struct KlyxSignApp: App {
         }
     }
 
-    private var preferredScheme: ColorScheme? {
-        switch state.settings.appearance {
-        case 1: return .light
-        case 2: return .dark
-        default: return nil
-        }
-    }
 }
 
 // MARK: - App delegate

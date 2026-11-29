@@ -35,6 +35,10 @@ Patches (all verified against the pinned tree):
                linked statically (KlyxSignerShim.m) instead of dlopen()ing a
                ZSign.dylib that is never bundled; uninitialized `NSError *error`
                locals become `nil` (they were checked before being written).
+               Certificate data/password reads and writes go through the
+               device-only Keychain adapter.
+  LCSettingsView.swift  Legacy .p12 imports, SideStore callbacks, and removal use
+               the Keychain adapter and clear pre-Keychain UserDefaults copies.
 
   LCBootstrap.m  The tail of LiveContainerMain() no longer asserts/crashes when
                LiveContainerSwiftUI.framework is absent: KlyxSign compiles the UI
@@ -1225,6 +1229,156 @@ def main() -> int:
                  "declare sayo_sign_macho_file")]))
 
     actions.extend(credential_patches.apply(replace))
+
+    # Persist feed checksums in the signer's existing source model so a process
+    # restart does not erase the integrity metadata needed by the unified catalog.
+    models = "Engines/KlyxSignerUI/Sources/Models.swift"
+    actions.append(("persist repository checksum", replace(
+        models,
+        """    var downloadURL: String
+    var size: Int64""",
+        """    var downloadURL: String
+    var sha256: String? = nil
+    var size: Int64""",
+        "persist optional repo app SHA-256 without breaking older state files")))
+
+    services = "Engines/KlyxSignerUI/Sources/Services.swift"
+    actions.append(("parse legacy repository checksum", replace(
+        services,
+        """            var size = int(latest, ["size"])
+            if size == 0 { size = int(a, ["size"]) }""",
+        """            var size = int(latest, ["size"])
+            if size == 0 { size = int(a, ["size"]) }
+            let versionSHA = str(latest, ["sha256", "sha256sum", "hash"])
+            let sha256 = versionSHA.isEmpty ? str(a, ["sha256", "sha256sum", "hash"]) : versionSHA""",
+        "read checksum from the selected repository version")))
+    actions.append(("persist legacy repository checksum", replace(
+        services,
+        "                                version: version, date: date, downloadURL: download, size: size,",
+        "                                version: version, date: date, downloadURL: download, sha256: sha256, size: size,",
+        "save the selected repository version's checksum")))
+
+    # Route LiveContainer's legacy signing accessors through the host shim's
+    # device-only Keychain record, never through the app-group defaults suite.
+    lcutils_header = "Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.h"
+    actions.append(("LCUtils declare secure credential importer", replace(
+        lcutils_header,
+        "+ (NSData *)certificateData;",
+        "+ (NSData *)certificateData;\n+ (BOOL)setCertificateData:(nullable NSData *)data password:(nullable NSString *)password;",
+        "expose the secure credential importer to the legacy Swift settings view")))
+
+    lcutils = "Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.m"
+    actions.append(("LCUtils secure credential importer", replace(
+        lcutils,
+        '''+ (void)setCertificatePassword:(NSString *)certPassword {
+    [ZSigner setCertificatePassword:certPassword];
+}''',
+        '''+ (BOOL)setCertificateData:(NSData *)data password:(NSString *)password {
+    return [ZSigner setCertificateData:data password:password];
+}
+
++ (void)setCertificatePassword:(NSString *)certPassword {
+    [ZSigner setCertificatePassword:certPassword];
+}''',
+        "write imported engine credentials to the device-only Keychain")))
+    actions.append(("LCUtils import Keychain credential adapter", replace(
+        lcutils,
+        '''#import "LCUtils.h"
+#import "../../LiveContainer/LCSharedUtils.h"''',
+        '''#import "LCUtils.h"
+#import "KlyxSignerShim.h"
+#import "../../LiveContainer/LCSharedUtils.h"''',
+        "expose device-only signing credential accessors to LCUtils")))
+    actions.append(("LCUtils Keychain certificate reads", replace(
+        lcutils,
+        '''+ (NSData *)certificateData {
+    NSUserDefaults* nud = [[NSUserDefaults alloc] initWithSuiteName:[LCSharedUtils appGroupID]];
+    if(!nud) {
+        nud = NSUserDefaults.standardUserDefaults;
+    }
+    return [nud objectForKey:@"LCCertificateData"];
+}''',
+        '''+ (NSData *)certificateData {
+    return [ZSigner certificateData];
+}''',
+        "read signing certificate bytes from the device-only Keychain")))
+    actions.append(("LCUtils Keychain password writes", replace(
+        lcutils,
+        '''+ (void)setCertificatePassword:(NSString *)certPassword {
+    [NSUserDefaults.standardUserDefaults setObject:certPassword forKey:@"LCCertificatePassword"];
+    [[[NSUserDefaults alloc] initWithSuiteName:[LCSharedUtils appGroupID]] setObject:certPassword forKey:@"LCCertificatePassword"];
+}''',
+        '''+ (void)setCertificatePassword:(NSString *)certPassword {
+    [ZSigner setCertificatePassword:certPassword];
+}''',
+        "store engine password changes in the device-only Keychain")))
+
+    lcshared = "Engines/KlyxSandbox/LiveContainer/LCSharedUtils.m"
+    lcsettings = "Engines/KlyxSandbox/LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift"
+    actions.append(("LCSettingsView import .p12 credentials into Keychain", replace(
+        lcsettings,
+        '''        LCUtils.appGroupUserDefault.set(certificateData, forKey: "LCCertificateData")
+        LCUtils.appGroupUserDefault.set(certificatePassword, forKey: "LCCertificatePassword")''',
+        '''        guard LCUtils.setCertificateData(certificateData, password: certificatePassword) else {
+            errorInfo = "The signing identity could not be saved to the device-only Keychain."
+            errorShow = true
+            return
+        }
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCCertificateData")
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCCertificatePassword")
+        UserDefaults.standard.removeObject(forKey: "LCCertificateData")
+        UserDefaults.standard.removeObject(forKey: "LCCertificatePassword")''',
+        "store imported signing identity securely and remove its legacy defaults copies")))
+    actions.append(("LCSettingsView callback credentials into Keychain", replace(
+        lcsettings,
+        '''        LCUtils.appGroupUserDefault.set(certificateData, forKey: "LCCertificateData")
+        LCUtils.appGroupUserDefault.set(password, forKey: "LCCertificatePassword")''',
+        '''        guard LCUtils.setCertificateData(certificateData, password: password) else {
+            errorInfo = "The signing identity could not be saved to the device-only Keychain."
+            errorShow = true
+            certificateDataFound = LCSharedUtils.certificatePassword() != nil
+            return
+        }
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCCertificateData")
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCCertificatePassword")
+        UserDefaults.standard.removeObject(forKey: "LCCertificateData")
+        UserDefaults.standard.removeObject(forKey: "LCCertificatePassword")''',
+        "securely store callback credentials and clear the old defaults mirror")))
+    actions.append(("LCSettingsView remove secure engine credentials", replace(
+        lcsettings,
+        '''        LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificateData")
+        LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificatePassword")
+        LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificateUpdateDate")''',
+        '''        guard LCUtils.setCertificateData(nil, password: nil) else {
+            errorInfo = "The signing identity could not be cleared from the device-only Keychain."
+            errorShow = true
+            return
+        }
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCCertificateData")
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCCertificatePassword")
+        UserDefaults.standard.removeObject(forKey: "LCCertificateData")
+        UserDefaults.standard.removeObject(forKey: "LCCertificatePassword")
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCCertificateUpdateDate")''',
+        "clear signing credentials from Keychain and remove pre-Keychain defaults copies")))
+
+    actions.append(("LCSharedUtils import Keychain credential adapter", replace(
+        lcshared,
+        '''#import "LCSharedUtils.h"
+#import "FoundationPrivate.h"''',
+        '''#import "LCSharedUtils.h"
+#import "KlyxSignerShim.h"
+#import "FoundationPrivate.h"''',
+        "expose device-only signing credential accessors to LCSharedUtils")))
+    actions.append(("LCSharedUtils Keychain password reads", replace(
+        lcshared,
+        '''+ (NSString *)certificatePassword {
+    NSUserDefaults* nud = NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults;
+    return [nud objectForKey:@"LCCertificatePassword"];
+}''',
+        '''+ (NSString *)certificatePassword {
+    return [ZSigner certificatePassword];
+}''',
+        "read engine password from the device-only Keychain")))
 
     # UIApplication.open returns a Bool. A false result is not an OTA request.
     installer = "Engines/KlyxSignerUI/Sources/Installer.swift"

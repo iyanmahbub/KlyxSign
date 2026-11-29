@@ -83,6 +83,7 @@ struct RepoApp: Codable, Identifiable, Hashable {
     var version: String
     var date: String
     var downloadURL: String
+    var sha256: String? = nil
     var size: Int64
     var tint: String?
     var screenshots: [String]

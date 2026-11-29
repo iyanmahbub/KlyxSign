@@ -12,9 +12,14 @@ public enum Klyx {
     public static let bundleID = "com.klyxsign.app"
     public static let displayName = "KlyxSign"
     public static let urlScheme = "klyxsign"
-    /// The project's own published source feed, independent of any bootstrapper.
+    /// User-published portal and feed endpoints. Keep these exact for the distribution.
+    public static let websiteURL = "https://raynmahbub.github.io/KlyxSign/"
+    public static let repositoryURL = "https://github.com/raynmahbub/KlyxSign"
     public static let sourceFeedURL = "https://raynmahbub.github.io/KlyxSign/source.json"
     public static let betaFeedURL = "https://raynmahbub.github.io/KlyxSign/nightly.json"
+    /// Canonical source checkout retained for attribution and direct source access.
+    public static let sourceCodeURL = "https://github.com/raynmahbub/KlyxSign"
+    public static let licenseName = "AGPL-3.0"
     public static var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }
@@ -78,6 +83,12 @@ public enum KlyxPaths {
         support.appendingPathComponent("StagedIPAs", isDirectory: true)
     }
 
+    /// Immutable downloads are isolated from one-shot imports so dismissal cleanup
+    /// cannot remove a content-addressed cache entry or misclassify a user's filename.
+    public static var downloadedIPAs: URL {
+        stagedIPAs.appendingPathComponent("Downloads", isDirectory: true)
+    }
+
     /// Compatibility name for the app's received-file queue. The path is app-owned,
     /// not the iOS-managed Documents/Inbox directory.
     public static var inbox: URL { stagedIPAs }
@@ -107,29 +118,27 @@ public enum KlyxPaths {
     }
 }
 
-/// Host-level tab selection. Deliberately separate from KlyxSignerUI's `AppState.tab`
-/// and LiveContainer's `SharedModel.selectedTab`: neither models five tabs, so each
-/// vendored view is embedded without letting it drive the host's selection.
+/// Host-level four-tab selection. Guest and Home Screen apps share Containers;
+/// signing identities live in Settings, and Sources owns feed/LAN management.
+/// Deliberately separate from the engines' own tab models.
 public enum KlyxTab: Int, CaseIterable, Identifiable, Sendable {
-    case containers, discover, library, certificates, settings
+    case discover, containers, sources, settings
     public var id: Int { rawValue }
 
     public var title: String {
         switch self {
-        case .containers: return "Containers"
         case .discover: return "Discover"
-        case .library: return "Library"
-        case .certificates: return "Certificates"
+        case .containers: return "Containers"
+        case .sources: return "Sources"
         case .settings: return "Settings"
         }
     }
 
     public var systemImage: String {
         switch self {
-        case .containers: return "shippingbox.fill"
         case .discover: return "globe"
-        case .library: return "square.stack.3d.up.fill"
-        case .certificates: return "checkmark.seal.fill"
+        case .containers: return "shippingbox.fill"
+        case .sources: return "list.bullet.rectangle.portrait"
         case .settings: return "gearshape.fill"
         }
     }

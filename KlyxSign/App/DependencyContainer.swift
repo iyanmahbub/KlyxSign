@@ -65,6 +65,11 @@ final class DependencyContainer: ObservableObject {
     /// Smart dual-path delivery (pairing tunnel with loopback OTA fallback).
     let appDelivery: AppDeliveryPort
 
+    /// Typed appearance preferences, native tactile feedback and safe clipboard detection.
+    let appearance: AppearancePort
+    let feedback: FeedbackPort
+    let clipboard: ClipboardAutoDetectPort
+
     /// Per-guest container sandbox `.klyxappbackup` export and restore.
     let guestContainers: GuestContainerPort
 
@@ -77,9 +82,11 @@ final class DependencyContainer: ObservableObject {
     /// the build if one ever names it.
     let safeMode: SafeModeGuard
 
-    /// Download/sign progress that the Live Activity mirrors.
+    /// Download/sign progress that the Live Activity and persistent mini-player mirror.
     @Published private(set) var activeJob: KlyxJob?
     @Published private(set) var jobProgress: Double = 0
+    @Published private(set) var jobSubject = ""
+    @Published private(set) var jobStatus = ""
 
     private var didStart = false
 
@@ -111,7 +118,10 @@ final class DependencyContainer: ObservableObject {
          appDelivery: AppDeliveryPort? = nil,
          guestContainers: GuestContainerPort? = nil,
          tweakCrashGuard: TweakCrashGuardPort? = nil,
-         safeMode: SafeModeGuard? = nil) {
+         safeMode: SafeModeGuard? = nil,
+         appearance: AppearancePort? = nil,
+         feedback: FeedbackPort? = nil,
+         clipboard: ClipboardAutoDetectPort? = nil) {
 
         let guardService = safeMode ?? SafeModeGuard.shared
         self.safeMode = guardService
@@ -143,6 +153,11 @@ final class DependencyContainer: ObservableObject {
         self.vault = vault ?? EncryptedVaultService()
         let resolvedRepository = repository ?? RepositoryCatalogService()
         self.repository = resolvedRepository
+
+        let resolvedAppearance = appearance ?? AppearanceSettingsService()
+        self.appearance = resolvedAppearance
+        self.feedback = feedback ?? FeedbackService(appearance: resolvedAppearance)
+        self.clipboard = clipboard ?? ClipboardAutoDetectService()
 
         let resolvedCertificates = certificates ?? CertificateService(trustPort: resolvedTrust)
         self.certificates = resolvedCertificates
@@ -212,6 +227,8 @@ final class DependencyContainer: ObservableObject {
             guestContainers: resolvedGuestContainers,
             crashGuard: resolvedCrashGuard
         )
+        resolvedAppearance.onChange = { [weak self] in self?.objectWillChange.send() }
+        self.clipboard.onChange = { [weak self] in self?.objectWillChange.send() }
         if let certService = resolvedCertificates as? CertificateService {
             certService.onChange = { [weak self] in self?.objectWillChange.send() }
         }
@@ -280,6 +297,8 @@ final class DependencyContainer: ObservableObject {
         let clamped = max(0, min(1, progress))
         activeJob = job
         jobProgress = clamped
+        if !subject.isEmpty { jobSubject = subject }
+        jobStatus = status.isEmpty ? (job?.title ?? "") : status
 
         guard let job else {
             if #available(iOS 16.2, *) {

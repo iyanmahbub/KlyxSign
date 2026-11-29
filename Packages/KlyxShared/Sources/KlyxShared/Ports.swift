@@ -384,15 +384,18 @@ public struct CredentialHandoffReport: Equatable, Sendable {
     public var certificateExpiresAt: Date
     public var pairingImported: Bool
     public var pairingWarning: String?
+    public var wasDuplicate: Bool
 
     public init(certificateNickname: String,
                 certificateExpiresAt: Date,
                 pairingImported: Bool,
-                pairingWarning: String? = nil) {
+                pairingWarning: String? = nil,
+                wasDuplicate: Bool = false) {
         self.certificateNickname = certificateNickname
         self.certificateExpiresAt = certificateExpiresAt
         self.pairingImported = pairingImported
         self.pairingWarning = pairingWarning
+        self.wasDuplicate = wasDuplicate
     }
 }
 
@@ -1457,6 +1460,12 @@ public protocol ContainerRuntimePort: AnyObject {
     /// Synchronously stages a picker/deep-link URL into app-owned storage while its
     /// security scope is live. Call this in the picker callback before starting a Task.
     func stageIncomingFile(from picked: URL) throws -> URL
+    /// Stages a picked file under a unique app-owned name so it cannot overwrite another handoff.
+    func stageUniqueIncomingFile(from picked: URL) throws -> URL
+    /// Removes a one-shot staged IPA after cancellation or successful handoff. Content-addressed download cache entries are retained.
+    func discardStagedIPA(_ url: URL)
+    /// Removes an app-owned staging copy such as a credential file; never deletes the provider's original.
+    func discardStagedFile(_ url: URL)
     /// Copies a picked IPA into app-owned staging. Kept async for existing routing callers.
     func importIPA(from picked: URL) async throws -> URL
     /// Installs an IPA as a container guest: unpacks it and registers the .app
@@ -1486,9 +1495,43 @@ public protocol DeviceTransportPort: AnyObject {
     func stop()
     /// Files dropped by the browser arrive here; the shell routes them.
     func setIncomingHandler(_ handler: @escaping (URL) -> Void)
-    /// Fetches a remote IPA into app-owned staging and returns the local copy. Used by the
-    /// `klyxsign://install?url=` deep link, which must not do its own networking.
-    func downloadIPA(from remote: URL) async throws -> URL
+    /// Fetches an IPA into app-owned staging. A feed checksum, when supplied, is
+    /// verified before the file becomes visible to the import router.
+    func downloadIPA(from remote: URL, expectedSHA256: String?) async throws -> URL
+}
+
+public extension DeviceTransportPort {
+    func downloadIPA(from remote: URL) async throws -> URL {
+        try await downloadIPA(from: remote, expectedSHA256: nil)
+    }
+}
+
+/// Read/write appearance preferences. Persistence belongs to Services/Storage; the
+/// feature layer only sends typed user intent through this port.
+@MainActor
+public protocol AppearancePort: AnyObject {
+    var settings: AppearanceSettings { get }
+    var onChange: (() -> Void)? { get set }
+    func setTheme(_ theme: KlyxTheme)
+    func setAccent(_ accent: KlyxAccentPreset)
+    func setHapticsEnabled(_ enabled: Bool)
+}
+
+/// Tactile feedback abstraction so SwiftUI features do not import UIKit.
+@MainActor
+public protocol FeedbackPort: AnyObject {
+    func selection()
+    func impact()
+}
+
+/// Clipboard detector returns only approved IPA/install URLs, never arbitrary text.
+@MainActor
+public protocol ClipboardAutoDetectPort: AnyObject {
+    var candidate: ClipboardCandidate? { get }
+    var onChange: (() -> Void)? { get set }
+    func refreshFromClipboard()
+    func dismissCandidate()
+    func takeCandidate() -> ClipboardCandidate?
 }
 
 /// Reachability result for LocalDevVPN's RPPairing endpoint. This is a TCP probe,
@@ -1950,7 +1993,18 @@ public struct CatalogSourceHealth: Identifiable, Codable, Equatable, Hashable, S
     }
 }
 
-/// One downloadable build offered for a `bundleIdentifier` from a specific source feed.
+/// A source that publishes byte-identical content for a catalog offering.
+public struct CatalogOfferingSource: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+/// One downloadable build offered for a `bundleIdentifier` from one or more source feeds.
 public struct CatalogAppOffering: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var id: String
     public var sourceID: String
@@ -1961,6 +2015,14 @@ public struct CatalogAppOffering: Identifiable, Codable, Equatable, Hashable, Se
     public var downloadURL: String
     public var sha256: String?
     public var releaseNotes: String
+    /// Additional sources that publish the exact same SHA-256 bytes.
+    public var alternateSources: [CatalogOfferingSource]
+
+    public var allSources: [CatalogOfferingSource] {
+        var seen = Set<String>()
+        return ([CatalogOfferingSource(id: sourceID, name: sourceName)] + alternateSources)
+            .filter { !$0.id.isEmpty && seen.insert($0.id).inserted }
+    }
 
     public var formattedSize: String {
         guard sizeBytes > 0 else { return "Size unknown" }
@@ -1975,7 +2037,8 @@ public struct CatalogAppOffering: Identifiable, Codable, Equatable, Hashable, Se
                 sizeBytes: Int64,
                 downloadURL: String,
                 sha256: String? = nil,
-                releaseNotes: String) {
+                releaseNotes: String,
+                alternateSources: [CatalogOfferingSource] = []) {
         self.id = id
         self.sourceID = sourceID
         self.sourceName = sourceName
@@ -1985,6 +2048,40 @@ public struct CatalogAppOffering: Identifiable, Codable, Equatable, Hashable, Se
         self.downloadURL = downloadURL
         self.sha256 = sha256
         self.releaseNotes = releaseNotes
+        self.alternateSources = alternateSources
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, sourceID, sourceName, version, releaseDate, sizeBytes, downloadURL
+        case sha256, releaseNotes, alternateSources
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        sourceID = try values.decode(String.self, forKey: .sourceID)
+        sourceName = try values.decode(String.self, forKey: .sourceName)
+        version = try values.decode(String.self, forKey: .version)
+        releaseDate = try values.decode(String.self, forKey: .releaseDate)
+        sizeBytes = try values.decode(Int64.self, forKey: .sizeBytes)
+        downloadURL = try values.decode(String.self, forKey: .downloadURL)
+        sha256 = try values.decodeIfPresent(String.self, forKey: .sha256)
+        releaseNotes = try values.decode(String.self, forKey: .releaseNotes)
+        alternateSources = try values.decodeIfPresent([CatalogOfferingSource].self, forKey: .alternateSources) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(sourceID, forKey: .sourceID)
+        try values.encode(sourceName, forKey: .sourceName)
+        try values.encode(version, forKey: .version)
+        try values.encode(releaseDate, forKey: .releaseDate)
+        try values.encode(sizeBytes, forKey: .sizeBytes)
+        try values.encode(downloadURL, forKey: .downloadURL)
+        try values.encodeIfPresent(sha256, forKey: .sha256)
+        try values.encode(releaseNotes, forKey: .releaseNotes)
+        try values.encode(alternateSources, forKey: .alternateSources)
     }
 }
 
@@ -2008,12 +2105,20 @@ public struct CatalogAppEntry: Identifiable, Codable, Equatable, Hashable, Senda
     /// Highest semantic version offering across all enabled feeds.
     public var defaultOffering: CatalogAppOffering? { offerings.first }
 
+    /// Number of distinct feeds offering this bundle identifier. Source names can
+    /// repeat across independent repositories, so this count is keyed by source ID.
+    public var sourceCount: Int {
+        Set(offerings.flatMap { $0.allSources.map(\.id) }).count
+    }
+
     /// Distinct source names offering this bundle identifier, preserving rank order.
     public var sourceNames: [String] {
         var seen = Set<String>()
         var ordered: [String] = []
-        for offering in offerings where seen.insert(offering.sourceName).inserted {
-            ordered.append(offering.sourceName)
+        for offering in offerings {
+            for source in offering.allSources where seen.insert(source.id).inserted {
+                ordered.append(source.name)
+            }
         }
         return ordered
     }
@@ -2386,6 +2491,7 @@ public enum DocumentPickerKind: String, Sendable, CaseIterable {
     case anyCredentialOrItem
     case ipaArchive
     case sandboxBackup
+    case vaultBackup
 }
 
 /// Presents the system document picker without leaking `Engines/` `FilePicker` into
@@ -2395,10 +2501,30 @@ public protocol DocumentPickerPort: AnyObject {
     func pick(_ kind: DocumentPickerKind, multiple: Bool, completion: @escaping ([URL]) -> Void)
 }
 
+/// Persisted default route preference. `smartRoute` keeps capability-based safety
+/// routing; explicit choices are honored by the router and still receive preflight
+/// warnings before the user confirms delivery.
+public enum InstallRoutePreference: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
+    case smartRoute
+    case homeScreen
+    case guestRuntime
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .smartRoute: return "Smart Route"
+        case .homeScreen: return "Home Screen"
+        case .guestRuntime: return "Guest Runtime"
+        }
+    }
+}
+
 /// Analyses an incoming IPA and produces a routing decision (`RouteDecision`).
 /// Implemented by `SmartInstallRoutingService`.
 @MainActor
 public protocol InstallRoutingPort: AnyObject {
+    var preference: InstallRoutePreference { get set }
     func evaluate(ipa: URL, requireTunnel: Bool) async throws -> RouteDecision
 }
 

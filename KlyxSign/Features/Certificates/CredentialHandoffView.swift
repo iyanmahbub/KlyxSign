@@ -57,12 +57,18 @@ struct CredentialHandoffView: View {
                         Text("Files to import")
                             .font(.subheadline.weight(.semibold))
                         deps.screens.credentialFilePicker { urls in
+                            guard !urls.isEmpty else { return }
+                            var newlyStaged: [URL] = []
                             do {
-                                selectedFiles = try urls.map { try deps.containers.stageIncomingFile(from: $0) }
+                                for url in urls {
+                                    newlyStaged.append(try deps.containers.stageUniqueIncomingFile(from: url))
+                                }
+                                selectedFiles.forEach { deps.containers.discardStagedFile($0) }
+                                selectedFiles = newlyStaged
                                 error = nil
                                 report = nil
                             } catch {
-                                selectedFiles = []
+                                newlyStaged.forEach { deps.containers.discardStagedFile($0) }
                                 self.error = error.localizedDescription
                             }
                         }
@@ -119,11 +125,20 @@ struct CredentialHandoffView: View {
                 }
             }
         }
+        .interactiveDismissDisabled(importing)
+        .onDisappear {
+            if !importing { cleanupStagedFiles() }
+        }
+    }
+
+    private func cleanupStagedFiles() {
+        selectedFiles.forEach { deps.containers.discardStagedFile($0) }
     }
 
     private func handoffResult(_ result: CredentialHandoffReport) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Imported \(result.certificateNickname)", systemImage: "checkmark.seal.fill")
+            Label(result.wasDuplicate ? "Already added \(result.certificateNickname)" : "Imported \(result.certificateNickname)",
+                  systemImage: result.wasDuplicate ? "checkmark.seal" : "checkmark.seal.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.green)
             TimelineView(.periodic(from: .now, by: 60)) { timeline in
@@ -178,6 +193,8 @@ struct CredentialHandoffView: View {
                                          nickname: nickname)
             )
             password = ""
+            deps.feedback.impact()
+            cleanupStagedFiles()
         } catch {
             self.error = error.localizedDescription
         }

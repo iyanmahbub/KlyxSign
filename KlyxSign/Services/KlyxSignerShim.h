@@ -7,8 +7,9 @@
 //
 //  This replaces Engines/KlyxSandbox/ZSign/zsigner.h in the bridging header. The
 //  method signatures are copied verbatim from that header so LCUtils.m's
-//  `[ZSigner signWithAppPath:c…]` calls bind to this implementation with no changes to
-//  the vendored Objective-C.
+//  `[ZSigner signWithAppPath:c…]` calls bind to this implementation. Credential
+//  accessors read the device-only Keychain record written by CertificateSyncService;
+//  private signing material is never read from UserDefaults.
 //
 //  Reason for the substitution: ZSign is C++ over OpenSSL. OpenSSL is not vendored
 //  (Engines/KlyxSandbox/.gitignore ignores Dependencies/OpenSSL.xcframework and
@@ -62,6 +63,14 @@ NS_ASSUME_NONNULL_BEGIN
 completionHandler:(void (^_Nullable)(int status, NSDate *_Nullable expirationDate,
                             NSString *_Nullable organizationalUnitName,
                             NSString *_Nullable error))completionHandler;
+
+/// Device-only Keychain accessors used by the vendored LiveContainer wrappers.
++ (nullable NSData *)certificateData;
++ (nullable NSString *)certificatePassword;
++ (nullable NSData *)certificateDER;
++ (nullable NSData *)certificateKeyTag;
++ (BOOL)setCertificateData:(nullable NSData *)data password:(nullable NSString *)password;
++ (void)setCertificatePassword:(nullable NSString *)password;
 
 @end
 #endif // KLYX_ZSIGNER_INTERFACE

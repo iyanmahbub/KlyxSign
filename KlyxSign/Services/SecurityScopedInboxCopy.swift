@@ -12,11 +12,13 @@ actor SecurityScopedInboxCoordinator {
 
     func coordinatedCopy(from source: URL,
                          into stagingDirectory: URL,
-                         documentsDirectory: URL) throws -> URL {
+                         documentsDirectory: URL,
+                         destinationFileName: String?) throws -> URL {
         try SecurityScopedInboxCopy.performCoordinatedCopy(
             from: source,
             into: stagingDirectory,
-            documentsDirectory: documentsDirectory
+            documentsDirectory: documentsDirectory,
+            destinationFileName: destinationFileName
         )
     }
 }
@@ -26,7 +28,8 @@ enum SecurityScopedInboxCopy {
     /// (for example, `onOpenURL` before the incoming security scope expires).
     static func copy(from source: URL,
                      into stagingDirectory: URL,
-                     documentsDirectory: URL = KlyxPaths.documents) throws -> URL {
+                     documentsDirectory: URL = KlyxPaths.documents,
+                     destinationFileName: String? = nil) throws -> URL {
         guard source.isFileURL else {
             throw CocoaError(.fileReadUnsupportedScheme)
         }
@@ -37,7 +40,8 @@ enum SecurityScopedInboxCopy {
         return try performCoordinatedCopy(
             from: source,
             into: stagingDirectory,
-            documentsDirectory: documentsDirectory
+            documentsDirectory: documentsDirectory,
+            destinationFileName: destinationFileName
         )
     }
 
@@ -56,26 +60,33 @@ enum SecurityScopedInboxCopy {
         return try await SecurityScopedInboxCoordinator.shared.coordinatedCopy(
             from: source,
             into: stagingDirectory,
-            documentsDirectory: documentsDirectory
+            documentsDirectory: documentsDirectory,
+            destinationFileName: nil
         )
     }
 
     fileprivate static func performCoordinatedCopy(from source: URL,
                                                    into stagingDirectory: URL,
-                                                   documentsDirectory: URL) throws -> URL {
+                                                   documentsDirectory: URL,
+                                                   destinationFileName: String?) throws -> URL {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
 
-        let destination = stagingDirectory.appendingPathComponent(source.lastPathComponent)
+        let fileName = destinationFileName ?? source.lastPathComponent
+        guard !fileName.isEmpty, fileName != ".", fileName != "..",
+              !fileName.contains("/"), !fileName.contains("\\") else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        let destination = stagingDirectory.appendingPathComponent(fileName)
+        let temporary = stagingDirectory.appendingPathComponent(".incoming-\(UUID().uuidString)")
+        defer { try? fileManager.removeItem(at: temporary) }
+
         var coordinationError: NSError?
         var copyError: Error?
         let coordinator = NSFileCoordinator(filePresenter: nil)
         coordinator.coordinate(readingItemAt: source, options: [], error: &coordinationError) { coordinatedURL in
             do {
-                if fileManager.fileExists(atPath: destination.path) {
-                    try fileManager.removeItem(at: destination)
-                }
-                try fileManager.copyItem(at: coordinatedURL, to: destination)
+                try fileManager.copyItem(at: coordinatedURL, to: temporary)
             } catch {
                 copyError = error
             }
@@ -84,8 +95,18 @@ enum SecurityScopedInboxCopy {
         if let coordinationError { throw coordinationError }
         if let copyError { throw copyError }
 
+        // Commit only after the coordinated copy has fully succeeded. Replacing an
+        // existing same-name file atomically means a cancelled/broken import cannot
+        // destroy the last usable staged item.
+        if fileManager.fileExists(atPath: destination.path) {
+            _ = try fileManager.replaceItemAt(destination, withItemAt: temporary,
+                                              backupItemName: nil, options: [])
+        } else {
+            try fileManager.moveItem(at: temporary, to: destination)
+        }
+
         // iOS-created Inbox files are temporary handoff copies. Remove one only after
-        // its app-owned copy has succeeded; never create or write in Documents/Inbox.
+        // its app-owned copy has committed; never create or write in Documents/Inbox.
         if isInsideSystemInbox(source, documentsDirectory: documentsDirectory) {
             try? fileManager.removeItem(at: source)
         }

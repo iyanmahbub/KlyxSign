@@ -202,10 +202,10 @@ done
 KLYX_FROM_PREPARE=1 python3 "$ROOT/Tools/klyx-presentation.py"
 
 # 5b. Behavioural patches to the engines: NULL provisioning profiles in the C
-#     signer, ad-hoc Mach-O signing, the statically linked ZSigner in LCUtils.m,
-#     LiveContainerMain's return path in a monolithic build, and the October
-#     2026 GrandSlam JSON 2FA patch (client-info fail-closed + aligned
-#     authRequest headers, JSON-first trusted-device code request/security-code
+#     signer, ad-hoc Mach-O signing, the statically linked ZSigner and device-only
+#     Keychain credential bridge, LiveContainerMain's return path in a monolithic
+#     build, and the October 2026 GrandSlam JSON 2FA patch (client-info fail-closed
+#     and aligned authRequest headers, JSON-first trusted-device code request/security-code
 #     submission with legacy bag fallback on 404/405/410). Anchored and
 #     idempotent; see the tool's docstring for the full list.
 python3 "$ROOT/Tools/klyx-engine-patches.py"

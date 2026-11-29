@@ -69,14 +69,35 @@ struct InstallPlan {
 
 enum SmartInstallRouter {
     /// Analyses an IPA without side effects other than the scratch directory.
-    static func plan(for ipa: URL) throws -> (plan: InstallPlan, input: ReviewedIPA) {
+    /// Explicit preferences are applied after capability analysis so the sheet can
+    /// still explain what will be unavailable on a forced route.
+    static func plan(for ipa: URL,
+                     preference: InstallRoutePreference = .smartRoute) throws -> (plan: InstallPlan, input: ReviewedIPA) {
         let work = KlyxPaths.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
 
         let tree = work.appendingPathComponent("review", isDirectory: true)
         let receipt = try ArchiveSnapshot.extract(ipa, into: tree)
-        return (try inspect(appBundle: rootApp(in: tree)), receipt)
+        var plan = try inspect(appBundle: rootApp(in: tree))
+        switch preference {
+        case .smartRoute:
+            break
+        case .homeScreen:
+            plan.mode = .springboard
+            if plan.reasons.isEmpty {
+                plan.reasons = ["Home Screen was selected as the default route in KlyxSign Settings."]
+            }
+        case .guestRuntime:
+            plan.mode = .container
+            if !plan.reasons.isEmpty {
+                plan.reasons.insert(
+                    "Guest Runtime was selected; SpringBoard-only capabilities may not work inside a guest.",
+                    at: 0
+                )
+            }
+        }
+        return (plan, receipt)
     }
 
     static func rootApp(in extracted: URL) throws -> URL {

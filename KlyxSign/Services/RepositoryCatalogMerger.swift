@@ -24,6 +24,20 @@ enum CatalogFeedFailure: LocalizedError {
     }
 }
 
+enum CatalogChecksum {
+    static func normalizedSHA256(_ raw: String?) -> String? {
+        guard var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !value.isEmpty else {
+            return nil
+        }
+        if value.hasPrefix("sha256:") { value.removeFirst("sha256:".count) }
+        guard value.utf8.count == 64,
+              value.utf8.allSatisfy({
+                  ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66)
+              }) else { return nil }
+        return value
+    }
+}
+
 extension RepositoryCatalogService {
 
     struct ParsedRepositoryApp: Equatable, Sendable {
@@ -181,7 +195,7 @@ extension RepositoryCatalogService {
                 var size = int64Value(in: entry, keys: ["size", "sizeBytes"])
                 if size == 0 { size = int64Value(in: raw, keys: ["size", "sizeBytes"]) }
                 let entrySHA = stringValue(in: entry, keys: ["sha256", "sha256sum", "hash"])
-                let sha = normalizeSHA256(
+                let sha = CatalogChecksum.normalizedSHA256(
                     entrySHA.isEmpty ? stringValue(in: raw, keys: ["sha256", "sha256sum", "hash"]) : entrySHA
                 )
                 let notes = stringValue(in: entry, keys: ["localizedDescription", "versionDescription", "changelog", "notes"])
@@ -206,7 +220,7 @@ extension RepositoryCatalogService {
             let ver = stringValue(in: raw, keys: ["version", "Version"])
             let date = stringValue(in: raw, keys: ["versionDate", "date", "releaseDate"])
             let size = int64Value(in: raw, keys: ["size", "sizeBytes"])
-            let sha = normalizeSHA256(stringValue(in: raw, keys: ["sha256", "sha256sum", "hash"]))
+            let sha = CatalogChecksum.normalizedSHA256(stringValue(in: raw, keys: ["sha256", "sha256sum", "hash"]))
             let notes = stringValue(in: raw, keys: ["versionDescription", "changelog"])
             let resolvedVer = ver.isEmpty ? "0" : ver
             offerings.append(CatalogAppOffering(
@@ -388,17 +402,6 @@ extension RepositoryCatalogService {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    nonisolated private static func normalizeSHA256(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard trimmed.count == 64,
-              trimmed.unicodeScalars.allSatisfy({
-                  ($0.value >= 48 && $0.value <= 57) || ($0.value >= 97 && $0.value <= 102)
-              }) else {
-            return nil
-        }
-        return trimmed
-    }
-
     nonisolated private static func extractScreenshots(from raw: [String: Any]) -> [String] {
         if let urls = raw["screenshotURLs"] as? [String] {
             return urls.filter { !$0.isEmpty }
@@ -468,10 +471,42 @@ private struct MergedAccumulator {
     }
 
     func buildEntry() -> CatalogAppEntry {
-        var seen = Set<String>()
-        let deduplicated = offerings.filter { item in
-            seen.insert("\(item.sourceID)|\(item.version)|\(item.downloadURL)").inserted
+        var rankedInputs = offerings.map { offering -> CatalogAppOffering in
+            var normalized = offering
+            normalized.sha256 = CatalogChecksum.normalizedSHA256(offering.sha256)
+            normalized.alternateSources = []
+            return normalized
         }
+        rankedInputs.sort(by: RepositoryCatalogService.compareOfferingsDescending)
+
+        var deduplicated: [CatalogAppOffering] = []
+        var indexByContent: [String: Int] = [:]
+        for candidate in rankedInputs {
+            let key: String
+            if let sha256 = candidate.sha256 {
+                key = "sha256|\(sha256)"
+            } else {
+                key = "source|\(candidate.sourceID)|\(candidate.version)|\(candidate.downloadURL)"
+            }
+
+            guard let existingIndex = indexByContent[key] else {
+                indexByContent[key] = deduplicated.count
+                deduplicated.append(candidate)
+                continue
+            }
+
+            // Identical digests represent the same downloadable bytes even when
+            // mirrors use different URLs or release labels. Keep the highest-ranked
+            // offering and retain every publishing source for attribution.
+            var primary = deduplicated[existingIndex]
+            var sourceReferences = primary.allSources
+            for source in candidate.allSources where !sourceReferences.contains(where: { $0.id == source.id }) {
+                sourceReferences.append(source)
+            }
+            primary.alternateSources = sourceReferences.filter { $0.id != primary.sourceID }
+            deduplicated[existingIndex] = primary
+        }
+
         let ranked = deduplicated.sorted(by: RepositoryCatalogService.compareOfferingsDescending)
         let resolvedCategory = RepositoryCatalogService.inferCategory(
             explicitCategory: explicitCategory,

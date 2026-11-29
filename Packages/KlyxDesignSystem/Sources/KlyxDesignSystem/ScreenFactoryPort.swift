@@ -22,4 +22,8 @@ public protocol ScreenFactoryPort: AnyObject {
     func ipaFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView
     /// Presents the system Files picker filtered to `.klyxappbackup` / ZIP archives.
     func sandboxBackupFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView
+    /// Presents the system Files picker filtered to encrypted `.klyxbackup` vaults.
+    func vaultBackupFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView
+    /// Supplies the system Shortcuts link without importing AppIntentsUI in Features/.
+    func shortcutsLink() -> AnyView
 }

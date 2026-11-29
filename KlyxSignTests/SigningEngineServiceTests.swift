@@ -84,6 +84,19 @@ final class SigningEngineServiceTests: XCTestCase {
         }
     }
 
+    func testArchiveSnapshotRejectsNonZIPFilesBeforeUnpacking() throws {
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+        let source = work.appendingPathComponent("not-an-ipa.ipa")
+        try Data("not a ZIP archive".utf8).write(to: source)
+        XCTAssertThrowsError(try ArchiveSnapshot.extract(source, into: work.appendingPathComponent("tree"))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("ZIP header"))
+        }
+        XCTAssertEqual(try Data(contentsOf: source), Data("not a ZIP archive".utf8))
+    }
+
     func testAChangedArchiveCannotReuseItsReview() throws {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

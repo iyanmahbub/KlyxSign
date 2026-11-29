@@ -148,6 +148,41 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         }
     }
 
+    func stageUniqueIncomingFile(from picked: URL) throws -> URL {
+        do {
+            let stem = picked.deletingPathExtension().lastPathComponent
+            let ext = picked.pathExtension
+            let suffix = UUID().uuidString
+            let uniqueName = ext.isEmpty ? "\(stem)-\(suffix)" : "\(stem)-\(suffix).\(ext)"
+            return try SecurityScopedInboxCopy.copy(from: picked,
+                                                    into: inbox,
+                                                    destinationFileName: uniqueName)
+        } catch {
+            throw ContainerError.importFailed(error.localizedDescription)
+        }
+    }
+
+    func discardStagedIPA(_ url: URL) {
+        let stagedRoot = inbox.standardizedFileURL.path
+        let stagedPath = url.standardizedFileURL.path
+        guard url.isFileURL,
+              stagedPath.hasPrefix(stagedRoot + "/"),
+              ["ipa", "tipa"].contains(url.pathExtension.lowercased()) else { return }
+
+        let downloadRoot = KlyxPaths.downloadedIPAs.standardizedFileURL.path
+        let isContentAddressedDownload = stagedPath == downloadRoot
+            || stagedPath.hasPrefix(downloadRoot + "/")
+        guard !isContentAddressedDownload else { return }
+        discardStagedFile(url)
+    }
+
+    func discardStagedFile(_ url: URL) {
+        let stagedRoot = inbox.standardizedFileURL.path
+        let stagedPath = url.standardizedFileURL.path
+        guard url.isFileURL, stagedPath.hasPrefix(stagedRoot + "/") else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
     func importIPA(from picked: URL) async throws -> URL {
         do {
             return try await SecurityScopedInboxCopy.copyAsync(from: picked, into: inbox)

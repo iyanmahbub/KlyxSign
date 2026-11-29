@@ -50,7 +50,14 @@ struct ContainersView: View {
             .navigationTitle("Containers")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    NavigationLink {
+                        SignedLibraryView()
+                    } label: {
+                        Image(systemName: "checkmark.seal")
+                    }
+                    .accessibilityLabel("Signed Apps")
+
                     if !guests.isEmpty {
                         Button {
                             showingVendoredList.toggle()
@@ -207,7 +214,7 @@ struct ContainersView: View {
                         do {
                             // Stage synchronously in the picker callback while Files/iCloud
                             // still grants the security scope; inspection can then be async.
-                            let copied = try deps.containers.stageIncomingFile(from: pickedURL)
+                            let copied = try deps.containers.stageUniqueIncomingFile(from: pickedURL)
                             NotificationCenter.default.post(name: .klyxIPAImported, object: copied)
                         } catch {
                             actionError = error.localizedDescription

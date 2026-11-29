@@ -2,53 +2,107 @@
 //  CertificateSyncService.swift
 //  KlyxSign
 //
-//  Keeps the signing certificate that KlyxSignerUI manages in sync with the copy
-//  that KlyxSandbox reads.
+//  Keeps the selected signing identity available to the embedded engines without
+//  copying private credential material into UserDefaults. One binary property-list
+//  record lives in a generic-password Keychain item protected with
+//  kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly. Legacy defaults copies are
+//  removed on every sync and clear.
 //
-//  WHERE THE TWO SIDES ACTUALLY LIVE (verified in source)
-//  -----------------------------------------------------
-//  Read side — KlyxSandbox:
-//    Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.m
-//      + (NSData *)certificateData  =>  [[NSUserDefaults alloc] initWithSuiteName:appGroupID]
-//                                        objectForKey:@"LCCertificateData"]
-//    Engines/KlyxSandbox/LiveContainer/LCSharedUtils.m
-//      + (NSString *)certificatePassword => suite "LCCertificatePassword"
-//    The app-group id comes from +[LCSharedUtils appGroupID], which probes a list of
-//    group names. KlyxSign provisions group.com.klyxsign.app and passes it in
-//    Config/KlyxSign.entitlements, so we write to that suite directly.
-//
-//  Write side — KlyxSignerUI:
-//    Engines/KlyxSignerUI/Sources/AppState.swift
-//      addCertificate(...) stores <id>/cert.p12 on disk and the password via
-//      `Keychain.set(password, for: "p12.<id>")`.
-//    `certificateFiles(_:)` reads it back. We reuse that method rather than
-//    reimplementing the Keychain lookup, so there is exactly one source of truth.
-//
-//  WHAT "JIT-less keychain storage" HERE DOES *NOT* MEAN
-//  ----------------------------------------------------
-//  KlyxSandbox does not build a certificate into the app's keychain. It keeps the
-//  .p12 *blob* in the shared app-group UserDefaults suite and hands it to the signer
-//  (LCUtils.m -> ZSigner). The app now avoids duplicating the blob/password into the
-//  standard defaults domain. The sandbox reader still accepts legacy standard-defaults
-//  values, but new writes require the app group and remove stale legacy copies. This is
-//  still not Keychain-only storage.
+//  The signer remains the source of truth: KlyxSignerUI resolves the selected
+//  certificate/profile and its password, then this adapter serializes only the
+//  material that the embedded Objective-C signing shim needs.
 //
 
 import Combine
 import Foundation
 import KlyxShared
+import Security
+
+protocol EngineCredentialMaterialStore: AnyObject {
+    func load() throws -> Data?
+    func store(_ data: Data) throws
+    func clear() throws
+}
+
+/// Device-bound Keychain storage shared by the host and its in-process signer shim.
+/// `ThisDeviceOnly` prevents migration of the private identity to another device.
+final class DeviceOnlyEngineCredentialMaterialStore: EngineCredentialMaterialStore {
+    private static let service = "com.klyxsign.engine-credentials"
+    private static let account = "active-material"
+
+    func load() throws -> Data? {
+        var query = itemQuery()
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw storageError(status)
+        }
+        return data
+    }
+
+    func store(_ data: Data) throws {
+        let query = itemQuery()
+        let updateFields: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        var status = SecItemUpdate(query as CFDictionary, updateFields as CFDictionary)
+        if status == errSecItemNotFound {
+            var add = query
+            add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            status = SecItemAdd(add as CFDictionary, nil)
+            if status == errSecDuplicateItem {
+                status = SecItemUpdate(query as CFDictionary, updateFields as CFDictionary)
+            }
+        }
+        guard status == errSecSuccess else { throw storageError(status) }
+        guard try load() == data else {
+            throw NSError(domain: "KlyxSign.EngineCredentialKeychain",
+                          code: Int(errSecDecode),
+                          userInfo: [NSLocalizedDescriptionKey: "Keychain read-back did not match the saved identity."])
+        }
+    }
+
+    func clear() throws {
+        let status = SecItemDelete(itemQuery() as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw storageError(status)
+        }
+    }
+
+    private func itemQuery() -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.service,
+            kSecAttrAccount as String: Self.account
+        ]
+    }
+
+    private func storageError(_ status: OSStatus) -> NSError {
+        NSError(domain: "KlyxSign.EngineCredentialKeychain",
+                code: Int(status),
+                userInfo: [NSLocalizedDescriptionKey: "Secure credential storage failed (Keychain status \(status))."])
+    }
+}
 
 @MainActor
 final class CertificateSyncService: ObservableObject {
     static let shared = CertificateSyncService()
 
-    /// Values written here are read by the KlyxSandbox engines.
+    /// Read only to remove pre-Keychain copies left by older versions.
     private let engineDefaults: UserDefaults?
     private let standardDefaults: UserDefaults
+    private let materialStore: EngineCredentialMaterialStore
     private static let dataKey = "LCCertificateData"
     private static let passwordKey = "LCCertificatePassword"
     private static let appleCertificateKey = "LCCertificateDER"
     private static let appleKeyTagKey = "LCCertificateKeyTag"
+    private static let recordVersionKey = "formatVersion"
+    private static let recordVersion = 1
 
     enum Material {
         case p12(data: Data, password: String)
@@ -62,9 +116,11 @@ final class CertificateSyncService: ObservableObject {
     private var certificateChanges: AnyCancellable?
 
     init(engineDefaults: UserDefaults? = UserDefaults(suiteName: Klyx.appGroupID),
-         standardDefaults: UserDefaults = .standard) {
+         standardDefaults: UserDefaults = .standard,
+         materialStore: EngineCredentialMaterialStore = DeviceOnlyEngineCredentialMaterialStore()) {
         self.engineDefaults = engineDefaults
         self.standardDefaults = standardDefaults
+        self.materialStore = materialStore
     }
 
     /// Observe imports and removals after the signer has finished updating its state.
@@ -96,12 +152,6 @@ final class CertificateSyncService: ObservableObject {
 
     @discardableResult
     func sync(_ cert: StoredCertificate, state: AppState) -> Bool {
-        guard engineDefaults != nil else {
-            clear()
-            lastError = "The app group \(Klyx.appGroupID) is not available. Check Config/KlyxSign.entitlements."
-            return false
-        }
-
         let material: Material
         if cert.fromAppleID {
             // Apple ID credentials are a DER certificate plus a keychain tag, not a
@@ -123,22 +173,18 @@ final class CertificateSyncService: ObservableObject {
         return sync(material: material, certificateID: cert.id)
     }
 
-    /// Writes already-resolved engine material. Kept injectable so suite isolation and
-    /// both certificate formats can be tested without creating Keychain identities.
+    /// Saves already-resolved engine material in one Keychain item. Injection keeps
+    /// suite cleanup and read-back behavior testable without creating real identities.
     @discardableResult
     func sync(material: Material?, certificateID: UUID,
               unavailableMessage: String = "Certificate material is unavailable.") -> Bool {
-        guard let defaults = engineDefaults else {
-            clear()
-            lastError = "The app group \(Klyx.appGroupID) is not available. Check Config/KlyxSign.entitlements."
-            return false
-        }
         guard let material else {
             clear()
             lastError = unavailableMessage
             return false
         }
 
+        let record: [String: Any]
         switch material {
         case let .p12(data, password):
             guard !data.isEmpty else {
@@ -146,24 +192,44 @@ final class CertificateSyncService: ObservableObject {
                 lastError = "The .p12 certificate is empty."
                 return false
             }
-            defaults.set(data, forKey: Self.dataKey)
-            defaults.set(password, forKey: Self.passwordKey)
-            defaults.removeObject(forKey: Self.appleCertificateKey)
-            defaults.removeObject(forKey: Self.appleKeyTagKey)
+            record = [
+                Self.recordVersionKey: Self.recordVersion,
+                Self.dataKey: data,
+                Self.passwordKey: password
+            ]
         case let .appleID(der, keyTag):
             guard !der.isEmpty, !keyTag.isEmpty else {
                 clear()
                 lastError = "The Apple ID certificate or its key tag is empty."
                 return false
             }
-            defaults.set(der, forKey: Self.appleCertificateKey)
-            defaults.set(keyTag, forKey: Self.appleKeyTagKey)
-            defaults.removeObject(forKey: Self.dataKey)
-            defaults.removeObject(forKey: Self.passwordKey)
+            record = [
+                Self.recordVersionKey: Self.recordVersion,
+                Self.appleCertificateKey: der,
+                Self.appleKeyTagKey: keyTag
+            ]
         }
 
-        // Do not duplicate secret material into the standard defaults domain. Remove
-        // old compatibility copies so a stale identity cannot shadow this selection.
+        do {
+            let encoded = try PropertyListSerialization.data(fromPropertyList: record,
+                                                             format: .binary,
+                                                             options: 0)
+            try materialStore.store(encoded)
+        } catch {
+            // Do not report success or leave an old defaults mirror available as a
+            // fallback. A failed Keychain write must fail closed for this selection.
+            try? materialStore.clear()
+            Self.removeCertificateMaterial(from: engineDefaults)
+            Self.removeCertificateMaterial(from: standardDefaults)
+            lastSyncedID = nil
+            lastSyncDate = nil
+            lastError = "Could not securely store the signing identity: \(error.localizedDescription)"
+            return false
+        }
+
+        // Remove any secret material written by pre-Keychain builds. UserDefaults is
+        // never the live source of truth, including when the app-group suite is absent.
+        Self.removeCertificateMaterial(from: engineDefaults)
         Self.removeCertificateMaterial(from: standardDefaults)
 
         lastSyncedID = certificateID
@@ -172,7 +238,8 @@ final class CertificateSyncService: ObservableObject {
         return true
     }
 
-    private static func removeCertificateMaterial(from defaults: UserDefaults) {
+    private static func removeCertificateMaterial(from defaults: UserDefaults?) {
+        guard let defaults else { return }
         for key in [dataKey, passwordKey, appleCertificateKey, appleKeyTagKey] {
             defaults.removeObject(forKey: key)
         }
@@ -180,7 +247,8 @@ final class CertificateSyncService: ObservableObject {
 
     /// Removes the mirror when the last certificate is deleted or cannot be resolved.
     func clear() {
-        if let defaults = engineDefaults { Self.removeCertificateMaterial(from: defaults) }
+        try? materialStore.clear()
+        Self.removeCertificateMaterial(from: engineDefaults)
         Self.removeCertificateMaterial(from: standardDefaults)
         lastSyncedID = nil
         lastSyncDate = nil
@@ -194,10 +262,19 @@ final class CertificateSyncService: ObservableObject {
 
     /// Whether the engines can currently sign at all.
     var enginesHaveCertificate: Bool {
-        guard let defaults = engineDefaults else { return false }
-        let hasP12 = defaults.data(forKey: Self.dataKey)?.isEmpty == false
-        let hasAppleID = defaults.data(forKey: Self.appleCertificateKey)?.isEmpty == false
-            && defaults.data(forKey: Self.appleKeyTagKey)?.isEmpty == false
+        let data: Data
+        do {
+            guard let stored = try materialStore.load() else { return false }
+            data = stored
+        } catch {
+            return false
+        }
+        guard let object = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let record = object as? [String: Any],
+              record[Self.recordVersionKey] as? Int == Self.recordVersion else { return false }
+        let hasP12 = (record[Self.dataKey] as? Data)?.isEmpty == false
+        let hasAppleID = (record[Self.appleCertificateKey] as? Data)?.isEmpty == false
+            && (record[Self.appleKeyTagKey] as? Data)?.isEmpty == false
         return hasP12 || hasAppleID
     }
 }

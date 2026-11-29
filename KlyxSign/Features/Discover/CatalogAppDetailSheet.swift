@@ -145,7 +145,11 @@ struct CatalogRemoteIcon: View {
                     switch phase {
                     case .success(let image):
                         image.resizable().scaledToFill()
-                    default:
+                    case .empty:
+                        placeholder.klyxShimmer()
+                    case .failure:
+                        placeholder
+                    @unknown default:
                         placeholder
                     }
                 }
@@ -238,7 +242,8 @@ struct CatalogAppDetailSheet: View {
     private var selectedOfferingSection: some View {
         if let offering = activeOffering {
             Section("Selected Build") {
-                LabeledContent("Source", value: offering.sourceName)
+                LabeledContent(offering.allSources.count > 1 ? "Mirrors" : "Source",
+                               value: offering.allSources.map(\.name).joined(separator: ", "))
                 LabeledContent("Version", value: offering.version)
                 if !offering.releaseDate.isEmpty {
                     LabeledContent("Release Date", value: offering.releaseDate)

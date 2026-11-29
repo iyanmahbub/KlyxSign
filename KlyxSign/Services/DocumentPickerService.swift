@@ -30,6 +30,9 @@ final class DocumentPickerService: DocumentPickerPort {
                 .data
             ].compactMap { $0 }
             types = backupTypes.isEmpty ? [.item] : backupTypes
+        case .vaultBackup:
+            let vaultTypes = [UTType(filenameExtension: "klyxbackup"), .data].compactMap { $0 }
+            types = vaultTypes.isEmpty ? [.item] : vaultTypes
         }
         FilePicker.shared.pick(types, multiple: multiple, completion: completion)
     }

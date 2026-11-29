@@ -353,7 +353,7 @@ extension RepositoryCatalogService {
                 releaseDate: app.date,
                 sizeBytes: app.size,
                 downloadURL: app.downloadURL,
-                sha256: nil,
+                sha256: CatalogChecksum.normalizedSHA256(app.sha256),
                 releaseNotes: ""
             )
             return ParsedRepositoryApp(
@@ -394,6 +394,7 @@ extension RepositoryCatalogService {
                 version: top.version,
                 date: top.releaseDate,
                 downloadURL: top.downloadURL,
+                sha256: top.sha256,
                 size: top.sizeBytes,
                 tint: app.tintColorHex,
                 screenshots: app.screenshotURLs
