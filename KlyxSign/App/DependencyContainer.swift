@@ -30,9 +30,12 @@ final class DependencyContainer: ObservableObject {
     let vault: VaultBackupPort
     let repository: RepositoryCatalogPort
     let certificates: CertificatePort
+    let certificateTrust: CertificateTrustPort
     let appleAccount: AppleAccountPort
     let credentialHandoff: CredentialHandoffPort
     let library: LibraryPort
+    let keptOriginals: KeptOriginalsPort
+    let appRefresh: AppRefreshPort
     let screens: ScreenFactoryPort
 
     /// The "look inside" lens on IPAs and provisioning profiles. Pure inspection,
@@ -74,9 +77,12 @@ final class DependencyContainer: ObservableObject {
          vault: VaultBackupPort? = nil,
          repository: RepositoryCatalogPort? = nil,
          certificates: CertificatePort? = nil,
+         certificateTrust: CertificateTrustPort? = nil,
          appleAccount: AppleAccountPort? = nil,
          credentialHandoff: CredentialHandoffPort? = nil,
          library: LibraryPort? = nil,
+         keptOriginals: KeptOriginalsPort? = nil,
+         appRefresh: AppRefreshPort? = nil,
          screens: ScreenFactoryPort? = nil,
          lens: IPAInspecting? = nil,
          ipaPreflight: IPAPreflightPort? = nil,
@@ -88,44 +94,95 @@ final class DependencyContainer: ObservableObject {
 
         let guardService = safeMode ?? SafeModeGuard.shared
         self.safeMode = guardService
-        let resolvedSigning = signing ?? SigningEngineService()
+
+        let defaultOriginalsStore = KeptOriginalsStore()
+        let resolvedOriginals = keptOriginals ?? defaultOriginalsStore
+        self.keptOriginals = resolvedOriginals
+        let concreteOriginals = (resolvedOriginals as? KeptOriginalsStore) ?? defaultOriginalsStore
+        SpringBoardInstallService.shared.keptOriginals = concreteOriginals
+
+        let resolvedTrust = certificateTrust ?? OCSPChecker()
+        self.certificateTrust = resolvedTrust
+
+        let resolvedSigning = signing ?? SigningEngineService(keptOriginals: concreteOriginals)
         self.signing = resolvedSigning
-        self.containers = containers ?? ContainerRuntimeService(safeMode: guardService)
+        let resolvedContainers = containers ?? ContainerRuntimeService(
+            safeMode: guardService,
+            keptOriginals: concreteOriginals
+        )
+        self.containers = resolvedContainers
         self.transport = transport ?? DeviceTransportService()
         self.vault = vault ?? EncryptedVaultService()
         self.repository = repository ?? RepositoryCatalogService()
-        self.certificates = certificates ?? CertificateService()
+
+        let resolvedCertificates = certificates ?? CertificateService(trustPort: resolvedTrust)
+        self.certificates = resolvedCertificates
+
         let resolvedAppleAccount = appleAccount ?? AppleAccountEnrollmentService()
         self.appleAccount = resolvedAppleAccount
         self.credentialHandoff = credentialHandoff ?? CredentialHandoffService()
-        // The vendored Apple ID screen receives only these narrow Shared/Ports seams.
         AppState.shared.appleAccountPort = resolvedAppleAccount
-        self.library = library ?? LibraryService()
+
+        self.library = library ?? LibraryService(
+            keptOriginals: concreteOriginals,
+            trustPort: resolvedTrust
+        )
         self.screens = screens ?? ScreenFactory()
         self.lens = lens ?? ProfileLensService()
         self.ipaPreflight = ipaPreflight ?? IPAPreflightService()
+
         let resolvedAnisette = anisetteSource ?? AnisetteSourceService()
         self.anisetteSource = resolvedAnisette
         AppState.shared.anisetteSourcePort = resolvedAnisette
+
         let resolvedDevicePairing = devicePairing ?? DevicePairingService(
             address: { AppState.shared.settings.tunnelAddress }
         )
         self.devicePairing = resolvedDevicePairing
-        self.deviceInstall = deviceInstall ?? DeviceInstallService(
+        let resolvedDeviceInstall = deviceInstall ?? DeviceInstallService(
             address: { AppState.shared.settings.tunnelAddress },
             tunnelProbe: { address in await resolvedDevicePairing.probeTunnel(address: address) }
         )
+        self.deviceInstall = resolvedDeviceInstall
         self.deliveryRecovery = deliveryRecovery ?? DeliveryRecoveryService.shared
-        resolvedDevicePairing.onSnapshotChange = { [weak self] _ in
-            self?.objectWillChange.send()
-        }
 
-        // Forward the engine's real progress to the Live Activity while a job is
-        // active — the concrete engine exposes the hook; a substituted port has none.
-        if let engine = resolvedSigning as? SigningEngineService {
+        let resolvedAppRefresh = appRefresh ?? AppRefreshService(
+            dependencies: .init(
+                signing: resolvedSigning,
+                keptOriginals: concreteOriginals,
+                containers: resolvedContainers as? ContainerRuntimeService,
+                trustPort: resolvedTrust,
+                deviceProvider: { resolvedDeviceInstall }
+            )
+        )
+        self.appRefresh = resolvedAppRefresh
+
+        bindChangeCallbacks(
+            pairing: resolvedDevicePairing,
+            signing: resolvedSigning,
+            trust: resolvedTrust,
+            originals: resolvedOriginals,
+            refresh: resolvedAppRefresh
+        )
+        if let certService = resolvedCertificates as? CertificateService {
+            certService.onChange = { [weak self] in self?.objectWillChange.send() }
+        }
+    }
+
+    private func bindChangeCallbacks(
+        pairing: DevicePairingPort,
+        signing: SigningEnginePort,
+        trust: CertificateTrustPort,
+        originals: KeptOriginalsPort,
+        refresh: AppRefreshPort
+    ) {
+        pairing.onSnapshotChange = { [weak self] _ in self?.objectWillChange.send() }
+        trust.onChange = { [weak self] in self?.objectWillChange.send() }
+        originals.onChange = { [weak self] in self?.objectWillChange.send() }
+        refresh.onChange = { [weak self] in self?.objectWillChange.send() }
+
+        if let engine = signing as? SigningEngineService {
             engine.onProgress = { [weak self] fraction in
-                // Only intermediate progress: a 0 fraction would re-`begin` the
-                // activity that `report(job:, progress: 0)` already opened.
                 guard let self, let job = self.activeJob, fraction > 0 else { return }
                 self.report(job: job, progress: fraction)
             }
@@ -151,10 +208,6 @@ final class DependencyContainer: ObservableObject {
         }
         BackgroundRenewalService.shared.register()
         BackgroundRenewalService.shared.schedule()
-        // Files uploaded over the local transfer listener land in Inbox/; route
-        // IPAs through the same import path AirDrop uses so they do not sit there
-        // unnoticed. Certificates keep their documented "nothing runs
-        // automatically" behaviour.
         transport.setIncomingHandler { url in
             let ext = url.pathExtension.lowercased()
             guard ext == "ipa" || ext == "tipa" else { return }

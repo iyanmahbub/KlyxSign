@@ -2,17 +2,9 @@
 //  SpringBoardInstallService.swift
 //  KlyxSign/Services
 //
-//  Takes a freshly signed IPA and gets it onto the home screen.
-//
-//  TWO INSTALL PATHS, PICKED THE WAY THE SIGNED LIBRARY PICKS THEM
-//  --------------------------------------------------------------
-//  The vendored signer already owns this decision for its own Signed-apps screen
-//  (`Installer.usesPairing` / `Installer.install`, Engines/KlyxSignerUI): a free
-//  Apple ID profile may require the pairing tunnel; everything else can use the
-//  local HTTPS manifest service (InstallServer + itms-services) when compatible.
-//  Device builds link the tunnel; a simulator cannot use it.
-//  This service reuses the engine decisions rather than reimplementing them, and
-//  registers the artifact in the signed library first so the vendored screen can re-install or remove it later.
+//  Takes a freshly signed IPA and gets it onto the home screen (new install or
+//  in-place upgrade preserving app container data), recording the signing recipe
+//  so 1-Tap In-Place Refresh can re-apply saved overrides and tweaks later.
 //
 
 import Foundation
@@ -21,65 +13,149 @@ import Foundation
 final class SpringBoardInstallService {
 
     static let shared = SpringBoardInstallService()
+    var keptOriginals: KeptOriginalsStore?
     private let journal = DeliveryAttemptJournal.shared
 
     private init() {}
 
-    /// Registers `ipa` in the signed library and installs it. `progress` reports
-    /// (percent 0...100, stage) while the tunnel path uploads.
-    ///
-    /// Returns a user-facing outcome line.
+    /// Registers `artifact` in the signed library and installs it.
     func install(signedIPA artifact: SignedIPAArtifact,
                  requireTunnel: Bool,
                  device: DeviceInstallPort?,
                  progress: @escaping (Int, String) -> Void) async throws -> String {
-        let state = AppState.shared
-        let ipa = artifact.url
+        let record = try upsertSignedRecord(
+            existingAppID: nil,
+            artifact: artifact,
+            requireTunnel: requireTunnel
+        )
+        return try await dispatchDelivery(
+            record: record,
+            artifact: artifact,
+            requireTunnel: requireTunnel,
+            device: device,
+            progress: progress
+        )
+    }
 
+    /// Updates an existing signed app record in-place and triggers an iOS in-place upgrade,
+    /// preserving the installed app's container data.
+    func installUpgrade(existingAppID: UUID,
+                        signedIPA artifact: SignedIPAArtifact,
+                        requireTunnel: Bool,
+                        device: DeviceInstallPort?,
+                        progress: @escaping (Int, String) -> Void) async throws -> String {
+        let record = try upsertSignedRecord(
+            existingAppID: existingAppID,
+            artifact: artifact,
+            requireTunnel: requireTunnel
+        )
+        return try await dispatchDelivery(
+            record: record,
+            artifact: artifact,
+            requireTunnel: requireTunnel,
+            device: device,
+            progress: progress
+        )
+    }
+
+    @discardableResult
+    func upsertSignedRecord(existingAppID: UUID?,
+                            artifact: SignedIPAArtifact,
+                            requireTunnel: Bool,
+                            state: AppState = .shared) throws -> SignedApp {
+        let ipa = artifact.url
         guard artifact.metadata.bundleID.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "") != .orderedSame else {
             throw SayoError("This install would replace KlyxSign itself.")
         }
         let fm = FileManager.default
-        // The attribute value is bridged from NSNumber; `as? Int64` does the
-        // conversion without naming the Objective-C type (legacy_objc_type).
         let size = (try? fm.attributesOfItem(atPath: ipa.path)[.size]) as? Int64 ?? 0
-        let viaAppleID = artifact.viaAppleID
-        let record = SignedApp(id: UUID(),
-                               libraryID: nil,
-                               name: artifact.metadata.displayName,
-                               bundleID: artifact.metadata.bundleID,
-                               version: artifact.metadata.version,
-                               certificateName: artifact.certificateName,
-                               signedAt: Date(),
-                               ipaFile: ipa.lastPathComponent,
-                               size: size,
-                               tweaks: [],
-                               viaAppleID: viaAppleID, certificateID: artifact.certificateID,
-                               localProvision: artifact.localProvision, validUntil: artifact.validUntil)
-        state.signed.insert(record, at: 0)
+        let resolvedID = existingAppID ?? UUID()
+        let existingIdx = state.signed.firstIndex { $0.id == resolvedID }
+        let existingRecord = existingIdx.map { state.signed[$0] }
+
+        if let oldRecord = existingRecord {
+            let oldURL = state.ipaURL(oldRecord)
+            if oldURL.standardizedFileURL != ipa.standardizedFileURL {
+                try? fm.removeItem(at: oldURL)
+            }
+        }
+
+        let mergedTweaks = artifact.appliedTweaks.isEmpty ? (existingRecord?.tweaks ?? []) : artifact.appliedTweaks
+        let record = SignedApp(
+            id: resolvedID,
+            libraryID: existingRecord?.libraryID,
+            name: artifact.metadata.displayName,
+            bundleID: artifact.metadata.bundleID,
+            version: artifact.metadata.version,
+            certificateName: artifact.certificateName,
+            signedAt: Date(),
+            ipaFile: ipa.lastPathComponent,
+            size: size,
+            tweaks: mergedTweaks,
+            viaAppleID: artifact.viaAppleID,
+            certificateID: artifact.certificateID,
+            localProvision: artifact.localProvision,
+            validUntil: artifact.validUntil,
+            container: existingRecord?.container
+        )
+
+        if let idx = existingIdx {
+            state.signed[idx] = record
+        } else {
+            state.signed.insert(record, at: 0)
+        }
         state.save()
 
         if artifact.localProvision {
             AppState.remindBeforeExpiry(record)
         }
 
-        // Profile type, not the enrollment method: an imported P12 can also
-        // have a free (LocalProvision) profile. Never silently try OTA for it.
+        let originalBundleID = artifact.originalBundleID.isEmpty
+            ? artifact.metadata.bundleID
+            : artifact.originalBundleID
+        let recipe = SavedAppSigningRecipe(
+            appID: record.id.uuidString,
+            originalSHA256Hex: artifact.originalSHA256Hex.isEmpty ? nil : artifact.originalSHA256Hex,
+            originalBundleID: originalBundleID,
+            effectiveBundleID: artifact.metadata.bundleID,
+            displayName: artifact.metadata.displayName,
+            overrides: artifact.overrides,
+            injectedTweaks: mergedTweaks,
+            targetMode: record.container == true ? .guestContainer : .springBoard,
+            requireTunnel: requireTunnel,
+            guestRelativePath: nil,
+            updatedAt: Date()
+        )
+        keptOriginals?.saveRecipe(recipe)
+        return record
+    }
+
+    private func dispatchDelivery(record: SignedApp,
+                                  artifact: SignedIPAArtifact,
+                                  requireTunnel: Bool,
+                                  device: DeviceInstallPort?,
+                                  progress: @escaping (Int, String) -> Void) async throws -> String {
+        let state = AppState.shared
+        let ipa = artifact.url
         let requiresPairing = requireTunnel || Installer.usesPairing(record, state: state)
         if requiresPairing {
-            try await installPairedArtifact(ipa, bundleID: artifact.metadata.bundleID,
-                                            version: artifact.metadata.version,
-                                            device: device, progress: progress)
+            try await installPairedArtifact(
+                ipa,
+                bundleID: artifact.metadata.bundleID,
+                version: artifact.metadata.version,
+                device: device,
+                progress: progress
+            )
             return "The device transport reported completion. Check the Home Screen and launch the app; this is not an installation receipt."
         }
 
-        let attempt = try journal.begin(bundleID: artifact.metadata.bundleID,
-                                        version: artifact.metadata.version,
-                                        ipaURL: ipa,
-                                        channel: .overTheAir)
+        let attempt = try journal.begin(
+            bundleID: artifact.metadata.bundleID,
+            version: artifact.metadata.version,
+            ipaURL: ipa,
+            channel: .overTheAir
+        )
         defer { journal.finishInMemory(attempt.id) }
-        // Over the air: false means iOS was asked to show its confirmation UI.
-        // The app cannot observe the user's decision or the OS install result.
         do {
             let handledByTunnel = try await Installer.install(record, state: state)
             try? journal.transition(attempt.id, to: handledByTunnel ? .transportReported : .awaitingUserConfirmation)
@@ -99,8 +175,12 @@ final class SpringBoardInstallService {
                                version: String,
                                device: DeviceInstallPort?,
                                progress: @escaping (Int, String) -> Void) async throws {
-        let attempt = try journal.begin(bundleID: bundleID, version: version,
-                                        ipaURL: ipa, channel: .pairedDevice)
+        let attempt = try journal.begin(
+            bundleID: bundleID,
+            version: version,
+            ipaURL: ipa,
+            channel: .pairedDevice
+        )
         defer { journal.finishInMemory(attempt.id) }
         try journal.transition(attempt.id, to: .devicePending)
         guard let device else {
@@ -119,7 +199,6 @@ final class SpringBoardInstallService {
                     try? journal.transition(attempt.id, to: .outcomeUnknown)
                 }
             } else {
-                // A thrown post-dispatch error is not proof the device did nothing.
                 try? journal.transition(attempt.id, to: .outcomeUnknown)
             }
             throw error

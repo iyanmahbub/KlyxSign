@@ -1,14 +1,12 @@
 //
-//  CertificatesView.swift
+//  EngineCertificatesScreen.swift
 //  KlyxSign/Features/Certificates
 //
-//  Certificate status row plus the vendored certificate manager.
-//
-//  Everything numeric comes from `CertificatePort`. The host type is `EngineCertificatesView`
-//  because the vendored manager it embeds is already called `CertificatesView` and both
-//  compile into one module.
+//  Certificate status header (live OCSP revocation checks, Trust Status Pills,
+//  and Expiry Countdown Pills) plus the embedded certificate manager screen.
 //
 
+import Foundation
 import SwiftUI
 
 struct EngineCertificatesView: View {
@@ -24,7 +22,10 @@ struct EngineCertificatesView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .top) { statusBar }
         }
-        .alert("Sync failed",
+        .task {
+            await deps.certificateTrust.refreshIfNeeded()
+        }
+        .alert("Certificate action failed",
                isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) { error = nil }
         } message: {
@@ -40,7 +41,7 @@ struct EngineCertificatesView: View {
 
     private var statusBar: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: mirrored ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle((mirrored ? SemanticColor.positive : .warning).color)
 
@@ -48,8 +49,24 @@ struct EngineCertificatesView: View {
                      ? "Container engine has a signing certificate"
                      : "Container engine has no certificate")
                     .font(.caption.weight(.semibold))
+                    .lineLimit(1)
 
                 Spacer()
+
+                Button {
+                    Task {
+                        _ = await deps.certificateTrust.checkAllCertificates(forceRefresh: true)
+                    }
+                } label: {
+                    if deps.certificateTrust.isChecking {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text("Check Revocation Now")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(deps.certificateTrust.isChecking || certificates.isEmpty)
 
                 Button(syncing ? "…" : "Sync") {
                     syncing = true
@@ -58,18 +75,23 @@ struct EngineCertificatesView: View {
                     if !ok { error = "The engines could not be given the current certificate." }
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
                 .disabled(syncing || certificates.isEmpty)
             }
 
             TimelineView(.periodic(from: .now, by: 60)) { timeline in
                 let current = deps.certificates.certificates()
-                    .filter { $0.expiresAt != nil }
                     .sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
                 if !current.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 7) {
+                        HStack(spacing: 8) {
                             ForEach(current) { certificate in
-                                CertificateExpiryPill(certificate: certificate, now: timeline.date)
+                                CertificateTrustSummaryCard(
+                                    certificate: certificate,
+                                    now: timeline.date
+                                ) {
+                                    deps.certificates.selectCertificate(certificate.id)
+                                }
                             }
                         }
                     }
@@ -107,21 +129,40 @@ struct EngineCertificatesView: View {
     }
 }
 
-private struct CertificateExpiryPill: View {
+private struct CertificateTrustSummaryCard: View {
     let certificate: CertificateSummary
     let now: Date
+    let onSelect: () -> Void
 
     var body: some View {
-        let remaining = max(0, (certificate.expiresAt ?? now).timeIntervalSince(now))
-        let days = Int(remaining / 86_400)
-        let hours = Int(remaining.truncatingRemainder(dividingBy: 86_400) / 3_600)
-        let title = remaining > 0 ? "Expires in \(days)d \(hours)h" : "Expired"
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: certificate.isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(certificate.isSelected ? Color.accentColor : .secondary)
+                    Text(certificate.nickname)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
 
-        Text("\(certificate.nickname) · \(title)")
-            .font(.caption2.weight(.semibold))
+                HStack(spacing: 5) {
+                    TrustStatusPill(status: certificate.trustStatus)
+                    if let expiresAt = certificate.expiresAt {
+                        ExpiryCountdownPill(expiresAt: expiresAt, now: now)
+                    }
+                }
+            }
             .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background((remaining > 0 ? SemanticColor.positive : .warning).color.opacity(0.12), in: Capsule())
-            .foregroundStyle((remaining > 0 ? SemanticColor.positive : .warning).color)
+            .padding(.vertical, 7)
+            .background(.background.opacity(0.85), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(certificate.isSelected ? Color.accentColor.opacity(0.6) : Color.secondary.opacity(0.2),
+                            lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
     }
 }

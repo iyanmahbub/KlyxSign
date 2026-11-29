@@ -47,6 +47,11 @@ struct InstallRoutingSheet: View {
         NavigationStack {
             List {
                 appSummarySection
+                if deviceRoute {
+                    SigningIdentityPickerSection(disabled: running) {
+                        Task { await reloadPreflight() }
+                    }
+                }
                 preflightSection
                 deliverySection
                 capabilitiesSection
@@ -69,6 +74,7 @@ struct InstallRoutingSheet: View {
                 }
             }
             .task {
+                await deps.certificateTrust.refreshIfNeeded()
                 await loadPreflightIfNeeded()
             }
         }
@@ -230,6 +236,10 @@ struct InstallRoutingSheet: View {
 
     private func loadPreflightIfNeeded() async {
         guard preflight == nil, plan.preflight == nil else { return }
+        await reloadPreflight()
+    }
+
+    private func reloadPreflight() async {
         loadingPreflight = true
         defer { loadingPreflight = false }
         preflight = try? await deps.ipaPreflight.audit(ipa: plan.input)

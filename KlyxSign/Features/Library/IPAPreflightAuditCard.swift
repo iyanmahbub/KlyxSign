@@ -140,20 +140,12 @@ struct IPAPreflightAuditCard: View {
 
                 if let expiresAt = compat.expiresAt {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
-                        let countdown = CertificateCompatibilityReport.countdownString(
-                            until: expiresAt,
-                            now: context.date
-                        )
                         HStack {
                             Text("Expiration")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            StatusPill(
-                                title: countdown,
-                                systemImage: compat.isExpired ? "xmark.circle" : "clock",
-                                tint: compat.isExpired ? .critical : .positive
-                            )
+                            ExpiryCountdownPill(expiresAt: expiresAt, now: context.date)
                         }
                     }
                 }

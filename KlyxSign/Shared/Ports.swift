@@ -42,14 +42,107 @@ struct GuestAppSummary: Identifiable, Hashable {
     var tweaksEnabled: Bool
 }
 
+/// Live certificate revocation / validity status from OCSP & X.509 inspection.
+enum OCSPCertificateStatus: Codable, Equatable, Hashable, Sendable {
+    case valid
+    case revoked(reason: Date?)
+    case expired
+    case unknown(diagnostic: String)
+
+    var pillTitle: String {
+        switch self {
+        case .valid: return "Valid"
+        case .revoked: return "Revoked"
+        case .expired: return "Expired"
+        case .unknown: return "Unverified"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .valid: return "checkmark.seal.fill"
+        case .revoked: return "xmark.octagon.fill"
+        case .expired: return "clock.badge.xmark"
+        case .unknown: return "questionmark.shield"
+        }
+    }
+
+    var isTrustedForSigning: Bool {
+        switch self {
+        case .valid, .unknown: return true
+        case .revoked, .expired: return false
+        }
+    }
+
+    var detailText: String {
+        switch self {
+        case .valid:
+            return "Verified active via Apple OCSP responder."
+        case .revoked(let revokedDate):
+            if let revokedDate {
+                return "Revoked by Apple (\(revokedDate.formatted(date: .abbreviated, time: .shortened)))."
+            }
+            return "Revoked by Apple."
+        case .expired:
+            return "Certificate or profile validity period has ended."
+        case .unknown(let diagnostic):
+            let trimmed = diagnostic.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Revocation status has not been verified yet." : trimmed
+        }
+    }
+}
+
+enum ExpiryUrgency: String, Codable, Equatable, Hashable, Sendable {
+    case healthy
+    case expiringSoon
+    case expired
+}
+
+struct ExpiryCountdown: Equatable, Hashable, Sendable {
+    var text: String
+    var urgency: ExpiryUrgency
+
+    static func evaluate(until expiresAt: Date, now: Date = Date()) -> ExpiryCountdown {
+        let remaining = expiresAt.timeIntervalSince(now)
+        guard remaining > 0 else {
+            return ExpiryCountdown(text: "Expired", urgency: .expired)
+        }
+        let totalMinutes = Int(remaining / 60)
+        let days = totalMinutes / (24 * 60)
+        let hours = (totalMinutes % (24 * 60)) / 60
+        let minutes = totalMinutes % 60
+        if days > 0 {
+            return ExpiryCountdown(text: "\(days)d \(hours)h left", urgency: .healthy)
+        }
+        if hours > 0 {
+            return ExpiryCountdown(text: "\(hours)h left", urgency: .expiringSoon)
+        }
+        return ExpiryCountdown(text: "\(max(1, minutes))m left", urgency: .expiringSoon)
+    }
+}
+
+struct CertificateTrustSnapshot: Identifiable, Equatable, Hashable, Sendable {
+    var certificateID: String
+    var status: OCSPCertificateStatus
+    var responderURL: String?
+    var checkedAt: Date?
+
+    var id: String { certificateID }
+}
+
 /// A signing certificate the user has imported or created.
 struct CertificateSummary: Identifiable, Hashable {
     var id: String
     var nickname: String
+    var teamName: String = ""
+    var serialNumber: String = ""
     var expiresAt: Date?
     var daysLeft: Int?
     /// True when the container engines can see this certificate (CertificateSyncService).
     var isMirroredToEngines: Bool
+    var isSelected: Bool = false
+    var trustStatus: OCSPCertificateStatus = .unknown(diagnostic: "Not checked yet")
+    var lastCheckedAt: Date?
 
     var isExpired: Bool {
         if let expiresAt { return expiresAt <= Date() }
@@ -183,6 +276,25 @@ struct SignedAppSummary: Identifiable, Hashable {
     var bundleID: String
     var version: String
     var signedAt: Date?
+    var expiresAt: Date?
+    var certificateID: String?
+    var certificateName: String = ""
+    var trustStatus: OCSPCertificateStatus = .unknown(diagnostic: "Not checked yet")
+    var isContainerApp: Bool = false
+    var hasKeptOriginal: Bool = false
+    var overrides: SigningOverrides = .none
+    var tweaks: [String] = []
+
+    func isExpiringOrUntrusted(withinHours: Int = 72, now: Date = Date()) -> Bool {
+        switch trustStatus {
+        case .revoked, .expired:
+            return true
+        case .valid, .unknown:
+            break
+        }
+        guard let expiresAt else { return false }
+        return expiresAt.timeIntervalSince(now) <= TimeInterval(withinHours * 3600)
+    }
 }
 
 /// What an app bundle's Info.plist says it is. The ecosystem calls this "looking
@@ -370,15 +482,7 @@ struct CertificateCompatibilityReport: Hashable {
     }
 
     static func countdownString(until date: Date, now: Date = Date()) -> String {
-        let remaining = date.timeIntervalSince(now)
-        guard remaining > 0 else { return "Expired" }
-        let totalMinutes = Int(remaining / 60)
-        let days = totalMinutes / (24 * 60)
-        let hours = (totalMinutes % (24 * 60)) / 60
-        let minutes = totalMinutes % 60
-        if days > 0 { return "\(days)d \(hours)h left" }
-        if hours > 0 { return "\(hours)h \(minutes)m left" }
-        return "\(max(1, minutes))m left"
+        ExpiryCountdown.evaluate(until: date, now: now).text
     }
 
     var status: PreflightStatus {
@@ -639,6 +743,152 @@ struct AnisetteHealthReport: Equatable, Hashable {
     var statusLabel: String { isReachable ? "Reachable" : "Unreachable" }
 }
 
+// MARK: - Keep-Original IPA Cache & 1-Tap In-Place Refresh
+
+struct KeptOriginalsSettings: Codable, Equatable, Hashable, Sendable {
+    static let defaultCapBytes: Int64 = 1_500_000_000
+    static let capPresets: [Int64] = [
+        500_000_000,
+        1_500_000_000,
+        3_000_000_000,
+        5_000_000_000,
+        10_000_000_000
+    ]
+
+    var keepOriginalIPAs: Bool = true
+    var keptOriginalsStorageCapBytes: Int64 = KeptOriginalsSettings.defaultCapBytes
+
+    static func formatBytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file)
+    }
+}
+
+struct KeptOriginalEntry: Codable, Identifiable, Equatable, Hashable, Sendable {
+    var id: UUID
+    var bundleID: String
+    var displayName: String
+    var version: String
+    var fileName: String
+    var sha256Hex: String
+    var sizeBytes: Int64
+    var createdAt: Date
+    var lastAccessedAt: Date
+    var isPinned: Bool
+
+    var formattedSize: String {
+        KeptOriginalsSettings.formatBytes(sizeBytes)
+    }
+}
+
+struct KeptOriginalsUsageSummary: Equatable, Hashable, Sendable {
+    var keepOriginalIPAs: Bool
+    var usedBytes: Int64
+    var capBytes: Int64
+    var itemCount: Int
+    var pinnedCount: Int
+
+    var usageFraction: Double {
+        guard capBytes > 0 else { return 0 }
+        return min(1.0, max(0.0, Double(usedBytes) / Double(capBytes)))
+    }
+
+    var formattedUsed: String {
+        KeptOriginalsSettings.formatBytes(usedBytes)
+    }
+
+    var formattedCap: String {
+        KeptOriginalsSettings.formatBytes(capBytes)
+    }
+}
+
+enum RefreshTargetMode: String, Codable, Equatable, Hashable, Sendable {
+    case springBoard
+    case guestContainer
+
+    var title: String {
+        self == .guestContainer ? "Container" : "Home Screen"
+    }
+}
+
+struct SavedAppSigningRecipe: Codable, Equatable, Hashable, Sendable {
+    var appID: String
+    var originalSHA256Hex: String?
+    var originalBundleID: String
+    var effectiveBundleID: String
+    var displayName: String
+    var overrides: SigningOverrides
+    var injectedTweaks: [String]
+    var targetMode: RefreshTargetMode
+    var requireTunnel: Bool
+    var guestRelativePath: String?
+    var updatedAt: Date
+}
+
+struct AppRefreshResult: Equatable, Hashable {
+    var appID: String
+    var displayName: String
+    var bundleID: String
+    var targetMode: RefreshTargetMode
+    var certificateName: String
+    var validUntil: Date?
+    var appliedOverrides: SigningOverrides
+    var appliedTweaks: [String]
+    var outcomeMessage: String
+}
+
+struct BatchRefreshReport: Equatable, Hashable {
+    var attempted: Int
+    var refreshed: Int
+    var missingOriginals: [String]
+    var failures: [String]
+
+    var summary: String {
+        if attempted == 0 {
+            return "No signed apps are currently expiring or untrusted."
+        }
+        var parts = ["\(refreshed) of \(attempted) refreshed"]
+        if !missingOriginals.isEmpty {
+            parts.append("\(missingOriginals.count) need original IPA")
+        }
+        if !failures.isEmpty {
+            parts.append("\(failures.count) failed")
+        }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+}
+
+enum AppRefreshError: LocalizedError, Equatable {
+    case appNotFound(String)
+    case originalMissing(appID: String, appName: String, bundleID: String)
+    case originalCorrupted(appID: String, appName: String, bundleID: String)
+    case noActiveIdentity(String)
+    case bundleIDMismatch(expected: String, actual: String)
+
+    var needsIPAPick: Bool {
+        switch self {
+        case .originalMissing, .originalCorrupted:
+            return true
+        case .appNotFound, .noActiveIdentity, .bundleIDMismatch:
+            return false
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .appNotFound(let appID):
+            return "No signed or container app found for \(appID)."
+        case .originalMissing(_, let appName, _):
+            return "The original IPA for \(appName) is not in Kept Originals (it may have been evicted or cleared). Choose the original IPA from Files to refresh."
+        case .originalCorrupted(_, let appName, _):
+            return "The cached original IPA for \(appName) failed SHA-256 verification and was removed. Choose a clean IPA from Files to refresh."
+        case .noActiveIdentity(let reason):
+            return reason
+        case .bundleIDMismatch(let expected, let actual):
+            return "The selected IPA (\(actual)) does not match \(expected)."
+        }
+    }
+}
+
 // MARK: - Capability ports
 
 /// Identifies the exact input bytes displayed for review. The SHA-256 is a
@@ -654,15 +904,24 @@ struct ArchiveSignRequest {
     let expectedBundleID: String
     let certificateID: UUID
     var overrides: SigningOverrides
+    var customBundleID: String?
+    var injectedTweaks: [URL]
+    var targetContainer: Bool
 
     init(input: ReviewedIPA,
          expectedBundleID: String,
          certificateID: UUID,
-         overrides: SigningOverrides = .none) {
+         overrides: SigningOverrides = .none,
+         customBundleID: String? = nil,
+         injectedTweaks: [URL] = [],
+         targetContainer: Bool = false) {
         self.input = input
         self.expectedBundleID = expectedBundleID
         self.certificateID = certificateID
         self.overrides = overrides
+        self.customBundleID = customBundleID
+        self.injectedTweaks = injectedTweaks
+        self.targetContainer = targetContainer
     }
 }
 
@@ -674,6 +933,10 @@ struct SignedIPAArtifact {
     let viaAppleID: Bool
     let localProvision: Bool
     let validUntil: Date
+    var originalSHA256Hex: String = ""
+    var originalBundleID: String = ""
+    var overrides: SigningOverrides = .none
+    var appliedTweaks: [String] = []
 }
 
 @MainActor
@@ -948,10 +1211,50 @@ protocol CredentialHandoffPort: AnyObject {
 /// Certificate lifecycle. Implemented by `CertificateService`.
 protocol CertificatePort: AnyObject {
     func certificates() -> [CertificateSummary]
+    func selectCertificate(_ id: String)
     func refresh() async -> RenewalReport
     /// Mirrors the current certificate into the shared suite the engines read.
     @discardableResult
     func syncToEngines() -> Bool
+}
+
+/// Live OCSP revocation verification and brief result caching. Implemented by `OCSPChecker`.
+@MainActor
+protocol CertificateTrustPort: AnyObject {
+    var isChecking: Bool { get }
+    var onChange: (() -> Void)? { get set }
+    func cachedStatus(for certificateID: String) -> OCSPCertificateStatus
+    func snapshot(for certificateID: String) -> CertificateTrustSnapshot
+    func checkCertificate(_ certificateID: String, forceRefresh: Bool) async -> OCSPCertificateStatus
+    func checkAllCertificates(forceRefresh: Bool) async -> [String: OCSPCertificateStatus]
+    func refreshIfNeeded() async
+}
+
+/// Immutable cache of original imported IPAs with SHA-256 verification and LRU eviction.
+/// Implemented by `KeptOriginalsStore`.
+@MainActor
+protocol KeptOriginalsPort: AnyObject {
+    var keepOriginalIPAs: Bool { get set }
+    var keptOriginalsStorageCapBytes: Int64 { get set }
+    var settings: KeptOriginalsSettings { get }
+    var onChange: (() -> Void)? { get set }
+    func updateSettings(_ settings: KeptOriginalsSettings)
+    func entries() -> [KeptOriginalEntry]
+    func usageSummary() -> KeptOriginalsUsageSummary
+    func setPinned(_ pinned: Bool, id: UUID)
+    func clearKeptOriginals()
+}
+
+/// 1-Tap In-Place Refresh for signed apps and guest container entries.
+/// Implemented by `AppRefreshService`.
+@MainActor
+protocol AppRefreshPort: AnyObject {
+    var isRefreshing: Bool { get }
+    var refreshingAppID: String? { get }
+    var onChange: (() -> Void)? { get set }
+    func refreshSignedApp(appID: String) async throws -> AppRefreshResult
+    func refreshSignedApp(appID: String, suppliedIPA: URL) async throws -> AppRefreshResult
+    func refreshAllExpiring() async -> BatchRefreshReport
 }
 
 /// Signed-app library. Implemented by `LibraryService`.
@@ -1026,4 +1329,6 @@ protocol ScreenFactoryPort: AnyObject {
     func signingSettingsScreen() -> AnyView
     /// Presents the system Files picker and returns only selected URLs to the feature.
     func credentialFilePicker(onPicked: @escaping ([URL]) -> Void) -> AnyView
+    /// Presents the system Files picker filtered to .ipa / .tipa archives.
+    func ipaFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView
 }

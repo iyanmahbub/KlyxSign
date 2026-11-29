@@ -3,11 +3,8 @@
 //  KlyxSign
 //
 //  `ContainerRuntimePort` implementation: the adapter between the feature layer and
-//  LiveContainer's guest-execution models.
-//
-//  Reads go through `DataManager.shared.model` (the shared state the vendored app-list
-//  view also renders). Writes go through `LCAppInfo`, whose -save persists to the
-//  guest's LCAppInfo.plist, which LCBootstrap reads at launch.
+//  LiveContainer's guest-execution models, including kept-original caching and
+//  in-place guest bundle updates that preserve `LCAppInfo.plist` / container data.
 //
 
 import Foundation
@@ -17,15 +14,18 @@ final class ContainerRuntimeService: ContainerRuntimePort {
 
     private let safeMode: SafeModePort
     private let inbox: URL
-    /// The launch delegate `runApp` consults for JIT/multitask prompts. Held here
-    /// (a plain delegate protocol, so nothing else keeps it alive).
+    private let keptOriginals: KeptOriginalsStore?
+    /// The launch delegate `runApp` consults for JIT/multitask prompts.
     private let guestDelegate = GuestLaunchDelegate()
     /// Set by `stopAll()`, surfaced in the UI so the limitation is visible.
     private(set) var lastStopNote: String?
 
-    init(safeMode: SafeModePort, inbox: URL = KlyxPaths.inbox) {
+    init(safeMode: SafeModePort,
+         inbox: URL = KlyxPaths.inbox,
+         keptOriginals: KeptOriginalsStore? = nil) {
         self.safeMode = safeMode
         self.inbox = inbox
+        self.keptOriginals = keptOriginals
     }
 
     // MARK: - Guests
@@ -53,36 +53,24 @@ final class ContainerRuntimeService: ContainerRuntimePort {
             throw ContainerError.guestNotFound(id)
         }
 
-        // The delegate answers the JIT and multitask prompts `runApp` raises;
-        // with a nil delegate the multitask path aborts silently (LCAppModel
-        // guards on the delegate's answer) and JIT is never requested.
         app.delegate = guestDelegate
 
         let bundleID = app.appInfo.relativeBundlePath ?? id
-        // Recorded *before* the hand-off: if the process dies during the hand-off the
-        // record stays, and SafeModeGuard escalates on the next start.
         safeMode.noteLaunch(bundleID: bundleID, guestName: app.appInfo.displayName() ?? bundleID)
 
         try await app.runApp(multitask: nil)
 
-        // The hand-off returned. Whether the guest itself then stays alive is not
-        // observable from here; see the note at the top of SafeModeGuard.
         safeMode.noteHealthy(bundleID: bundleID)
     }
 
     func stopAll() {
-        // LiveContainer exposes no "kill every guest": guests are separate processes that
-        // KlyxSign hands control to, and a host cannot terminate another app. Reported
-        // honestly instead of pretending to stop them.
         lastStopNote = "Guest apps run as separate processes and cannot be terminated from "
             + "the host. Close them from the app switcher."
     }
 
-    // MARK: - Import
+    // MARK: - Import & In-Place Guest Refresh
 
     func importIPA(from picked: URL) async throws -> URL {
-        // The picked URL is security-scoped; the scope must be closed here so no
-        // caller above this layer has to know that.
         let scoped = picked.startAccessingSecurityScopedResource()
         defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
 
@@ -96,17 +84,14 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         return destination
     }
 
-    /// Installs an IPA as a container guest: unpacks to scratch space, copies the
-    /// .app under the guest roots and registers it with the shared model, so the
-    /// very next `guests()` / `launch(_:)` sees it. This is what "Add to
-    /// Containers" promises — no SpringBoard install, no provisioning profile.
+    /// Installs an IPA as a container guest and caches its unmodified original IPA
+    /// in `keptOriginals/` when enabled.
     func importGuest(from input: ReviewedIPA) async throws -> GuestAppSummary {
-
         let work = KlyxPaths.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
         let tree = work.appendingPathComponent("guest", isDirectory: true)
-        let appBundle = try await Task.detached(priority: .userInitiated) {
+        let (appBundle, report) = try await Task.detached(priority: .userInitiated) {
             _ = try ArchiveSnapshot.extract(input.url, into: tree, expected: input.sha256)
             let app = try SmartInstallRouter.rootApp(in: tree)
             let preflight = try IPAPreflightService.inspectAppBundle(app, packageSizeBytes: 0, selection: nil)
@@ -116,10 +101,110 @@ final class ContainerRuntimeService: ContainerRuntimePort {
                     cryptIDs: preflight.encryption.cryptIDs
                 )
             }
-            return app
+            return (app, preflight)
         }.value
         try Task.checkCancellation()
-        return try register(appBundle: appBundle)
+        let summary = try register(appBundle: appBundle)
+
+        let cached = keptOriginals?.storeOriginalIfEnabled(
+            from: input.url,
+            bundleID: summary.bundleID,
+            displayName: summary.displayName,
+            version: report.version
+        )
+        let shaHex = cached?.sha256Hex ?? KeptOriginalsStore.hexString(from: input.sha256)
+        let recipe = SavedAppSigningRecipe(
+            appID: "guest:\(summary.id)",
+            originalSHA256Hex: shaHex,
+            originalBundleID: summary.bundleID,
+            effectiveBundleID: summary.bundleID,
+            displayName: summary.displayName,
+            overrides: .none,
+            injectedTweaks: [],
+            targetMode: .guestContainer,
+            requireTunnel: false,
+            guestRelativePath: summary.id,
+            updatedAt: Date()
+        )
+        keptOriginals?.saveRecipe(recipe)
+        return summary
+    }
+
+    /// Updates an existing guest container `.app` bundle in-place from `input` while
+    /// preserving `LCAppInfo.plist` (`dataUUID`, container assignments, and tweak flags).
+    func upgradeGuestInPlace(guestIdentifier: String,
+                             from input: ReviewedIPA,
+                             overrides: SigningOverrides) async throws -> GuestAppSummary {
+        let model = DataManager.shared.model
+        guard let existingIdx = model.apps.firstIndex(where: {
+            $0.appInfo.relativeBundlePath == guestIdentifier
+                || $0.appInfo.bundleIdentifier() == guestIdentifier
+                || ("guest:" + ($0.appInfo.relativeBundlePath ?? "")) == guestIdentifier
+        }) else {
+            throw ContainerError.guestNotFound(guestIdentifier)
+        }
+
+        let work = KlyxPaths.work.appendingPathComponent("guest-refresh-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+
+        let preparedApp = try await Task.detached(priority: .userInitiated) {
+            let copy = try WorkingCopyStripper.prepareWorkingCopy(
+                from: input.url,
+                into: work,
+                overrides: overrides,
+                expectedSHA256: input.sha256
+            )
+            let preflight = try IPAPreflightService.inspectAppBundle(
+                copy.appBundle,
+                packageSizeBytes: 0,
+                selection: nil
+            )
+            if preflight.encryption.isEncrypted {
+                throw SigningRecoveryError.encryptedBinary(
+                    executableName: preflight.encryption.executableName,
+                    cryptIDs: preflight.encryption.cryptIDs
+                )
+            }
+            return copy.appBundle
+        }.value
+
+        let fm = FileManager.default
+        let targetModel = model.apps[existingIdx]
+        let relativeName = targetModel.appInfo.relativeBundlePath ?? preparedApp.lastPathComponent
+        let destination = LCPath.bundlePath.appendingPathComponent(relativeName)
+        let savedInfoPlistURL = destination.appendingPathComponent("LCAppInfo.plist")
+        let savedInfoData = try? Data(contentsOf: savedInfoPlistURL)
+
+        let backupURL = work.appendingPathComponent("previous-guest.app", isDirectory: true)
+        if fm.fileExists(atPath: destination.path) {
+            try fm.moveItem(at: destination, to: backupURL)
+        }
+        do {
+            try fm.moveItem(at: preparedApp, to: destination)
+            if let savedInfoData {
+                try savedInfoData.write(to: savedInfoPlistURL, options: .atomic)
+            }
+            guard let refreshedInfo = LCAppInfo(bundlePath: destination.path) else {
+                throw ContainerError.importFailed("The refreshed guest bundle could not be read.")
+            }
+            refreshedInfo.relativeBundlePath = relativeName
+            refreshedInfo.save()
+            model.apps[existingIdx] = LCAppModel(appInfo: refreshedInfo)
+            return GuestAppSummary(
+                id: relativeName,
+                bundleID: refreshedInfo.bundleIdentifier() ?? "",
+                displayName: refreshedInfo.displayName() ?? relativeName,
+                isRunning: false,
+                tweaksEnabled: !(refreshedInfo.dontLoadTweakLoader || refreshedInfo.dontInjectTweakLoader)
+            )
+        } catch {
+            try? fm.removeItem(at: destination)
+            if fm.fileExists(atPath: backupURL.path) {
+                try? fm.moveItem(at: backupURL, to: destination)
+            }
+            throw error
+        }
     }
 
     private func register(appBundle: URL) throws -> GuestAppSummary {
@@ -127,8 +212,6 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         let root = LCPath.bundlePath
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
 
-        // The guest's directory name is its relative bundle path; keep the .app's
-        // own name and only disambiguate on collision.
         var name = appBundle.lastPathComponent
         var destination = root.appendingPathComponent(name)
         var suffix = 2
@@ -138,8 +221,6 @@ final class ContainerRuntimeService: ContainerRuntimePort {
             suffix += 1
         }
         do {
-            // Both locations are in the app sandbox. Publish a complete tree when
-            // the guest root is on the same volume, without an observable half-copy.
             try fm.moveItem(at: appBundle, to: destination)
         } catch {
             throw ContainerError.importFailed(error.localizedDescription)

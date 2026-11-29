@@ -3,11 +3,16 @@ import Foundation
 /// The confirmed IPA route uses the same identity, profile and SayoCore API as
 /// the signer UI, not the legacy ZSigner defaults contract used by LCUtils.
 @MainActor
-final class SigningEngineService: ObservableObject, SigningEnginePort {
+final class SigningEngineService: SigningEnginePort, ObservableObject {
     @Published private(set) var state: SigningState = .idle
     var onProgress: ((Double) -> Void)?
     private let profiles = SelectedSigningProfile()
+    private let keptOriginals: KeptOriginalsStore?
     private var active: UUID?
+
+    init(keptOriginals: KeptOriginalsStore? = nil) {
+        self.keptOriginals = keptOriginals
+    }
 
     var selectedID: UUID? { profiles.selected?.id }
     var isReady: Bool { selectedID != nil }
@@ -64,27 +69,119 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
                 self.onProgress?(fraction)
             }
         }
+        let execContext = SigningExecutionContext(
+            request: request,
+            prepared: prepared,
+            input: input,
+            context: context,
+            work: work,
+            staged: staged,
+            notify: notify
+        )
+        let metadata = try await Self.executeSigningWork(execContext)
+        try Task.checkCancellation()
+        let url = KlyxPaths.signed.appendingPathComponent(job.uuidString + ".ipa")
+        try fm.moveItem(at: staged, to: url)
+
+        let cachedOriginal = keptOriginals?.storeOriginalIfEnabled(
+            from: request.input.url,
+            bundleID: input.plan.bundleID,
+            displayName: metadata.displayName,
+            version: metadata.version
+        )
+        let sha256Hex = cachedOriginal?.sha256Hex ?? KeptOriginalsStore.hexString(from: request.input.sha256)
+
+        return SignedIPAArtifact(
+            url: url,
+            metadata: metadata,
+            certificateID: context.certificate.id,
+            certificateName: context.certificate.nickname,
+            viaAppleID: context.certificate.fromAppleID,
+            localProvision: context.localProvision,
+            validUntil: context.validUntil,
+            originalSHA256Hex: sha256Hex,
+            originalBundleID: input.plan.bundleID,
+            overrides: request.overrides,
+            appliedTweaks: request.injectedTweaks.map(\.lastPathComponent)
+        )
+    }
+
+    nonisolated private static func executeSigningWork(_ exec: SigningExecutionContext) async throws -> IPAMetadataSummary {
+        let request = exec.request
+        let prepared = exec.prepared
+        let input = exec.input
+        let context = exec.context
+        let work = exec.work
+        let staged = exec.staged
+        let notify = exec.notify
         let entitlementsOverride = prepared.stripResult.overrideEntitlementsURL
-        let metadata = try await Task.detached(priority: .userInitiated) {
+        let tweakURLs = request.injectedTweaks
+        let targetContainer = request.targetContainer
+        let hookCandidate = resolveHookFramework()
+
+        return try await Task.detached(priority: .userInitiated) {
             var options = SayoCore.SignOptions()
             options.bundleID = context.bundleID
             options.compression = context.compression
             options.entitlements = entitlementsOverride
+            options.container = targetContainer
+
+            var additionalFrameworks = Set<String>()
+            for tweak in tweakURLs {
+                if tweak.pathExtension.lowercased() == "deb" {
+                    let debDir = work.appendingPathComponent("deb-\(UUID().uuidString)", isDirectory: true)
+                    options.injections += try SayoCore.extractDeb(tweak, to: debDir)
+                } else {
+                    options.injections.append(tweak)
+                }
+            }
+            if !options.injections.isEmpty, let hook = hookCandidate {
+                options.hookFramework = hook
+                additionalFrameworks.insert("Frameworks/\(hook.lastPathComponent)")
+            }
+            if targetContainer {
+                let infoData = try Data(contentsOf: input.app.appendingPathComponent("Info.plist"))
+                guard let info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
+                      let exeName = info["CFBundleExecutable"] as? String,
+                      sayo_macho_make_dylib(input.app.appendingPathComponent(exeName).path) == 0 else {
+                    throw SayoError.last("Cannot prepare the app to run inside KlyxSign.")
+                }
+            }
+
             try SayoCore.signApp(app: input.app, profile: context.profile, identity: context.identity, options: options) { fraction, _ in
                 notify(fraction)
             }
-            // Keep the entire input layout, not just Payload. Verify the archive
-            // itself in a fresh tree before publishing it to the signed library.
             try SayoCore.zip(prepared.tree, to: staged, level: context.compression)
             let check = work.appendingPathComponent("check", isDirectory: true)
             try SayoCore.unzip(staged, to: check)
-            return try RoutedArchive(extracted: check).checkOutput(against: input, id: context.bundleID, profile: context.profile)
+            return try RoutedArchive(extracted: check).checkOutput(
+                against: input,
+                id: context.bundleID,
+                profile: context.profile,
+                additionalFrameworks: additionalFrameworks
+            )
         }.value
-        try Task.checkCancellation()
-        let url = KlyxPaths.signed.appendingPathComponent(job.uuidString + ".ipa")
-        try fm.moveItem(at: staged, to: url)
-        return SignedIPAArtifact(url: url, metadata: metadata, certificateID: context.certificate.id,
-                                 certificateName: context.certificate.nickname, viaAppleID: context.certificate.fromAppleID,
-                                 localProvision: context.localProvision, validUntil: context.validUntil)
     }
+
+    nonisolated private static func resolveHookFramework() -> URL? {
+        guard let frameworksURL = Bundle.main.privateFrameworksURL else { return nil }
+        let fm = FileManager.default
+        for candidateName in ["CydiaSubstrate.framework", "KlyxSubstrate.framework"] {
+            let url = frameworksURL.appendingPathComponent(candidateName)
+            if fm.fileExists(atPath: url.path) {
+                return url
+            }
+        }
+        return nil
+    }
+}
+
+private struct SigningExecutionContext {
+    let request: ArchiveSignRequest
+    let prepared: PreparedWorkingCopy
+    let input: RoutedArchive
+    let context: ArchiveSigningContext
+    let work: URL
+    let staged: URL
+    let notify: (Double) -> Void
 }
