@@ -184,36 +184,6 @@ struct SourcesTab: View {
         }
     }
 
-    private func sparkline(files: [LANReceivedFile]) -> some View {
-        let sample = files.prefix(16).reversed().map(\.sizeBytes)
-        let peak = max(1, sample.max() ?? 1)
-        return HStack(alignment: .bottom, spacing: 3) {
-            ForEach(Array(sample.enumerated()), id: \.offset) { _, bytes in
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.35 + 0.65 * Double(bytes) / Double(peak)))
-                    .frame(height: max(3, CGFloat(bytes) / CGFloat(peak) * 34))
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .frame(height: 36)
-        .accessibilityHidden(true)
-    }
-
-    private func byteCount(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
-
-    private func icon(for kind: LANFileKind) -> String {
-        switch kind {
-        case .ipa: return "shippingbox"
-        case .deb: return "cube.box.fill"
-        case .dylib: return "wrench.and.screwdriver"
-        case .p12: return "key.fill"
-        case .mobileprovision: return "doc.badge.gearshape"
-        case .other: return "doc"
-        }
-    }
-
     // MARK: - Add source
 
     private var addSourceCard: some View {
@@ -388,24 +358,6 @@ struct SourcesTab: View {
         }
     }
 
-    private func dotColor(_ source: CatalogSourceHealth) -> Color {
-        guard source.isEnabled else { return .secondary }
-        switch source.status {
-        case .healthy: return .green
-        case .degraded: return .orange
-        case .unreachable: return .red
-        }
-    }
-
-    private func statusColor(_ source: CatalogSourceHealth) -> Color {
-        guard source.isEnabled else { return .secondary }
-        switch source.status {
-        case .healthy: return .green
-        case .degraded: return .orange
-        case .unreachable: return .red
-        }
-    }
-
     // MARK: - Update rules (skip / pin)
 
     private var updateRulesCard: some View {
@@ -494,26 +446,52 @@ struct SourcesTab: View {
     }
 }
 
-/// Renders a `QRCodeMatrix` with plain SwiftUI rectangles (no CoreImage in Features).
-private struct QRMatrixView: View {
-    let matrix: QRCodeMatrix
-
-    var body: some View {
-        Canvas { context, size in
-            let modules = matrix.modules
-            guard !modules.isEmpty else { return }
-            let cell = size.width / CGFloat(modules.count)
-            for (rowIndex, row) in modules.enumerated() {
-                for (colIndex, value) in row.enumerated() where value {
-                    let rect = CGRect(x: CGFloat(colIndex) * cell,
-                                      y: CGFloat(rowIndex) * cell,
-                                      width: cell + 0.5,
-                                      height: cell + 0.5)
-                    context.fill(Path(rect), with: .color(.black))
-                }
+private extension SourcesTab {
+    private func sparkline(files: [LANReceivedFile]) -> some View {
+        let sample = files.prefix(16).reversed().map(\.sizeBytes)
+        let peak = max(1, sample.max() ?? 1)
+        return HStack(alignment: .bottom, spacing: 3) {
+            ForEach(Array(sample.enumerated()), id: \.offset) { _, bytes in
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.35 + 0.65 * Double(bytes) / Double(peak)))
+                    .frame(height: max(3, CGFloat(bytes) / CGFloat(peak) * 34))
+                    .frame(maxWidth: .infinity)
             }
         }
-        .background(Color.white)
+        .frame(height: 36)
         .accessibilityHidden(true)
+    }
+
+    private func byteCount(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private func icon(for kind: LANFileKind) -> String {
+        switch kind {
+        case .ipa: return "shippingbox"
+        case .deb: return "cube.box.fill"
+        case .dylib: return "wrench.and.screwdriver"
+        case .p12: return "key.fill"
+        case .mobileprovision: return "doc.badge.gearshape"
+        case .other: return "doc"
+        }
+    }
+
+    private func dotColor(_ source: CatalogSourceHealth) -> Color {
+        guard source.isEnabled else { return .secondary }
+        switch source.status {
+        case .healthy: return .green
+        case .degraded: return .orange
+        case .unreachable: return .red
+        }
+    }
+
+    private func statusColor(_ source: CatalogSourceHealth) -> Color {
+        guard source.isEnabled else { return .secondary }
+        switch source.status {
+        case .healthy: return .green
+        case .degraded: return .orange
+        case .unreachable: return .red
+        }
     }
 }

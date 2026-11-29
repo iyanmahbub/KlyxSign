@@ -156,8 +156,8 @@ struct KlyxPulseHeader: View {
                 let width = size.width / CGFloat(bars)
                 for index in 0..<bars {
                     let x = (CGFloat(index) + 0.5) * width
-                    let t = Double(index) * 0.45 + phase * (intensity > 0.05 ? 6.5 : 1.6)
-                    let carrier = sin(t) * 0.6 + sin(t * 2.7 + 1.3) * 0.4
+                    let wave = Double(index) * 0.45 + phase * (intensity > 0.05 ? 6.5 : 1.6)
+                    let carrier = sin(wave) * 0.6 + sin(wave * 2.7 + 1.3) * 0.4
                     let envelope = 0.25 + 0.75 * intensity
                     let half = max(2.5, (CGFloat(carrier) * 0.5 + 0.5) * envelope * (size.height / 2))
                     let rect = CGRect(x: x - width * 0.32,
@@ -179,7 +179,6 @@ struct KlyxPulseHeader: View {
         return min(1, max(0.28, deps.jobProgress))
     }
 }
-
 
 private extension OCSPCertificateStatus {
     var ocspBadge: String {

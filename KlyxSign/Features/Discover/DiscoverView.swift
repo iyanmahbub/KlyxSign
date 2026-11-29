@@ -114,10 +114,10 @@ struct DiscoverView: View {
                 pinned: deps.sourceRules.pinnedBundleIDs().contains(entry.bundleIdentifier),
                 skipped: deps.sourceRules.skippedBundleIDs().contains(entry.bundleIdentifier),
                 onTogglePin: { deps.sourceRules.setPinned($0, bundleID: entry.bundleIdentifier) },
-                onToggleSkip: { deps.sourceRules.setSkipped($0, bundleID: entry.bundleIdentifier) }
-            ) { offering in
-                Task { await downloadAndRoute(entry: entry, offering: offering) }
-            }
+                onToggleSkip: { deps.sourceRules.setSkipped($0, bundleID: entry.bundleIdentifier) },
+                onDownload: { offering in
+                    Task { await downloadAndRoute(entry: entry, offering: offering) }
+                })
         }
         .sheet(isPresented: $showingSourcesSheet) {
             sourcesManagementSheet

@@ -296,76 +296,6 @@ struct ContainersView: View {
         }
     }
 
-    private func homeScreenRow(_ app: SignedAppSummary) -> some View {
-        HStack(spacing: 12) {
-            KlyxExpiryRing(fraction: expiryFraction(for: app),
-                           centerText: expiryCenter(for: app),
-                           urgency: expiryUrgency(for: app))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(app.name)
-                    .font(.body.weight(.semibold))
-                    .lineLimit(1)
-                Text("\(app.bundleID) · v\(app.version)")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(app.trustStatus.pillTitle + " · " + (app.certificateName.isEmpty ? "identity" : app.certificateName))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .contentShape(Rectangle())
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button {
-                Task { await refreshHomeApp(app) }
-            } label: {
-                if deps.appRefresh.refreshingAppID == app.id {
-                    ProgressView()
-                } else {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-            }
-            .tint(.green)
-            .disabled(deps.appRefresh.isRefreshing)
-        }
-        .contextMenu {
-            Button {
-                Task { await refreshHomeApp(app) }
-            } label: {
-                Label("Refresh in place", systemImage: "arrow.clockwise.circle")
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(app.name), \(app.trustStatus.pillTitle), \(expiryCenter(for: app)) left")
-    }
-
-    private func expiryFraction(for app: SignedAppSummary) -> Double {
-        guard let expiresAt = app.expiresAt else { return 1 }
-        let now = Date()
-        let total = app.expiresAt.map { expires in
-            max(1, (app.signedAt ?? now.addingTimeInterval(-7 * 24 * 3600)).distance(to: expires))
-        } ?? 1
-        let remaining = max(0, now.distance(to: expiresAt))
-        return min(1, remaining / total)
-    }
-
-    private func expiryCenter(for app: SignedAppSummary) -> String {
-        guard let expiresAt = app.expiresAt else { return "—" }
-        let days = Calendar.current.dateComponents([.day], from: Date(), to: expiresAt).day ?? 0
-        return days >= 0 ? "\(days)d" : "0d"
-    }
-
-    private func expiryUrgency(for app: SignedAppSummary) -> ExpiryUrgency {
-        guard let expiresAt = app.expiresAt else { return .healthy }
-        let days = Calendar.current.dateComponents([.day], from: Date(), to: expiresAt).day ?? 0
-        if days < 0 { return .expired }
-        if days <= 30 { return .expiringSoon }
-        return .healthy
-    }
-
     private func refreshHomeApp(_ app: SignedAppSummary) async {
         do {
             let result = try await deps.appRefresh.refreshSignedApp(appID: app.id)
@@ -492,5 +422,77 @@ private enum RuntimeFilter: String, CaseIterable, Identifiable {
         case .guestRuntime: return "Guest Runtime"
         case .homeScreen: return "Home Screen"
         }
+    }
+}
+
+private extension ContainersView {
+    private func homeScreenRow(_ app: SignedAppSummary) -> some View {
+        HStack(spacing: 12) {
+            KlyxExpiryRing(fraction: expiryFraction(for: app),
+                           centerText: expiryCenter(for: app),
+                           urgency: expiryUrgency(for: app))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(1)
+                Text("\(app.bundleID) · v\(app.version)")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(app.trustStatus.pillTitle + " · " + (app.certificateName.isEmpty ? "identity" : app.certificateName))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button {
+                Task { await refreshHomeApp(app) }
+            } label: {
+                if deps.appRefresh.refreshingAppID == app.id {
+                    ProgressView()
+                } else {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+            }
+            .tint(.green)
+            .disabled(deps.appRefresh.isRefreshing)
+        }
+        .contextMenu {
+            Button {
+                Task { await refreshHomeApp(app) }
+            } label: {
+                Label("Refresh in place", systemImage: "arrow.clockwise.circle")
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(app.name), \(app.trustStatus.pillTitle), \(expiryCenter(for: app)) left")
+    }
+
+    private func expiryFraction(for app: SignedAppSummary) -> Double {
+        guard let expiresAt = app.expiresAt else { return 1 }
+        let now = Date()
+        let total = app.expiresAt.map { expires in
+            max(1, (app.signedAt ?? now.addingTimeInterval(-7 * 24 * 3600)).distance(to: expires))
+        } ?? 1
+        let remaining = max(0, now.distance(to: expiresAt))
+        return min(1, remaining / total)
+    }
+
+    private func expiryCenter(for app: SignedAppSummary) -> String {
+        guard let expiresAt = app.expiresAt else { return "—" }
+        let days = Calendar.current.dateComponents([.day], from: Date(), to: expiresAt).day ?? 0
+        return days >= 0 ? "\(days)d" : "0d"
+    }
+
+    private func expiryUrgency(for app: SignedAppSummary) -> ExpiryUrgency {
+        guard let expiresAt = app.expiresAt else { return .healthy }
+        let days = Calendar.current.dateComponents([.day], from: Date(), to: expiresAt).day ?? 0
+        if days < 0 { return .expired }
+        if days <= 30 { return .expiringSoon }
+        return .healthy
     }
 }
