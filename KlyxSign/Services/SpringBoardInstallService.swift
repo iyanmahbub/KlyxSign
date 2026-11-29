@@ -14,6 +14,10 @@ final class SpringBoardInstallService {
 
     static let shared = SpringBoardInstallService()
     var keptOriginals: KeptOriginalsStore?
+    /// Dual-path delivery coordinator, wired by `DependencyContainer`. When
+    /// present, delivery goes through it (tunnel with loopback OTA fallback);
+    /// when nil, the legacy Installer path below runs unchanged.
+    var delivery: AppDeliveryPort?
     private let journal = DeliveryAttemptJournal.shared
 
     private init() {}
@@ -138,6 +142,18 @@ final class SpringBoardInstallService {
         let state = AppState.shared
         let ipa = artifact.url
         let requiresPairing = requireTunnel || Installer.usesPairing(record, state: state)
+        if let delivery {
+            let outcome = try await delivery.deliver(
+                signedIPA: ipa,
+                bundleID: artifact.metadata.bundleID,
+                version: artifact.metadata.version,
+                displayName: artifact.metadata.displayName,
+                requireTunnel: requiresPairing
+            ) { deliveryProgress in
+                progress(Int(deliveryProgress.fraction * 100), deliveryProgress.stage)
+            }
+            return outcome.message
+        }
         if requiresPairing {
             try await installPairedArtifact(
                 ipa,

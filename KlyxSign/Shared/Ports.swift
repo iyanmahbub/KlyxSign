@@ -969,6 +969,17 @@ protocol ContainerRuntimePort: AnyObject {
 protocol DeviceTransportPort: AnyObject {
     var isRunning: Bool { get }
     var endpoint: URL? { get }
+    /// Six-digit session PIN that authorises uploads and WebDAV writes. Nil while stopped.
+    var sessionPIN: String? { get }
+    /// WebDAV mount URL (`http://<host>:<port>/dav/`). Nil while stopped.
+    var webDAVURL: URL? { get }
+    /// Files received over LAN in this session, newest first.
+    var receivedFiles: [LANReceivedFile] { get }
+    /// Scannable QR payload for the LAN base URL. Nil while stopped or when the URL
+    /// does not fit the supported QR versions.
+    var lanQRCode: QRCodeMatrix? { get }
+    /// Fired whenever the session state above changes, so views can re-read it.
+    var onChange: (() -> Void)? { get set }
     func start() async throws
     func stop()
     /// Files dropped by the browser arrive here; the shell routes them.
@@ -1172,6 +1183,102 @@ struct DeliveryAttemptSummary: Identifiable, Hashable {
 protocol DeliveryRecoveryPort: AnyObject {
     func unresolvedAttempts() throws -> [DeliveryAttemptSummary]
     func recordDeviceCheck(installed: Bool, attemptID: UUID) throws
+}
+
+// MARK: - Dual-Path App Delivery & LAN Transfer (Sprint 4)
+
+/// Which transport a signed IPA is delivered over. `automatic` prefers the Rust
+/// pairing tunnel and falls back to the loopback OTA server when the tunnel is
+/// unavailable or fails its pre-flight handshake.
+enum InstallTransportMode: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
+    case automatic
+    case pairingTunnel
+    case loopbackOTA
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .automatic: return "Auto (Tunnel → OTA)"
+        case .pairingTunnel: return "Pairing Tunnel Only"
+        case .loopbackOTA: return "Local OTA Only"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .automatic:
+            return "Installs over the pairing tunnel when it is reachable, otherwise falls back to the loopback OTA server."
+        case .pairingTunnel:
+            return "Installs only over the Rust pairing tunnel. Fails when the tunnel or pairing record is unavailable."
+        case .loopbackOTA:
+            return "Serves the signed IPA from the loopback OTA server and opens the iOS install prompt."
+        }
+    }
+}
+
+/// One delivery progress sample. `fraction` is clamped to 0...1; `stage` is the
+/// human-readable phase the sheet and Live Activity display.
+struct DeliveryProgress: Equatable, Hashable, Sendable {
+    var fraction: Double
+    var stage: String
+
+    init(fraction: Double, stage: String) {
+        self.fraction = max(0, min(1, fraction))
+        self.stage = stage
+    }
+}
+
+/// Outcome of a dual-path delivery. `channel` says which transport actually carried
+/// the package; `fellBackFromTunnel` is true when `automatic` mode abandoned the
+/// pairing tunnel and used loopback OTA instead.
+struct DeliveryOutcome: Equatable, Hashable, Sendable {
+    var channel: DeliveryAttemptChannel
+    var message: String
+    var fellBackFromTunnel: Bool
+}
+
+/// Smart delivery coordinator. Implemented by `AppDeliveryCoordinator`, which wraps
+/// the pairing-tunnel installer (`DeviceInstallPort`) and the loopback OTA server.
+protocol AppDeliveryPort: AnyObject {
+    var transportMode: InstallTransportMode { get set }
+    var isOTAServerRunning: Bool { get }
+    var otaManifestURL: URL? { get }
+    var otaInstallURL: URL? { get }
+    var onChange: (() -> Void)? { get set }
+    func deliver(signedIPA: URL, bundleID: String, version: String, displayName: String, requireTunnel: Bool, progress: @escaping (DeliveryProgress) -> Void) async throws -> DeliveryOutcome
+    func stopOTA()
+}
+
+/// File kinds the LAN transfer server accepts. `.other` covers anything the
+/// transport filter let through without a recognised signature.
+enum LANFileKind: String, Hashable, Sendable {
+    case ipa
+    case deb
+    case dylib
+    case p12
+    case mobileprovision
+    case other
+}
+
+/// One file received over LAN. `sha256Hex` is the server-computed digest of the
+/// stored bytes; `kind` is the transport filter's classification, not a trust claim.
+struct LANReceivedFile: Identifiable, Hashable, Sendable {
+    var id: String
+    var fileName: String
+    var sizeBytes: Int64
+    var sha256Hex: String
+    var receivedAt: Date
+    var kind: LANFileKind
+}
+
+/// QR module matrix, row-major, `true` for a dark module. Rendered by Features with
+/// plain SwiftUI rectangles so no CoreImage or UIKit import is needed there.
+struct QRCodeMatrix: Equatable, Hashable, Sendable {
+    var modules: [[Bool]]
+    var version: Int
+
+    var size: Int { modules.count }
 }
 
 /// Encrypted backup. Implemented by `EncryptedVaultService`.

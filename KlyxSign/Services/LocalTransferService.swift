@@ -29,6 +29,7 @@
 //  and adding one would mean another vendored dependency.
 //
 
+import CryptoKit
 import Foundation
 import Network
 import Security
@@ -46,9 +47,14 @@ final class LocalTransferService: ObservableObject {
 
     @Published private(set) var state: State = .stopped
     @Published private(set) var receivedFiles: [URL] = []
+    /// Structured records for the LAN Transfer view, newest first.
+    @Published private(set) var receivedSummaries: [LANReceivedFile] = []
 
     /// Session token; embedded in the upload URL so a stray scanner cannot post.
     private(set) var token: String = ""
+    /// Six-digit session PIN. Shown on the device; authorises uploads and
+    /// WebDAV writes from browsers and Finder/Explorer mounts.
+    private(set) var sessionPIN: String = ""
 
     private var listener: NWListener?
     private var connections: [NWConnection] = []
@@ -75,6 +81,18 @@ final class LocalTransferService: ObservableObject {
         return URL(string: "http://\(Klyx.transferHost):\(port)/upload/\(token)")
     }
 
+    /// Base LAN URL without the session token (what the QR code encodes).
+    var lanURL: URL? {
+        guard case let .running(port, _) = state else { return nil }
+        return URL(string: "http://\(Klyx.transferHost):\(port)")
+    }
+
+    /// WebDAV mount URL for Finder ("Connect to Server") / Explorer.
+    var webDAVURL: URL? {
+        guard case let .running(port, _) = state else { return nil }
+        return URL(string: "http://\(Klyx.transferHost):\(port)/dav/")
+    }
+
     // MARK: - Lifecycle
 
     func start() async {
@@ -92,6 +110,7 @@ final class LocalTransferService: ObservableObject {
 
         do {
             token = try Self.makeToken()
+            sessionPIN = try Self.makePIN()
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
             params.includePeerToPeer = true
@@ -153,6 +172,7 @@ final class LocalTransferService: ObservableObject {
         listener?.cancel()
         listener = nil
         token = ""
+        sessionPIN = ""
         connections.forEach { $0.cancel() }
         connections.removeAll()
         state = .stopped
@@ -266,9 +286,15 @@ final class LocalTransferService: ObservableObject {
                 return
             }
 
+            // WebDAV lives under /dav/ and shares the inbox with the web uploader.
+            if Self.isWebDAVPath(request.path) {
+                self.handleWebDAV(request, on: connection)
+                return
+            }
+
             switch (request.method, request.path) {
             case ("GET", "/"):
-                self.respond(connection, status: 200, body: "Open the session URL shown in KlyxSign Settings.")
+                self.respond(connection, status: 200, body: self.landingPage(), contentType: "text/html; charset=utf-8")
 
             case ("GET", "/upload/\(self.token)"):
                 self.respond(connection, status: 200, body: self.landingPage(), contentType: "text/html; charset=utf-8")
@@ -276,34 +302,8 @@ final class LocalTransferService: ObservableObject {
             case ("GET", "/health"):
                 self.respond(connection, status: 200, body: "ok", contentType: "text/plain")
 
-            case ("POST", let path) where path.hasPrefix("/upload/"):
-                guard path == "/upload/\(self.token)" else {
-                    self.respond(connection, status: 403, body: "Bad upload token.")
-                    return
-                }
-                guard let filename = request.multipartFilename,
-                      let fileData = request.multipartFileData, !fileData.isEmpty else {
-                    self.respond(connection, status: 400, body: "Expected a multipart/form-data file field named 'file'.")
-                    return
-                }
-                guard let safeName = Self.sanitize(filename) else {
-                    self.respond(connection, status: 400, body: "Unusable filename.")
-                    return
-                }
-
-                guard Self.acceptsIPA(named: safeName, data: fileData) else {
-                    self.respond(connection, status: 415, body: "Only IPA archives are accepted. Import credentials locally in Files.")
-                    return
-                }
-                let dest = KlyxPaths.inbox.appendingPathComponent(UUID().uuidString + "-" + safeName)
-                do {
-                    try fileData.write(to: dest, options: .atomic)
-                    self.receivedFiles.append(dest)
-                    self.onFileReceived?(dest)
-                    self.respond(connection, status: 200, body: "Saved \(safeName) (\(fileData.count) bytes).")
-                } catch {
-                    self.respond(connection, status: 500, body: "Could not save: \(error.localizedDescription)")
-                }
+            case ("POST", let path) where path == "/upload" || path.hasPrefix("/upload/"):
+                self.handleUpload(request, path: path, on: connection)
 
             default:
                 self.respond(connection, status: 404, body: "Not found.")
@@ -311,12 +311,254 @@ final class LocalTransferService: ObservableObject {
         }
     }
 
+    // MARK: - Web upload (multi-file)
+
+    private func handleUpload(_ request: HTTPRequest, path: String, on connection: NWConnection) {
+        // Authorised when the token is in the path (legacy session URL) or when
+        // the request carries the session PIN (new landing page).
+        let tokenOK = path == "/upload/\(token)"
+        let pinOK = Self.isAuthorized(headers: request.headers, pin: sessionPIN, token: token)
+        guard tokenOK || pinOK else {
+            self.respond(connection, status: 401, body: "Enter the 6-digit session PIN shown in KlyxSign.",
+                         extraHeaders: ["WWW-Authenticate": "Bearer"])
+            return
+        }
+        let parts = request.multipartParts.filter { !$0.data.isEmpty }
+        guard !parts.isEmpty else {
+            self.respond(connection, status: 400, body: "Expected a multipart/form-data file field named 'file'.")
+            return
+        }
+
+        var saved: [[String: Any]] = []
+        var rejected: [String] = []
+        for part in parts {
+            guard let safeName = Self.sanitize(part.filename) else {
+                rejected.append(part.filename)
+                continue
+            }
+            guard Self.acceptsFile(named: safeName, data: part.data) else {
+                rejected.append(safeName)
+                continue
+            }
+            let dest = KlyxPaths.inbox.appendingPathComponent(UUID().uuidString + "-" + safeName)
+            do {
+                try part.data.write(to: dest, options: .atomic)
+                let digest = Self.sha256Hex(of: part.data)
+                self.receivedFiles.append(dest)
+                self.receivedSummaries.insert(
+                    LANReceivedFile(id: UUID().uuidString, fileName: safeName,
+                                    sizeBytes: Int64(part.data.count), sha256Hex: digest,
+                                    receivedAt: Date(), kind: Self.fileKind(named: safeName)),
+                    at: 0
+                )
+                self.onFileReceived?(dest)
+                saved.append(["name": safeName, "bytes": part.data.count, "sha256": digest])
+            } catch {
+                rejected.append(safeName)
+            }
+        }
+
+        if saved.isEmpty {
+            self.respond(connection, status: 415,
+                         body: "Only .ipa, .deb, .dylib, .p12 and .mobileprovision files are accepted. Import credentials locally in Files.",
+                         contentType: "text/plain; charset=utf-8")
+            return
+        }
+        let payload: [String: Any] = ["saved": saved, "rejected": rejected]
+        let json = (try? JSONSerialization.data(withJSONObject: payload, options: [])) ?? Data()
+        var headers: [String: String] = [:]
+        if saved.count == 1, let only = saved.first, let digest = only["sha256"] as? String {
+            headers["X-Klyx-SHA256"] = digest
+        }
+        self.respond(connection, status: 200, body: String(decoding: json, as: UTF8.self),
+                     contentType: "application/json; charset=utf-8", extraHeaders: headers)
+    }
+
+    // MARK: - WebDAV (/dav/)
+
+    private func handleWebDAV(_ request: HTTPRequest, on connection: NWConnection) {
+        guard Self.webDAVMethodAllowed(request.method) else {
+            self.respond(connection, status: 405, body: "Method not allowed on /dav/.",
+                         extraHeaders: ["Allow": "OPTIONS, PROPFIND, PUT, GET, DELETE, POST, HEAD"])
+            return
+        }
+        // OPTIONS is discovery: Finder/Explorer send it before credentials.
+        if request.method == "OPTIONS" {
+            self.respond(connection, status: 200, body: "",
+                         extraHeaders: ["DAV": "1, 2",
+                                        "Allow": "OPTIONS, PROPFIND, PUT, GET, DELETE, POST, HEAD"])
+            return
+        }
+        guard Self.isAuthorized(headers: request.headers, pin: sessionPIN, token: token) else {
+            self.respond(connection, status: 401, body: "Enter the 6-digit session PIN shown in KlyxSign.",
+                         extraHeaders: ["WWW-Authenticate": "Bearer"])
+            return
+        }
+
+        let inbox = KlyxPaths.inbox
+        switch request.method {
+        case "PROPFIND":
+            let entries = Self.davEntries(in: inbox, forPath: request.path)
+            let xml = Self.propfindXML(entries: entries, href: request.path)
+            self.respond(connection, status: 207, body: xml, contentType: "application/xml; charset=utf-8")
+        case "PUT":
+            guard let name = Self.davFileName(from: request.path) else {
+                self.respond(connection, status: 400, body: "Unusable filename.")
+                return
+            }
+            guard Self.acceptsFile(named: name, data: request.body) else {
+                self.respond(connection, status: 415,
+                             body: "Only .ipa, .deb, .dylib, .p12 and .mobileprovision files are accepted.")
+                return
+            }
+            let dest = inbox.appendingPathComponent(name)
+            let existed = FileManager.default.fileExists(atPath: dest.path)
+            do {
+                try request.body.write(to: dest, options: .atomic)
+                let digest = Self.sha256Hex(of: request.body)
+                self.receivedFiles.append(dest)
+                self.receivedSummaries.insert(
+                    LANReceivedFile(id: UUID().uuidString, fileName: name,
+                                    sizeBytes: Int64(request.body.count), sha256Hex: digest,
+                                    receivedAt: Date(), kind: Self.fileKind(named: name)),
+                    at: 0
+                )
+                self.onFileReceived?(dest)
+                self.respond(connection, status: existed ? 204 : 201, body: "",
+                             extraHeaders: ["X-Klyx-SHA256": digest])
+            } catch {
+                self.respond(connection, status: 500, body: "Could not save: \(error.localizedDescription)")
+            }
+        case "GET", "HEAD":
+            guard let name = Self.davFileName(from: request.path) else {
+                self.respond(connection, status: 404, body: "Not found.")
+                return
+            }
+            let file = inbox.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: file.path) else {
+                self.respond(connection, status: 404, body: "Not found.")
+                return
+            }
+            self.streamFile(on: connection, fileURL: file,
+                            rangeHeader: request.headers["range"],
+                            headOnly: request.method == "HEAD")
+        case "DELETE":
+            guard let name = Self.davFileName(from: request.path) else {
+                self.respond(connection, status: 404, body: "Not found.")
+                return
+            }
+            let file = inbox.appendingPathComponent(name)
+            do {
+                try FileManager.default.removeItem(at: file)
+                self.respond(connection, status: 204, body: "")
+            } catch {
+                self.respond(connection, status: 404, body: "Not found.")
+            }
+        default:
+            self.respond(connection, status: 405, body: "Method not allowed on /dav/.")
+        }
+    }
+
+    private static func davEntries(in inbox: URL, forPath path: String) -> [(name: String, isCollection: Bool, size: Int64, modified: Date)] {
+        let fm = FileManager.default
+        if let name = davFileName(from: path), path != "/dav/", path != "/dav" {
+            let file = inbox.appendingPathComponent(name)
+            guard let attrs = try? fm.attributesOfItem(atPath: file.path) else { return [] }
+            let size = (attrs[.size] as? Int64) ?? 0
+            let modified = (attrs[.modificationDate] as? Date) ?? Date()
+            return [(name: name, isCollection: false, size: size, modified: modified)]
+        }
+        let urls = (try? fm.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? []
+        return urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }).map { url in
+            let attrs = try? fm.attributesOfItem(atPath: url.path)
+            let size = (attrs?[.size] as? Int64) ?? 0
+            let modified = (attrs?[.modificationDate] as? Date) ?? Date()
+            return (name: url.lastPathComponent, isCollection: false, size: size, modified: modified)
+        }
+    }
+
+    /// Streams a DAV file from disk with RFC 7233 Range support.
+    nonisolated private func streamFile(on connection: NWConnection, fileURL: URL,
+                                        rangeHeader: String?, headOnly: Bool) {
+        guard let handle = try? FileHandle(forReadingFrom: fileURL) else {
+            respond(connection, status: 404, body: "Not found.")
+            return
+        }
+        let total = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int64) ?? 0
+        switch HTTPByteRange.parse(rangeHeader, totalLength: total) {
+        case .unsatisfiable:
+            try? handle.close()
+            respond(connection, status: 416, body: "",
+                    extraHeaders: ["Content-Range": "bytes */\(total)"])
+        case .full, .invalid:
+            sendRange(on: connection, handle: handle, start: 0, end: total - 1, total: total,
+                      status: 200, headOnly: headOnly)
+        case .satisfiable(let range):
+            sendRange(on: connection, handle: handle, start: range.start, end: range.end, total: total,
+                      status: 206, headOnly: headOnly)
+        }
+    }
+
+    nonisolated private func sendRange(on connection: NWConnection, handle: FileHandle,
+                                        start: Int64, end: Int64, total: Int64,
+                                        status: Int, headOnly: Bool) {
+        let length = max(0, end - start + 1)
+        var head = "HTTP/1.1 \(status) \(HTTPRequest.reason(status))\r\n"
+        head += "Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\n"
+        if status == 206 {
+            head += "Content-Range: bytes \(start)-\(end)/\(total)\r\n"
+        }
+        head += "Content-Length: \(length)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
+        if headOnly || length == 0 {
+            try? handle.close()
+            connection.cancel()
+            return
+        }
+        do {
+            try handle.seek(toOffset: UInt64(start))
+        } catch {
+            try? handle.close()
+            connection.cancel()
+            return
+        }
+        var remaining = length
+        func pump() {
+            let chunkSize = Int(min(Int64(256 * 1024), remaining))
+            guard chunkSize > 0 else {
+                try? handle.close()
+                connection.cancel()
+                return
+            }
+            do {
+                let chunk = try handle.read(upToCount: chunkSize) ?? Data()
+                guard !chunk.isEmpty else {
+                    try? handle.close()
+                    connection.cancel()
+                    return
+                }
+                remaining -= Int64(chunk.count)
+                connection.send(content: chunk, completion: .contentProcessed { _ in
+                    pump()
+                })
+            } catch {
+                try? handle.close()
+                connection.cancel()
+            }
+        }
+        pump()
+    }
+
     nonisolated private func respond(_ connection: NWConnection, status: Int, body: String,
-                                     contentType: String = "text/plain; charset=utf-8") {
+                                     contentType: String = "text/plain; charset=utf-8",
+                                     extraHeaders: [String: String] = [:]) {
         let payload = Data(body.utf8)
         var head = "HTTP/1.1 \(status) \(HTTPRequest.reason(status))\r\n"
         head += "Content-Type: \(contentType)\r\n"
         head += "Content-Length: \(payload.count)\r\n"
+        for (name, value) in extraHeaders.sorted(by: { $0.key < $1.key }) {
+            head += "\(name): \(value)\r\n"
+        }
         head += "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
         var out = Data(head.utf8)
         out.append(payload)
@@ -336,16 +578,53 @@ final class LocalTransferService: ObservableObject {
         <style>
           body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:32px;background:#101014;color:#f5f5f7}
           h1{font-size:22px;margin:0 0 4px} p{color:#a1a1aa}
-          form{margin-top:24px;padding:24px;border:1px dashed #3f3f46;border-radius:16px}
-          input[type=file]{margin-bottom:16px;color:#f5f5f7}
+          .card{margin-top:24px;padding:24px;border:1px dashed #3f3f46;border-radius:16px}
+          .card.over{border-color:#f43f5e;background:#1c1c22}
+          input[type=file]{margin:12px 0;color:#f5f5f7}
+          input[type=text]{background:#1c1c22;border:1px solid #3f3f46;color:#f5f5f7;border-radius:10px;padding:10px 12px;font-size:18px;letter-spacing:4px;width:140px}
           button{background:#f43f5e;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:16px;font-weight:600}
+          .file{margin:12px 0;padding:12px;border:1px solid #27272a;border-radius:12px}
+          .bar{height:8px;background:#27272a;border-radius:4px;overflow:hidden;margin:8px 0}
+          .bar>i{display:block;height:100%;background:#f43f5e;width:0}
+          .meta{font-size:13px;color:#a1a1aa;word-break:break-all}
+          .ok{color:#34d399}.err{color:#f87171}
         </style>
-        <h1>Send a file to KlyxSign</h1>
-        <p>Send an IPA on a trusted network. Never send credentials.</p>
-        <form method="post" enctype="multipart/form-data">
-          <input type="file" name="file" required><br>
-          <button type="submit">Upload</button>
-        </form>
+        <h1>Send files to KlyxSign</h1>
+        <p>Drag and drop .ipa, .deb, .dylib, .p12 or .mobileprovision files on a trusted network. Never send credentials.</p>
+        <div class="card" id="drop">
+          <label>Session PIN <input type="text" id="pin" inputmode="numeric" autocomplete="one-time-code" placeholder="------"></label>
+          <div><input type="file" id="files" multiple accept=".ipa,.tipa,.deb,.dylib,.p12,.mobileprovision"></div>
+          <p class="meta">Or drag files anywhere onto this page. Each file uploads separately with its own progress bar and SHA-256 check.</p>
+          <div id="list"></div>
+        </div>
+        <script>
+        const drop=document.getElementById('drop'),list=document.getElementById('list'),pin=document.getElementById('pin');
+        drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')});
+        drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+        drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');uploadAll(e.dataTransfer.files)});
+        document.getElementById('files').addEventListener('change',e=>uploadAll(e.target.files));
+        async function sha256(buf){const h=await crypto.subtle.digest('SHA-256',buf);return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}
+        function uploadAll(files){[...files].forEach(f=>uploadOne(f))}
+        function uploadOne(file){
+          const row=document.createElement('div');row.className='file';
+          row.innerHTML='<div></div><div class="bar"><i></i></div><div class="meta"></div>';
+          row.firstChild.textContent=file.name;list.appendChild(row);
+          const bar=row.querySelector('i'),meta=row.querySelector('.meta');
+          const fd=new FormData();fd.append('file',file,file.name);
+          const xhr=new XMLHttpRequest();
+          xhr.open('POST','/upload');
+          xhr.setRequestHeader('X-Klyx-PIN',pin.value.trim());
+          xhr.upload.onprogress=e=>{if(e.lengthComputable)bar.style.width=(e.loaded/e.total*100)+'%'};
+          xhr.onload=async()=>{
+            let serverHash='';try{serverHash=JSON.parse(xhr.responseText).saved[0].sha256}catch(_){}
+            const localHash=await sha256(await file.arrayBuffer());
+            const match=serverHash&&serverHash===localHash;
+            meta.innerHTML='Server SHA-256: '+serverHash+'<br>File SHA-256: '+localHash+'<br>'+(match?'<span class="ok">Verified</span>':'<span class="err">Hash mismatch or upload failed (HTTP '+xhr.status+')</span>');
+          };
+          xhr.onerror=()=>{meta.innerHTML='<span class="err">Network error</span>'};
+          xhr.send(fd);
+        }
+        </script>
         """
     }
 
@@ -378,6 +657,146 @@ final class LocalTransferService: ObservableObject {
     nonisolated static func isIPAddress(_ host: String) -> Bool {
         host.split(separator: ".").count == 4
             && host.split(separator: ".").allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
+    }
+
+    // MARK: - Session PIN & authorisation
+
+    /// Six-digit session PIN (zero-padded, so leading zeros are significant).
+    static func makePIN() throws -> String {
+        var bytes = [UInt8](repeating: 0, count: 4)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else {
+            throw TransferError.secureRandomUnavailable(status)
+        }
+        let value = UInt32(bytes[0]) << 24 | UInt32(bytes[1]) << 16 | UInt32(bytes[2]) << 8 | UInt32(bytes[3])
+        return String(format: "%06d", value % 1_000_000)
+    }
+
+    /// Whether a request carries the session PIN or the legacy session token.
+    /// Accepts `Authorization: Bearer <pin|token>`, `Authorization: Basic
+    /// base64(user:pin)` (Finder/Explorer), and `X-Klyx-PIN: <pin>` (web UI).
+    /// Plain `==` is used: this is a LAN gate, not a timing oracle concern.
+    nonisolated static func isAuthorized(headers: [String: String], pin: String, token: String) -> Bool {
+        guard !pin.isEmpty else { return false }
+        if let presented = headers["x-klyx-pin"], presented == pin {
+            return true
+        }
+        guard let auth = headers["authorization"] else { return false }
+        if auth.hasPrefix("Bearer ") {
+            let presented = String(auth.dropFirst(7))
+            return presented == pin || (!token.isEmpty && presented == token)
+        }
+        if auth.hasPrefix("Basic ") {
+            guard let decoded = Data(base64Encoded: String(auth.dropFirst(6))),
+                  let text = String(data: decoded, encoding: .utf8),
+                  let colon = text.firstIndex(of: ":") else { return false }
+            return String(text[text.index(after: colon)...]) == pin
+        }
+        return false
+    }
+
+    // MARK: - File classification
+
+    /// Transport filter for the multi-file uploader and WebDAV PUT. Like
+    /// `acceptsIPA`, this is a cheap signature check, not validation: routing
+    /// still inspects the complete archive before use.
+    nonisolated static func acceptsFile(named name: String, data: Data) -> Bool {
+        if acceptsIPA(named: name, data: data) { return true }
+        let ext = URL(fileURLWithPath: name).pathExtension.lowercased()
+        switch ext {
+        case "deb":
+            // ar archive magic: "!<arch>\n"
+            return data.starts(with: [0x21, 0x3C, 0x61, 0x72, 0x63, 0x68, 0x3E, 0x0A])
+        case "dylib":
+            // Mach-O 32/64 (both endiannesses) or FAT magic.
+            let magics: [[UInt8]] = [
+                [0xFE, 0xED, 0xFA, 0xCE], [0xFE, 0xED, 0xFA, 0xCF],
+                [0xCE, 0xFA, 0xED, 0xFE], [0xCF, 0xFA, 0xED, 0xFE],
+                [0xCA, 0xFE, 0xBA, 0xBE]
+            ]
+            return magics.contains { data.starts(with: $0) }
+        case "p12":
+            // PKCS#12 is DER: a SEQUENCE tag first.
+            return data.first == 0x30
+        case "mobileprovision":
+            // Either a CMS/DER blob or an XML plist.
+            return data.first == 0x30 || data.starts(with: Data("<?xml".utf8))
+        default:
+            return false
+        }
+    }
+
+    /// Classifies a file name for the LAN Transfer view. Mirrors `acceptsFile`
+    /// extensions so the list shows what the server accepted.
+    nonisolated static func fileKind(named name: String) -> LANFileKind {
+        switch URL(fileURLWithPath: name).pathExtension.lowercased() {
+        case "ipa", "tipa": return .ipa
+        case "deb": return .deb
+        case "dylib": return .dylib
+        case "p12": return .p12
+        case "mobileprovision": return .mobileprovision
+        default: return .other
+        }
+    }
+
+    /// Hex SHA-256 of the stored bytes, for the web UI's verification display.
+    nonisolated static func sha256Hex(of data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // MARK: - WebDAV routing
+
+    /// Whether a request path targets the WebDAV endpoint.
+    nonisolated static func isWebDAVPath(_ path: String) -> Bool {
+        path == "/dav" || path.hasPrefix("/dav/")
+    }
+
+    /// Whether the method is part of this server's WebDAV subset.
+    nonisolated static func webDAVMethodAllowed(_ method: String) -> Bool {
+        ["OPTIONS", "PROPFIND", "PUT", "GET", "DELETE", "HEAD"].contains(method)
+    }
+
+    /// The inbox file name for a `/dav/<name>` path, percent-decoded and
+    /// sanitised. Nil for the collection itself or an unusable name.
+    nonisolated static func davFileName(from path: String) -> String? {
+        guard path.hasPrefix("/dav/") else { return nil }
+        let remainder = String(path.dropFirst(5))
+        guard !remainder.isEmpty else { return nil }
+        let decoded = remainder.removingPercentEncoding ?? remainder
+        return sanitize(decoded)
+    }
+
+    /// PROPFIND multistatus body for the given entries.
+    nonisolated static func propfindXML(entries: [(name: String, isCollection: Bool, size: Int64, modified: Date)],
+                                        href: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        var out = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        out += "<multistatus xmlns=\"DAV:\">\n"
+        out += "<response><href>\(xmlEscape(href))</href><propstat><prop>"
+        out += "<resourcetype><collection/></resourcetype>"
+        out += "</prop><status>HTTP/1.1 200 OK</status></propstat></response>\n"
+        for entry in entries {
+            let childHref = href.hasSuffix("/") ? href + entry.name : href + "/" + entry.name
+            out += "<response><href>\(xmlEscape(childHref))</href><propstat><prop>"
+            out += "<displayname>\(xmlEscape(entry.name))</displayname>"
+            out += "<getcontentlength>\(entry.size)</getcontentlength>"
+            out += "<getlastmodified>\(formatter.string(from: entry.modified))</getlastmodified>"
+            out += "<resourcetype/>"
+            out += "</prop><status>HTTP/1.1 200 OK</status></propstat></response>\n"
+        }
+        out += "</multistatus>\n"
+        return out
+    }
+
+    private nonisolated static func xmlEscape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&apos;")
     }
 }
 
