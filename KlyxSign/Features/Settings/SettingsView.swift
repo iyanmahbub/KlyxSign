@@ -49,6 +49,11 @@ struct HostSettingsView: View {
                 Text("Tunnel reachability still requires pairing and a compatible device. Over-the-air installation remains available only when the profile and install-method setting support it.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                NavigationLink {
+                    DeliveryRecoveryView()
+                } label: {
+                    Label("Delivery recovery", systemImage: "arrow.triangle.2.circlepath")
+                }
             }
 
             Section {

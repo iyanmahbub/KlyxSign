@@ -1,6 +1,6 @@
 # Pinned upstream inspection ledger
 
-2026-11-29. Links below resolve to immutable revisions. These are comparisons and integration decisions, **not** evidence of KlyxSign behavior. The primary call paths and acceptance cases are in the [feature matrix](feature-matrix.md). For vendored engines, the checkout plus scripted deltas, not upstream HEAD, governs.
+2026-11-29. Links below resolve to immutable revisions. These are comparisons and integration decisions, **not** evidence of KlyxSign behavior. Feature ownership and audit priorities are in the [reference source library](source-feature-map.md); physical acceptance cases are in the [device-validation checklist](../device-validation.md). For vendored engines, the checkout plus scripted deltas, not upstream HEAD, governs.
 
 Depth: local call sites, SayoSign build contract, idevice install helper, AltSign signer, AltStore profile/resign operations, SideStore install/validation/backup, Feather signing, BariStore host contracts and selected test bodies were read. Other linked files are pinned tree-confirmed inspection targets, not claims that we built, executed or audited those projects. A repository license label (GitHub metadata unless qualified) does not clear bundled code or assets for redistribution. No comparison project was copied into the app.
 

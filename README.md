@@ -52,7 +52,7 @@ else's certificate and die with it. You sign it once with your own identity; see
 
 ## ✨ What it is
 
-KlyxSign combines SayoSign's IPA signer and LiveContainer's guest runtime in an iOS host. The host uses ports for routing, storage and device delivery; some vendored screens call the engines directly. The [feature audit](docs/audit/feature-matrix.md) distinguishes the implementation from independent tests and physical-device evidence.
+KlyxSign combines SayoSign's IPA signer and LiveContainer's guest runtime in an iOS host. The host uses ports for routing, storage and device delivery; some vendored screens call the engines directly. The [reference source library](docs/audit/source-feature-map.md) maps upstream projects to KlyxSign capabilities; the [device-validation checklist](docs/device-validation.md) separates implementation claims from physical-device evidence.
 
 ---
 
@@ -85,6 +85,8 @@ Import an IPA with **Containers → +** or open it from Files. The sheet identif
   `AppIntents`
 - **Safe mode** — `SafeModeGuard` starts a guest with tweaks bypassed when its last
   launch never reported healthy
+- **Delivery recovery** — keeps a non-secret attempt record and asks you to check the
+  Home Screen after an uncertain install; it cannot query device inventory or verify automatically
 - **Deep links** — `klyxsign://` routes to a tab, source, IPA review or transfer session
 
 ### 🔐 Storage & transfer
@@ -93,6 +95,7 @@ Import an IPA with **Containers → +** or open it from Files. The sheet identif
   only; **no signing keys or passwords are included in the backup**
 - **LAN uploader** on `http://klyxsign.local:8080` with a per-session token in the upload URL
 - **Repository browsing** with real newer-version detection, not just a version string
+- **Remote IPA downloads** — HTTP(S)-only links without embedded credentials; checks final redirect, a 2 GiB size ceiling and ZIP signature before adding the file to Inbox
 - **Device transport** — device builds require the Rust library; pairing, reachability and actual delivery still require a compatible phone
 
 ### 📺 Live Activities
@@ -239,10 +242,10 @@ full argument.
 
 The iPhone target now builds the locked Rust transport; only the simulator uses
 unavailable stubs. A linked transport is **not** proof of a valid pairing record,
-reachable device, compatible signed IPA, install or launch. See the [source audit
-and evidence register](docs/audit/feature-matrix.md) before treating any route as
-validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are
-not a fallback for profiles requiring paired installation.
+reachable device, compatible signed IPA, install or launch. See the [device-validation
+checklist](docs/device-validation.md) and [pinned upstream ledger](docs/audit/upstreams.md)
+before treating any route as validated. Bootstrap KlyxSign with a separate supported
+signer. OTA prompts are not a fallback for profiles requiring paired installation.
 
 ### 🧰 The classic route
 
@@ -306,7 +309,9 @@ python3 Tools/render-icon.py --check # icon: size, alpha, full bleed, contrast
 
 | Guide | Covers |
 |:--|:--|
-| [Feature audit (A–P)](docs/audit/feature-matrix.md) | Baseline, branch changes, upstream file ledger, CI evidence and outstanding device gates |
+| [Reference source library](docs/audit/source-feature-map.md) | Upstream projects grouped by feature responsibility, current evidence labels and investigation order |
+| [Pinned upstream ledger](docs/audit/upstreams.md) | Immutable revisions, inspected files, licensing notes and reuse boundaries |
+| [Device validation](docs/device-validation.md) | Physical-device run sheet, acceptance gates and evidence record template |
 | 📘 [Getting started](docs/getting-started.md) | Bootstrapping the app, first certificate, first install, failure modes |
 | 🧭 [Using KlyxSign](docs/usage.md) | All five tabs, the routing sheet, importing, automation, backup, storage layout |
 | ⚖️ [Signing & routing limits](docs/signing-limits.md) | Why it cannot self-install, how routing decides, cleartext policy, Safe Mode's blind spot |

@@ -222,17 +222,23 @@ final class LocalTransferService: ObservableObject {
                 return
             }
 
-            if let request = HTTPRequest.parse(data) {
+            switch HTTPRequest.parseResult(data) {
+            case let .request(request):
                 self.handle(request, on: connection)
                 return
-            }
-
-            if isComplete {
-                self.respond(connection, status: 400, body: "Incomplete request.")
+            case .malformed:
+                self.respond(connection, status: 400, body: "Malformed or ambiguously framed request.")
                 return
+            case .tooLarge:
+                self.respond(connection, status: 413, body: "Upload too large.")
+                return
+            case .needMoreData:
+                if isComplete {
+                    self.respond(connection, status: 400, body: "Incomplete request.")
+                    return
+                }
+                self.receive(on: connection, buffer: data)
             }
-
-            self.receive(on: connection, buffer: data)
         }
     }
 

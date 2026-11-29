@@ -281,6 +281,50 @@ protocol DeviceInstallPort: AnyObject {
     func install(signedIPA: URL, progress: @escaping (Int, String) -> Void) async throws
 }
 
+enum DeliveryAttemptChannel: String, Hashable {
+    case pairedDevice
+    case overTheAir
+
+    var title: String {
+        self == .pairedDevice ? "Paired device" : "iOS install prompt"
+    }
+}
+
+enum DeliveryAttemptStatus: String, Hashable {
+    case preparing
+    case devicePending
+    case awaitingUserConfirmation
+    case transportReported
+    case outcomeUnknown
+
+    var title: String {
+        switch self {
+        case .preparing: return "Preparing delivery"
+        case .devicePending: return "Device result pending"
+        case .awaitingUserConfirmation: return "iOS confirmation required"
+        case .transportReported: return "Transport completed; verify device"
+        case .outcomeUnknown: return "Delivery outcome unknown"
+        }
+    }
+}
+
+struct DeliveryAttemptSummary: Identifiable, Hashable {
+    var id: UUID
+    var createdAt: Date
+    var bundleID: String
+    var version: String
+    var ipaSHA256: String
+    var channel: DeliveryAttemptChannel
+    var status: DeliveryAttemptStatus
+}
+
+/// Lets the UI inspect uncertain device-delivery attempts and record an explicit
+/// human check. This never claims to query the operating system's app inventory.
+protocol DeliveryRecoveryPort: AnyObject {
+    func unresolvedAttempts() throws -> [DeliveryAttemptSummary]
+    func recordDeviceCheck(installed: Bool, attemptID: UUID) throws
+}
+
 /// Encrypted backup. Implemented by `EncryptedVaultService`.
 protocol VaultBackupPort: AnyObject {
     /// Writes a password-protected `.klyxbackup` to a temporary location and hands

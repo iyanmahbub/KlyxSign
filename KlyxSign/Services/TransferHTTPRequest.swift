@@ -8,64 +8,106 @@ struct HTTPRequest {
     var headers: [String: String]
     var body: Data
 
-    /// Parses a complete request, or returns nil if more bytes are needed.
-    static func parse(_ data: Data) -> HTTPRequest? {
+    enum ParseResult {
+        case needMoreData
+        case malformed
+        case tooLarge
+        case request(HTTPRequest)
+    }
+
+    static let maximumBodyBytes = 256 * 1024 * 1024
+
+    /// Parses one strictly framed HTTP/1.1 request. The server does not support
+    /// transfer coding, duplicate headers, pipelining or implicit POST bodies.
+    static func parseResult(_ data: Data) -> ParseResult {
         let separator = Data("\r\n\r\n".utf8)
-        guard let headerEnd = data.range(of: separator) else { return nil }
+        guard let headerEnd = data.range(of: separator) else { return .needMoreData }
 
         let headerData = data[data.startIndex..<headerEnd.lowerBound]
-        guard let headerText = String(data: headerData, encoding: .utf8) else { return nil }
-
+        guard let headerText = String(data: headerData, encoding: .ascii) else { return .malformed }
         var lines = headerText.components(separatedBy: "\r\n")
-        guard !lines.isEmpty else { return nil }
-        let requestLine = lines.removeFirst().split(separator: " ")
-        guard requestLine.count >= 2 else { return nil }
+        guard let requestLineText = lines.first else { return .malformed }
+        lines.removeFirst()
+        let requestLine = requestLineText.split(separator: " ", omittingEmptySubsequences: false)
+        guard requestLine.count == 3 else { return .malformed }
+        let method = String(requestLine[0])
+        let path = String(requestLine[1])
+        guard ["GET", "POST"].contains(method), path.hasPrefix("/"),
+              path.utf8.count <= 2_048, path.utf8.allSatisfy({ (0x21...0x7e).contains($0) }),
+              requestLine[2] == "HTTP/1.1" else { return .malformed }
 
         var headers: [String: String] = [:]
         for line in lines {
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = line[line.startIndex..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, line.first != " " && line.first != "\t",
+                  let colon = line.firstIndex(of: ":"), colon != line.startIndex else { return .malformed }
+            let rawName = String(line[..<colon])
+            guard Self.isHTTPToken(rawName) else { return .malformed }
+            let key = rawName.lowercased()
+            guard headers[key] == nil else { return .malformed }
+            let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+            guard value.unicodeScalars.allSatisfy({ scalar in
+                scalar.value == 9 || (0x20...0x7e).contains(scalar.value)
+            }) else { return .malformed }
             headers[key] = value
         }
+        guard headers["transfer-encoding"] == nil else { return .malformed }
 
         let bodyStart = headerEnd.upperBound
         let available = data.distance(from: bodyStart, to: data.endIndex)
-
-        // Content-Length delimits the body. A negative or unparseable value is a
-        // malformed request: treat the body as empty rather than crashing in
-        // `index(_:offsetBy:)`. With no Content-Length at all, the body is
-        // whatever follows the headers (this server answers one request per
-        // connection and closes, so connection-close is a real delimiter here).
-        let body: Data
+        let bodyLength: Int
         if let lengthString = headers["content-length"] {
-            guard let length = Int(lengthString), length >= 0 else {
-                return HTTPRequest(method: String(requestLine[0]),
-                                   path: String(requestLine[1]),
-                                   headers: headers,
-                                   body: Data())
-            }
-            guard available >= length else { return nil }  // wait for the rest
-            body = Data(data[bodyStart..<data.index(bodyStart, offsetBy: length)])
+            guard !lengthString.isEmpty,
+                  lengthString.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let length = Int(lengthString) else { return .malformed }
+            guard length <= maximumBodyBytes else { return .tooLarge }
+            bodyLength = length
         } else {
-            body = Data(data[bodyStart...])
+            guard method != "POST" else { return .malformed }
+            bodyLength = 0
         }
-        return HTTPRequest(method: String(requestLine[0]),
-                           path: String(requestLine[1]),
-                           headers: headers,
-                           body: body)
+
+        guard available >= bodyLength else { return .needMoreData }
+        guard available == bodyLength else { return .malformed }
+        let body = Data(data[bodyStart..<data.endIndex])
+        return .request(HTTPRequest(method: method, path: path, headers: headers, body: body))
     }
 
-    /// The boundary token from a multipart Content-Type header: without the leading
-    /// `--`, without quotes, and without any trailing parameter.
+    /// Convenience for parser-focused tests and callers that only need complete requests.
+    static func parse(_ data: Data) -> HTTPRequest? {
+        guard case let .request(request) = parseResult(data) else { return nil }
+        return request
+    }
+
+    private static func isHTTPToken(_ value: String) -> Bool {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~")
+        return !value.isEmpty && value.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    /// The validated multipart boundary token, without quotes or delimiter dashes.
     static func boundaryToken(from contentType: String) -> String? {
-        guard let boundaryRange = contentType.range(of: "boundary=") else { return nil }
-        var token = String(contentType[boundaryRange.upperBound...])
-        if let semicolon = token.firstIndex(of: ";") {
-            token = String(token[token.startIndex..<semicolon])
+        let parameters = contentType.split(separator: ";", omittingEmptySubsequences: false)
+        guard let rawMediaType = parameters.first,
+              String(rawMediaType).trimmingCharacters(in: .whitespaces).lowercased() == "multipart/form-data" else { return nil }
+        var boundary: String?
+        for parameter in parameters.dropFirst() {
+            let pair = parameter.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard pair.count == 2 else { continue }
+            guard String(pair[0]).trimmingCharacters(in: .whitespaces).lowercased() != "boundary" else {
+                guard boundary == nil else { return nil }
+                var value = String(pair[1]).trimmingCharacters(in: .whitespaces)
+                if value.hasPrefix("\"") || value.hasSuffix("\"") {
+                    guard value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") else { return nil }
+                    value = String(value.dropFirst().dropLast())
+                }
+                boundary = value
+                continue
+            }
         }
-        token = token.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
-        return token.isEmpty ? nil : token
+        guard let token = boundary, !token.isEmpty, token.utf8.count <= 70,
+              token.last != " " else { return nil }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'()+_,-./:=? ")
+        guard token.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        return token
     }
 
     /// Extracts the first file part of a multipart/form-data body.

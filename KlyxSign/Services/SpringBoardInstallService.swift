@@ -21,6 +21,7 @@ import Foundation
 final class SpringBoardInstallService {
 
     static let shared = SpringBoardInstallService()
+    private let journal = DeliveryAttemptJournal.shared
 
     private init() {}
 
@@ -66,16 +67,62 @@ final class SpringBoardInstallService {
         // have a free (LocalProvision) profile. Never silently try OTA for it.
         let requiresPairing = requireTunnel || Installer.usesPairing(record, state: state)
         if requiresPairing {
-            guard let device else { throw DeviceInstallError.unavailable }
-            try await device.install(signedIPA: ipa, progress: progress)
-            return "The device installation service reported completion. Check the Home Screen and launch the app."
+            try await installPairedArtifact(ipa, bundleID: artifact.metadata.bundleID,
+                                            version: artifact.metadata.version,
+                                            device: device, progress: progress)
+            return "The device transport reported completion. Check the Home Screen and launch the app; this is not an installation receipt."
         }
 
-        // Over the air: returns false when iOS now shows its own install prompt
-        // (and true when the tunnel path handled it inside `install`).
-        let handledByTunnel = try await Installer.install(record, state: state)
-        return handledByTunnel
-            ? "The device installation service reported completion."
-            : "Installation requested for \(artifact.metadata.displayName). Confirm the iOS prompt and check the Home Screen."
+        let attempt = try journal.begin(bundleID: artifact.metadata.bundleID,
+                                        version: artifact.metadata.version,
+                                        ipaURL: ipa,
+                                        channel: .overTheAir)
+        defer { journal.finishInMemory(attempt.id) }
+        // Over the air: false means iOS was asked to show its confirmation UI.
+        // The app cannot observe the user's decision or the OS install result.
+        do {
+            let handledByTunnel = try await Installer.install(record, state: state)
+            try? journal.transition(attempt.id, to: handledByTunnel ? .transportReported : .awaitingUserConfirmation)
+            return handledByTunnel
+                ? "The device transport reported completion. Check the Home Screen; this is not an installation receipt."
+                : "Installation requested for \(artifact.metadata.displayName). Confirm the iOS prompt and check the Home Screen."
+        } catch {
+            try? journal.transition(attempt.id, to: .outcomeUnknown)
+            throw error
+        }
+    }
+
+    /// Tracks both the confirmed IPA route and the legacy signed-library paired
+    /// reinstall route through the same outcome classification.
+    func installPairedArtifact(_ ipa: URL,
+                               bundleID: String,
+                               version: String,
+                               device: DeviceInstallPort?,
+                               progress: @escaping (Int, String) -> Void) async throws {
+        let attempt = try journal.begin(bundleID: bundleID, version: version,
+                                        ipaURL: ipa, channel: .pairedDevice)
+        defer { journal.finishInMemory(attempt.id) }
+        try journal.transition(attempt.id, to: .devicePending)
+        guard let device else {
+            try journal.transition(attempt.id, to: .failedBeforeDispatch)
+            throw DeviceInstallError.unavailable
+        }
+        do {
+            try await device.install(signedIPA: ipa, progress: progress)
+            try? journal.transition(attempt.id, to: .transportReported)
+        } catch {
+            if let installError = error as? DeviceInstallError {
+                switch installError {
+                case .unavailable, .notPaired, .busy, .preflightFailure:
+                    try? journal.transition(attempt.id, to: .failedBeforeDispatch)
+                case .outcomeUnknown:
+                    try? journal.transition(attempt.id, to: .outcomeUnknown)
+                }
+            } else {
+                // A thrown post-dispatch error is not proof the device did nothing.
+                try? journal.transition(attempt.id, to: .outcomeUnknown)
+            }
+            throw error
+        }
     }
 }

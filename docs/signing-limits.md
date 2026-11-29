@@ -85,7 +85,7 @@ KlyxSign drives the vendored signer. Two things matter for expectations:
 
 The **routed IPA flow** uses the selected certificate's associated profile or asks for an app profile through the selected Apple account. It checks the key/leaf, team, authorized identifier, known target UDID for device-limited profiles, and dates. It passes those bytes into SayoCore. The signer derives entitlements from the profile; this is not a guarantee that the original app's capabilities survive. Unsupported nested apps/extensions are refused rather than silently stripped. Frameworks can be signed before the containing app.
 
-The embedded Library signer has additional options. Guest compatibility signing through `ZSigner` still has a separate defaults contract. A successful function return is not a trust check; see the [acceptance gates](audit/feature-matrix.md).
+The embedded Library signer has additional options. Guest compatibility signing through `ZSigner` still has a separate defaults contract. A successful function return is not a trust check; use the [device-validation checklist](device-validation.md) for acceptance evidence.
 
 ---
 

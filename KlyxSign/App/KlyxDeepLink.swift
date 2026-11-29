@@ -129,13 +129,7 @@ enum KlyxDeepLink {
     /// so a crafted link cannot point the catalog loader at a file URL or a
     /// custom scheme. Returns the normalised absolute string, or nil.
     nonisolated static func sourceLinkTarget(_ raw: String) -> String? {
-        guard let url = URL(string: raw.trimmingCharacters(in: .whitespaces)),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              url.host() != nil else {
-            return nil
-        }
-        return url.absoluteString
+        SourceURLPolicy.normalize(raw)?.absoluteString
     }
 
     /// Downloads an IPA through the transport port, then routes it.

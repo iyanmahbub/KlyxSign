@@ -1,6 +1,6 @@
 # Sideloading ecosystem survey (historical discovery notes)
 
-**Superseded for implementation and readiness by the [A–P source audit](../audit/feature-matrix.md) and [pinned file ledger](../audit/upstreams.md).** “Present” below is a historical comparison of roles, not a working integration, current host contract, license clearance or test result.
+**Historical discovery notes.** For current upstream ownership and investigation priorities, see the [reference source library](../audit/source-feature-map.md) and [pinned file ledger](../audit/upstreams.md). “Present” below is a historical comparison of roles, not a working integration, current host contract, license clearance or test result.
 
 A working survey of the projects KlyxSign's brief listed: what each one is,
 what it offers, and what KlyxSign did with the offer. Every entry is grounded
