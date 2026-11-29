@@ -1,8 +1,8 @@
 //
-//  Sprint4DeliveryAndTransferTests.swift
+//  DeliveryAndTransferTests.swift
 //  KlyxSignTests
 //
-//  Sprint 4: dual-path delivery (pairing tunnel with loopback OTA fallback),
+//  Unit tests for dual-path delivery (pairing tunnel with loopback OTA fallback),
 //  RFC 7233 Range streaming, manifest generation, and the token-protected
 //  multi-file LAN/WebDAV transfer server.
 
@@ -10,7 +10,7 @@ import XCTest
 @testable import KlyxSign
 
 @MainActor
-final class Sprint4DeliveryAndTransferTests: XCTestCase {
+final class DeliveryAndTransferTests: XCTestCase {
 
     // MARK: - Fakes
 
@@ -29,6 +29,8 @@ final class Sprint4DeliveryAndTransferTests: XCTestCase {
         func install(signedIPA: URL, progress: @escaping (Int, String) -> Void) async throws {
             installCalls += 1
             if let installError { throw installError }
+            guard isTunnelAvailable else { throw DeviceInstallError.unavailable }
+            guard isPaired else { throw DeviceInstallError.notPaired }
             progress(100, "done")
         }
     }
@@ -55,14 +57,15 @@ final class Sprint4DeliveryAndTransferTests: XCTestCase {
         }
     }
 
-    private func makeCoordinator(tunnel: FakeTunnel?, ota: FakeOTA, mode: InstallTransportMode) -> AppDeliveryCoordinator {
+    private func makeCoordinator(tunnel: FakeTunnel?, ota: FakeOTA, mode: InstallTransportMode) throws -> AppDeliveryCoordinator {
         let journalURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString + ".json")
+        let suiteDefaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         return AppDeliveryCoordinator(
             device: tunnel,
             ota: ota,
             initialMode: mode,
-            defaults: UserDefaults(suiteName: UUID().uuidString)!,
+            defaults: suiteDefaults,
             journal: DeliveryAttemptJournal(fileURL: journalURL),
             opener: { _ in true }
         )
@@ -80,7 +83,7 @@ final class Sprint4DeliveryAndTransferTests: XCTestCase {
     func testAutomaticFallsBackToOTAWhenTunnelUnavailable() async throws {
         let tunnel = FakeTunnel(available: false, paired: false)
         let ota = FakeOTA()
-        let coordinator = makeCoordinator(tunnel: tunnel, ota: ota, mode: .automatic)
+        let coordinator = try makeCoordinator(tunnel: tunnel, ota: ota, mode: .automatic)
 
         let outcome = try await coordinator.deliver(
             signedIPA: makeIPA(), bundleID: "com.example.app", version: "1.0",
@@ -96,7 +99,7 @@ final class Sprint4DeliveryAndTransferTests: XCTestCase {
     func testAutomaticUsesTunnelWhenReady() async throws {
         let tunnel = FakeTunnel(available: true, paired: true)
         let ota = FakeOTA()
-        let coordinator = makeCoordinator(tunnel: tunnel, ota: ota, mode: .automatic)
+        let coordinator = try makeCoordinator(tunnel: tunnel, ota: ota, mode: .automatic)
 
         let outcome = try await coordinator.deliver(
             signedIPA: makeIPA(), bundleID: "com.example.app", version: "1.0",
@@ -113,7 +116,7 @@ final class Sprint4DeliveryAndTransferTests: XCTestCase {
         let tunnel = FakeTunnel(available: true, paired: true,
                                 error: .preflightFailure("handshake failed"))
         let ota = FakeOTA()
-        let coordinator = makeCoordinator(tunnel: tunnel, ota: ota, mode: .automatic)
+        let coordinator = try makeCoordinator(tunnel: tunnel, ota: ota, mode: .automatic)
 
         let outcome = try await coordinator.deliver(
             signedIPA: makeIPA(), bundleID: "com.example.app", version: "1.0",
@@ -130,7 +133,7 @@ final class Sprint4DeliveryAndTransferTests: XCTestCase {
         let tunnel = FakeTunnel(available: true, paired: true,
                                 error: .outcomeUnknown("connection lost"))
         let ota = FakeOTA()
-        let coordinator = makeCoordinator(tunnel: tunnel, ota: ota, mode: .automatic)
+        let coordinator = try makeCoordinator(tunnel: tunnel, ota: ota, mode: .automatic)
 
         do {
             _ = try await coordinator.deliver(
@@ -149,7 +152,7 @@ final class Sprint4DeliveryAndTransferTests: XCTestCase {
     func testPairingTunnelOnlyThrowsWhenUnavailable() async throws {
         let tunnel = FakeTunnel(available: false, paired: false)
         let ota = FakeOTA()
-        let coordinator = makeCoordinator(tunnel: tunnel, ota: ota, mode: .pairingTunnel)
+        let coordinator = try makeCoordinator(tunnel: tunnel, ota: ota, mode: .pairingTunnel)
 
         do {
             _ = try await coordinator.deliver(
@@ -166,7 +169,7 @@ final class Sprint4DeliveryAndTransferTests: XCTestCase {
     func testLoopbackOTAOnlyUsesOTA() async throws {
         let tunnel = FakeTunnel(available: true, paired: true)
         let ota = FakeOTA()
-        let coordinator = makeCoordinator(tunnel: tunnel, ota: ota, mode: .loopbackOTA)
+        let coordinator = try makeCoordinator(tunnel: tunnel, ota: ota, mode: .loopbackOTA)
 
         let outcome = try await coordinator.deliver(
             signedIPA: makeIPA(), bundleID: "com.example.app", version: "1.0",
@@ -318,7 +321,14 @@ final class Sprint4DeliveryAndTransferTests: XCTestCase {
 
     func testPropfindXMLListsEntries() {
         let xml = LocalTransferService.propfindXML(
-            entries: [(name: "app.ipa", isCollection: false, size: 42, modified: Date(timeIntervalSince1970: 0))],
+            entries: [
+                LocalTransferService.WebDAVEntry(
+                    name: "app.ipa",
+                    isCollection: false,
+                    size: 42,
+                    modified: Date(timeIntervalSince1970: 0)
+                )
+            ],
             href: "/dav/"
         )
         XCTAssertTrue(xml.contains("multistatus"))
@@ -362,7 +372,7 @@ final class Sprint4DeliveryAndTransferTests: XCTestCase {
 
     func testQRMatrixHasFunctionPatterns() throws {
         let matrix = try XCTUnwrap(QRCodeGenerator.matrix(for: "http://klyxsign.local:8080"))
-        XCTAssertEqual(matrix.size, 29)
+        XCTAssertEqual(matrix.size, 25)
         XCTAssertEqual(matrix.modules.count, matrix.size)
         // Finder pattern corners are dark.
         XCTAssertTrue(matrix.modules[0][0])

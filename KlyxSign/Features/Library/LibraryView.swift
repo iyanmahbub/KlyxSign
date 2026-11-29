@@ -120,10 +120,14 @@ struct SignedLibraryView: View {
                             app: app,
                             now: timeline.date,
                             isRefreshingThisApp: deps.appRefresh.refreshingAppID == app.id,
-                            isAnyRefreshRunning: deps.appRefresh.isRefreshing
-                        ) {
-                            Task { await refreshSingle(app) }
-                        }
+                            isAnyRefreshRunning: deps.appRefresh.isRefreshing,
+                            onRefresh: {
+                                Task { await refreshSingle(app) }
+                            },
+                            onLaunchSafeMode: {
+                                Task { await launchSignedAppWithoutTweaks(app) }
+                            }
+                        )
                         .swipeActions {
                             Button(role: .destructive) { remove(app) } label: {
                                 Label("Remove", systemImage: "trash")
@@ -215,6 +219,23 @@ struct SignedLibraryView: View {
             self.error = error.localizedDescription
         }
     }
+
+    private func launchSignedAppWithoutTweaks(_ app: SignedAppSummary) async {
+        statusBanner = nil
+        if app.isContainerApp,
+           let guest = deps.containers.guests().first(where: { $0.bundleID == app.bundleID }) {
+            do {
+                try await deps.containers.launchWithoutTweaks(guest.id)
+                statusBanner = "Launching \(app.name) without tweaks."
+            } catch {
+                self.error = error.localizedDescription
+            }
+            return
+        }
+
+        deps.tweakCrashGuard.armSafeLaunchWithoutTweaks(for: app.id)
+        await refreshSingle(app)
+    }
 }
 
 private struct SignedAppCardRow: View {
@@ -223,6 +244,7 @@ private struct SignedAppCardRow: View {
     let isRefreshingThisApp: Bool
     let isAnyRefreshRunning: Bool
     let onRefresh: () -> Void
+    let onLaunchSafeMode: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -276,6 +298,28 @@ private struct SignedAppCardRow: View {
                     systemImage: app.hasKeptOriginal ? "internaldrive.fill" : "doc.badge.plus",
                     tint: app.hasKeptOriginal ? .neutral : .warning
                 )
+
+                if app.tweakSafeModeEnabled {
+                    StatusPill(
+                        title: "Safe Mode Available",
+                        systemImage: "exclamationmark.shield.fill",
+                        tint: .warning
+                    )
+                }
+            }
+
+            if app.tweakSafeModeEnabled && !app.tweaks.isEmpty {
+                Button(action: onLaunchSafeMode) {
+                    Label(
+                        "Safe Mode Available — Launch Without Tweaks",
+                        systemImage: "shield.lefthalf.filled"
+                    )
+                    .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .tint(SemanticColor.warning.color)
+                .controlSize(.small)
+                .disabled(isAnyRefreshRunning)
             }
 
             metadataFooter

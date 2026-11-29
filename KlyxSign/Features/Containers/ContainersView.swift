@@ -3,81 +3,227 @@
 //  KlyxSign/Features/Containers
 //
 //  The Containers tab. Everything here talks to `DependencyContainer` and the ports in
-//  Shared/Ports.swift; nothing in this file names an engine type, a file system call or
-//  the keychain. The guest list itself is rendered by the vendored app-list screen,
-//  which the container hands over as `screens.containersScreen()`.
+//  `Shared/Ports.swift`; nothing in this file names an engine type, `FileManager`,
+//  `UserDefaults`, `URLSession`, or `Security`.
 //
-//  Safe Mode banner: non-intrusive, sits above the list, and carries the one action that
-//  matters — turn tweaks back on (or keep them off) without hunting through the guest's
-//  settings screen.
+//  Surfaces:
+//   1. Global & per-app Tweak Safe-Mode banners ("Safe Mode Available — Launch Without Tweaks").
+//   2. Per-guest detail sheets (`GuestAppDetailSheet`) with **Export App Data**
+//      (`.klyxappbackup`), **Restore App Data**, one-shot **Launch Without Tweaks**, and
+//      individual `.dylib` tweak toggles.
+//   3. Toggle between the host container manager and the vendored container list.
 //
 
+import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ContainersView: View {
     @EnvironmentObject private var deps: DependencyContainer
-    @State private var picking = false
-    @State private var importError: String?
+    @State private var showingImportSheet = false
+    @State private var showingVendoredList = false
+    @State private var selectedGuest: GuestAppSummary?
+    @State private var activeSafeModePrompt: TweakCrashGuardRecord?
+    @State private var actionError: String?
+    @State private var statusNote: String?
+
+    private var guests: [GuestAppSummary] {
+        deps.containers.guests()
+    }
+
+    private var flaggedCrashRecords: [TweakCrashGuardRecord] {
+        deps.tweakCrashGuard.flaggedRecords()
+    }
 
     var body: some View {
         NavigationStack {
             Group {
                 if guests.isEmpty {
                     emptyState
-                } else {
+                } else if showingVendoredList {
                     deps.screens.containersScreen()
+                } else {
+                    guestCardsList
                 }
             }
             .navigationTitle("Containers")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if !guests.isEmpty {
+                        Button {
+                            showingVendoredList.toggle()
+                        } label: {
+                            Label(
+                                showingVendoredList ? "Guest Cards" : "Runtime View",
+                                systemImage: showingVendoredList ? "rectangle.grid.1x2" : "slider.horizontal.3"
+                            )
+                        }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        picking = true
+                        showingImportSheet = true
                     } label: {
                         Image(systemName: "plus")
                     }
                     .accessibilityLabel("Import IPA")
                 }
             }
-            .fileImporter(isPresented: $picking,
-                          allowedContentTypes: [.ipa],
-                          allowsMultipleSelection: false) { result in
-                guard case let .success(urls) = result, let url = urls.first else { return }
-                Task {
-                    do {
-                        let copied = try await deps.containers.importIPA(from: url)
-                        // Routing is the shell's job (it owns the install sheet).
-                        NotificationCenter.default.post(name: .klyxIPAImported, object: copied)
-                    } catch {
-                        importError = error.localizedDescription
-                    }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                if deps.safeModePort.isBannerVisible {
+                    SafeModeBanner(
+                        guestName: deps.safeModePort.faultingGuestName,
+                        onDisable: { deps.safeModePort.setActive(false) },
+                        onKeepOff: { deps.safeModePort.dismissBanner() }
+                    )
+                }
+                if let flagged = flaggedCrashRecords.first {
+                    TweakCrashSafeModeBanner(
+                        record: flagged,
+                        onLaunchWithoutTweaks: {
+                            Task { await launchGuestWithoutTweaks(flagged.appIdentifier) }
+                        },
+                        onInspectTweaks: {
+                            if let match = guests.first(where: {
+                                $0.id == flagged.appIdentifier || $0.bundleID == flagged.bundleID
+                            }) {
+                                selectedGuest = match
+                            } else {
+                                activeSafeModePrompt = flagged
+                            }
+                        },
+                        onDismiss: {
+                            deps.tweakCrashGuard.clearCrashLoop(for: flagged.appIdentifier)
+                        }
+                    )
                 }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if deps.safeModePort.isBannerVisible {
-                SafeModeBanner(
-                    guestName: deps.safeModePort.faultingGuestName,
-                    onDisable: { deps.safeModePort.setActive(false) },
-                    onKeepOff: { deps.safeModePort.dismissBanner() }
-                )
-            }
+        .sheet(isPresented: $showingImportSheet) {
+            importIPASheet
         }
-        .alert("Could not import that IPA",
-               isPresented: Binding(get: { importError != nil },
-                                    set: { if !$0 { importError = nil } })) {
-            Button("OK", role: .cancel) { importError = nil }
+        .sheet(item: $selectedGuest) { guest in
+            GuestAppDetailSheet(guestID: guest.id, fallbackGuest: guest)
+                .environmentObject(deps)
+        }
+        .alert(
+            activeSafeModePrompt?.promptTitle ?? "Safe Mode Available — Launch Without Tweaks",
+            isPresented: Binding(
+                get: { activeSafeModePrompt != nil },
+                set: { if !$0 { activeSafeModePrompt = nil } }
+            )
+        ) {
+            if let prompt = activeSafeModePrompt {
+                Button("Safe Mode Available — Launch Without Tweaks") {
+                    let target = prompt.appIdentifier
+                    activeSafeModePrompt = nil
+                    Task { await launchGuestWithoutTweaks(target) }
+                }
+                Button("Dismiss", role: .cancel) {
+                    activeSafeModePrompt = nil
+                }
+            }
         } message: {
-            Text(importError ?? "")
+            Text(activeSafeModePrompt?.promptMessage ?? "")
+        }
+        .alert(
+            "Container action failed",
+            isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })
+        ) {
+            Button("OK", role: .cancel) { actionError = nil }
+        } message: {
+            Text(actionError ?? "")
         }
     }
 
-    /// Recomputed on every body evaluation, which happens whenever the container (and
-    /// therefore the runtime's observable state) changes. Reading the guest list is
-    /// cheap: it maps the in-memory model, it does not scan the file system.
-    private var guests: [GuestAppSummary] { deps.containers.guests() }
+    // MARK: - Guest Cards List
+
+    private var guestCardsList: some View {
+        List {
+            if let statusNote {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(SemanticColor.positive.color)
+                        Text(statusNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            self.statusNote = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Section("Installed Guest Containers") {
+                ForEach(guests) { guest in
+                    GuestContainerRow(
+                        guest: guest,
+                        onLaunch: {
+                            if guest.tweakSafeModeEnabled {
+                                activeSafeModePrompt = deps.tweakCrashGuard.record(for: guest.id)
+                                    ?? TweakCrashGuardRecord(
+                                        appIdentifier: guest.id,
+                                        bundleID: guest.bundleID,
+                                        displayName: guest.displayName,
+                                        hasInjectedTweaks: true,
+                                        tweakSafeModeEnabled: true,
+                                        consecutiveRapidCrashCount: max(2, guest.consecutiveRapidCrashCount)
+                                    )
+                            } else {
+                                Task { await launchGuestNormally(guest.id) }
+                            }
+                        },
+                        onLaunchSafe: {
+                            Task { await launchGuestWithoutTweaks(guest.id) }
+                        },
+                        onOpenDetails: {
+                            selectedGuest = guest
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private var importIPASheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Pick an unmodified `.ipa` or `.tipa` archive from Files to inspect and register inside an isolated guest container.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    deps.screens.ipaFilePicker { pickedURL in
+                        showingImportSheet = false
+                        Task {
+                            do {
+                                let copied = try await deps.containers.importIPA(from: pickedURL)
+                                NotificationCenter.default.post(name: .klyxIPAImported, object: copied)
+                            } catch {
+                                actionError = error.localizedDescription
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Import Guest IPA")
+                }
+            }
+            .navigationTitle("Import IPA")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showingImportSheet = false }
+                }
+            }
+        }
+    }
 
     @ViewBuilder
     private var emptyState: some View {
@@ -85,55 +231,42 @@ struct ContainersView: View {
             ContentUnavailableView {
                 Label("No containers yet", systemImage: "shippingbox")
             } description: {
-                Text("Import an IPA and it runs here, without installing or expiring.")
+                Text("Import an IPA and it runs here in an isolated sandbox with portable .klyxappbackup data snapshots.")
             } actions: {
-                Button("Import IPA") { picking = true }
+                Button("Import IPA") { showingImportSheet = true }
                     .buttonStyle(.borderedProminent)
             }
         } else {
             VStack(spacing: 8) {
                 Label("No containers yet", systemImage: "shippingbox")
-                Text("Import an IPA and it runs here, without installing or expiring.")
-                Button("Import IPA") { picking = true }
+                Text("Import an IPA and it runs here in an isolated sandbox with portable .klyxappbackup data snapshots.")
+                Button("Import IPA") { showingImportSheet = true }
                     .buttonStyle(.borderedProminent)
             }
             .padding()
         }
     }
-}
 
-/// The banner. Not an alert: it must not steal focus from the list, and it has to stay
-/// readable while the user decides which tweak caused the problem.
-struct SafeModeBanner: View {
-    let guestName: String?
-    let onDisable: () -> Void
-    let onKeepOff: () -> Void
+    // MARK: - Launch Actions
 
-    var body: some View {
-        InlineBanner(systemImage: "exclamationmark.shield.fill",
-                     title: "Safe Mode Active — Tweaks Disabled",
-                     detail: detail,
-                     tint: .warning) {
-            VStack(spacing: 6) {
-                Button("Enable", action: onDisable)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .accessibilityHint("Turns tweak injection back on for the next launch.")
-                Button("Keep off", action: onKeepOff)
-                    .font(.caption2)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHint("Leaves tweaks disabled and hides this banner.")
+    private func launchGuestNormally(_ guestID: String) async {
+        do {
+            try await deps.containers.launch(guestID)
+        } catch {
+            if let record = deps.tweakCrashGuard.record(for: guestID), record.tweakSafeModeEnabled {
+                activeSafeModePrompt = record
+            } else {
+                actionError = error.localizedDescription
             }
         }
     }
 
-    private var detail: String {
-        if let guestName {
-            return "\(guestName) did not finish launching last time. It will run without "
-                + "tweaks so you can open it and remove the faulty one."
+    private func launchGuestWithoutTweaks(_ guestID: String) async {
+        do {
+            statusNote = "Launching without tweaks (configured tweaks preserved)…"
+            try await deps.containers.launchWithoutTweaks(guestID)
+        } catch {
+            actionError = error.localizedDescription
         }
-        return "The next launch runs without tweaks. Turn them back on once you have "
-            + "removed the faulty one."
     }
 }

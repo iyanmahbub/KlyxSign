@@ -24,4 +24,6 @@ import UniformTypeIdentifiers
 extension UTType {
     /// Was provided by KlyxSignerUI/Sources/SayoSignApp.swift (excluded from the target).
     static let mobileprovision = UTType(filenameExtension: "mobileprovision") ?? .data
+    /// Portable per-guest container sandbox archive (`.klyxappbackup`).
+    static let klyxAppBackup = UTType(filenameExtension: "klyxappbackup") ?? .archive
 }

@@ -37,9 +37,16 @@ struct GuestAppSummary: Identifiable, Hashable {
     var id: String
     var bundleID: String
     var displayName: String
+    var version: String = ""
     var isRunning: Bool
     /// True when tweak injection is armed for this app (i.e. not in Safe Mode).
     var tweaksEnabled: Bool
+    /// Names of configured `.dylib` / `.deb` tweaks attached to this guest.
+    var configuredTweaks: [String] = []
+    /// Per-app flag activated after rapid consecutive crashes with tweaks armed.
+    var tweakSafeModeEnabled: Bool = false
+    /// Consecutive launches with tweaks armed that terminated within the rapid-crash threshold.
+    var consecutiveRapidCrashCount: Int = 0
 }
 
 /// Live certificate revocation / validity status from OCSP & X.509 inspection.
@@ -284,6 +291,8 @@ struct SignedAppSummary: Identifiable, Hashable {
     var hasKeptOriginal: Bool = false
     var overrides: SigningOverrides = .none
     var tweaks: [String] = []
+    var tweakSafeModeEnabled: Bool = false
+    var consecutiveRapidCrashCount: Int = 0
 
     func isExpiringOrUntrusted(withinHours: Int = 72, now: Date = Date()) -> Bool {
         switch trustStatus {
@@ -954,6 +963,10 @@ protocol ContainerRuntimePort: AnyObject {
     /// Launches a guest. Returns immediately; success or failure arrives on the
     /// next `guests()` read or through `SafeModePort`.
     func launch(_ id: String) async throws
+    /// Launches a guest for a single session with `.dylib` / `.deb` tweak injection
+    /// skipped while keeping its configured tweaks intact so individual `.dylib`s can
+    /// be toggled off cleanly.
+    func launchWithoutTweaks(_ id: String) async throws
     func stopAll()
     /// Copies a picked file into the inbox. The feature layer never sees a
     /// security-scoped URL or a file system call.
@@ -962,6 +975,7 @@ protocol ContainerRuntimePort: AnyObject {
     /// under the guest roots so `launch(_:)` can run it in-process.
     func importGuest(from input: ReviewedIPA) async throws -> GuestAppSummary
     func setTweaksEnabled(_ enabled: Bool, for guest: String)
+    func setIndividualTweakEnabled(_ enabled: Bool, tweakName: String, for guest: String)
 }
 
 /// Network transport to the device / to a paired host. Implemented by
@@ -1185,7 +1199,7 @@ protocol DeliveryRecoveryPort: AnyObject {
     func recordDeviceCheck(installed: Bool, attemptID: UUID) throws
 }
 
-// MARK: - Dual-Path App Delivery & LAN Transfer (Sprint 4)
+// MARK: - Dual-Path App Delivery & LAN Transfer
 
 /// Which transport a signed IPA is delivered over. `automatic` prefers the Rust
 /// pairing tunnel and falls back to the loopback OTA server when the tunnel is
@@ -1246,6 +1260,7 @@ protocol AppDeliveryPort: AnyObject {
     var otaManifestURL: URL? { get }
     var otaInstallURL: URL? { get }
     var onChange: (() -> Void)? { get set }
+    // swiftlint:disable:next function_parameter_count
     func deliver(signedIPA: URL, bundleID: String, version: String, displayName: String, requireTunnel: Bool, progress: @escaping (DeliveryProgress) -> Void) async throws -> DeliveryOutcome
     func stopOTA()
 }
@@ -1291,11 +1306,288 @@ protocol VaultBackupPort: AnyObject {
     func exportableItemCount() -> Int
 }
 
+// MARK: - Deduplicated Multi-Source Discover Catalog, Guest Sandbox Backup & Tweak Safe-Mode
+
+/// Category pills supported by the unified Discover catalog.
+enum CatalogCategory: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
+    case all
+    case utilities
+    case social
+    case emulators
+    case media
+    case developer
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "All"
+        case .utilities: return "Utilities"
+        case .social: return "Social"
+        case .emulators: return "Emulators"
+        case .media: return "Media"
+        case .developer: return "Developer"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .all: return "square.grid.2x2"
+        case .utilities: return "wrench.and.screwdriver"
+        case .social: return "bubble.left.and.bubble.right"
+        case .emulators: return "gamecontroller"
+        case .media: return "play.rectangle"
+        case .developer: return "hammer"
+        }
+    }
+}
+
+/// Per-source feed health isolated so a malformed or unreachable JSON feed never
+/// breaks the rest of the Discover catalog.
+enum CatalogSourceHealthStatus: Codable, Equatable, Hashable, Sendable {
+    case healthy(appCount: Int)
+    case degraded(reason: String)
+    case unreachable(reason: String)
+
+    var isHealthy: Bool {
+        if case .healthy = self { return true }
+        return false
+    }
+
+    var badgeTitle: String {
+        switch self {
+        case .healthy(let count): return "\(count) app(s)"
+        case .degraded: return "Malformed JSON"
+        case .unreachable: return "Unreachable"
+        }
+    }
+
+    var diagnostic: String? {
+        switch self {
+        case .healthy: return nil
+        case .degraded(let reason), .unreachable(let reason): return reason
+        }
+    }
+}
+
+/// Health snapshot for one subscribed repository source.
+struct CatalogSourceHealth: Identifiable, Codable, Equatable, Hashable, Sendable {
+    var id: String
+    var name: String
+    var url: String
+    var isEnabled: Bool
+    var lastCheckedAt: Date?
+    var status: CatalogSourceHealthStatus
+}
+
+/// One downloadable build offered for a `bundleIdentifier` from a specific source feed.
+struct CatalogAppOffering: Identifiable, Codable, Equatable, Hashable, Sendable {
+    var id: String
+    var sourceID: String
+    var sourceName: String
+    var version: String
+    var releaseDate: String
+    var sizeBytes: Int64
+    var downloadURL: String
+    var sha256: String?
+    var releaseNotes: String
+
+    var formattedSize: String {
+        guard sizeBytes > 0 else { return "Size unknown" }
+        return ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file)
+    }
+}
+
+/// Unified app entry collapsed across all enabled AltStore / ESign / Feather JSON feeds
+/// by `bundleIdentifier`, ranked with the highest semantic version as `defaultOffering`.
+struct CatalogAppEntry: Identifiable, Codable, Equatable, Hashable, Sendable {
+    var bundleIdentifier: String
+    var name: String
+    var developerName: String
+    var subtitle: String
+    var localizedDescription: String
+    var iconURL: String?
+    var tintColorHex: String?
+    var screenshotURLs: [String]
+    var category: CatalogCategory
+    /// Sorted from highest semantic version to lowest; ties break deterministically.
+    var offerings: [CatalogAppOffering]
+
+    var id: String { bundleIdentifier.lowercased() }
+
+    /// Highest semantic version offering across all enabled feeds.
+    var defaultOffering: CatalogAppOffering? { offerings.first }
+
+    /// Distinct source names offering this bundle identifier, preserving rank order.
+    var sourceNames: [String] {
+        var seen = Set<String>()
+        var ordered: [String] = []
+        for offering in offerings where seen.insert(offering.sourceName).inserted {
+            ordered.append(offering.sourceName)
+        }
+        return ordered
+    }
+
+    func matches(category filterCategory: CatalogCategory, searchQuery: String) -> Bool {
+        if filterCategory != .all && category != filterCategory {
+            return false
+        }
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        return name.localizedCaseInsensitiveContains(trimmed)
+            || developerName.localizedCaseInsensitiveContains(trimmed)
+            || bundleIdentifier.localizedCaseInsensitiveContains(trimmed)
+    }
+}
+
+/// Snapshot of the deduplicated catalog alongside per-source health badges.
+struct CatalogSnapshot: Equatable, Hashable, Sendable {
+    var entries: [CatalogAppEntry]
+    var sourceHealth: [CatalogSourceHealth]
+
+    var unhealthySourceCount: Int {
+        sourceHealth.filter { $0.isEnabled && !$0.status.isHealthy }.count
+    }
+}
+
+/// Integrity record for one file inside a `.klyxappbackup` archive.
+struct GuestSandboxBackupFileRecord: Codable, Equatable, Hashable, Sendable {
+    var relativePath: String
+    var sizeBytes: Int64
+    var sha256Hex: String
+}
+
+/// Portable `backup-manifest.json` written to the root of every `.klyxappbackup` ZIP.
+struct GuestSandboxBackupManifest: Codable, Equatable, Hashable, Sendable {
+    static let currentFormatVersion = 1
+
+    var formatVersion: Int = GuestSandboxBackupManifest.currentFormatVersion
+    var bundleID: String
+    var guestID: String
+    var timestamp: Date
+    var fileCount: Int
+    var files: [GuestSandboxBackupFileRecord]
+
+    var totalBytes: Int64 {
+        files.reduce(Int64(0)) { $0 + $1.sizeBytes }
+    }
+}
+
+/// Outcome returned when restoring a `.klyxappbackup` archive into a guest container.
+struct GuestSandboxRestoreReport: Equatable, Hashable, Sendable {
+    var guestID: String
+    var bundleID: String
+    var restoredFileCount: Int
+    var restoredBytes: Int64
+    var backupTimestamp: Date
+
+    var formattedBytes: String {
+        ByteCountFormatter.string(fromByteCount: max(0, restoredBytes), countStyle: .file)
+    }
+}
+
+enum GuestSandboxBackupError: LocalizedError, Equatable {
+    case guestNotFound(String)
+    case sandboxMissing(String)
+    case invalidArchive(String)
+    case missingManifest
+    case unsupportedFormatVersion(Int)
+    case bundleIDMismatch(expected: String, actual: String)
+    case fileCountMismatch(expected: Int, actual: Int)
+    case unexpectedEntry(String)
+    case missingExpectedFile(String)
+    case checksumMismatch(path: String, expected: String, actual: String)
+    case archiveFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .guestNotFound(let id):
+            return "No guest app matches \(id)."
+        case .sandboxMissing(let id):
+            return "No container sandbox directory exists yet for \(id)."
+        case .invalidArchive(let reason):
+            return "Invalid .klyxappbackup archive: \(reason)"
+        case .missingManifest:
+            return "This archive is missing backup-manifest.json."
+        case .unsupportedFormatVersion(let version):
+            return "Backup format version \(version) is not supported by this version of KlyxSign."
+        case .bundleIDMismatch(let expected, let actual):
+            return "Backup bundle ID (\(actual)) does not match target guest (\(expected))."
+        case .fileCountMismatch(let expected, let actual):
+            return "Backup manifest expects \(expected) file(s), but archive contains \(actual)."
+        case .unexpectedEntry(let path):
+            return "Archive contains an unexpected or disallowed path (\(path))."
+        case .missingExpectedFile(let path):
+            return "Archive is missing declared file \(path)."
+        case .checksumMismatch(let path, _, _):
+            return "SHA-256 verification failed for \(path). Restore aborted without modifying app data."
+        case .archiveFailed(let reason):
+            return reason
+        }
+    }
+}
+
+/// Per-app rapid-crash tracking and Safe-Mode launch state for apps with `.dylib`/`.deb` tweaks.
+struct TweakCrashGuardRecord: Codable, Equatable, Hashable, Sendable {
+    static let rapidCrashWindowSeconds: TimeInterval = 5.0
+    static let crashLoopThreshold = 2
+
+    var appIdentifier: String
+    var bundleID: String
+    var displayName: String
+    var hasInjectedTweaks: Bool
+    var tweakSafeModeEnabled: Bool = false
+    var consecutiveRapidCrashCount: Int = 0
+    var activeLaunchStartedAt: Date?
+    var skipTweaksForNextLaunch: Bool = false
+    var lastCrashAt: Date?
+
+    var promptTitle: String {
+        "Safe Mode Available — Launch Without Tweaks"
+    }
+
+    var promptMessage: String {
+        "\(displayName) terminated within \(Int(Self.rapidCrashWindowSeconds)) seconds of launch \(consecutiveRapidCrashCount) times in a row while tweaks were active. Launch without tweaks for this session so you can toggle faulty .dylib tweaks off cleanly."
+    }
+}
+
+/// Per-guest container sandbox backup & restore port. Implemented by `GuestSandboxBackupService`.
+@MainActor
+protocol GuestContainerPort: AnyObject {
+    var isWorking: Bool { get }
+    var onChange: (() -> Void)? { get set }
+    func exportGuestSandbox(guestID: String) async throws -> URL
+    @discardableResult
+    func restoreGuestSandbox(archiveURL: URL, toGuestID guestID: String) async throws -> GuestSandboxRestoreReport
+}
+
+/// Per-app rapid-crash loop detector and Safe-Mode launch coordinator for tweaked apps.
+/// Implemented by `TweakCrashGuardService`.
+@MainActor
+protocol TweakCrashGuardPort: AnyObject {
+    var onChange: (() -> Void)? { get set }
+    func record(for appIdentifier: String) -> TweakCrashGuardRecord?
+    func flaggedRecords() -> [TweakCrashGuardRecord]
+    func noteLaunchStarted(appIdentifier: String, bundleID: String, displayName: String, hasInjectedTweaks: Bool, at date: Date)
+    @discardableResult
+    func noteProcessTerminated(appIdentifier: String, at date: Date) -> TweakCrashGuardRecord?
+    func noteLaunchSurvivedThreshold(appIdentifier: String)
+    func armSafeLaunchWithoutTweaks(for appIdentifier: String)
+    func consumeSafeLaunchBypass(for appIdentifier: String) -> Bool
+    func setTweakSafeModeEnabled(_ enabled: Bool, for appIdentifier: String)
+    func clearCrashLoop(for appIdentifier: String)
+}
+
 /// Repository catalogue. Implemented by `RepositoryCatalogService`.
 protocol RepositoryCatalogPort: AnyObject {
+    var onChange: (() -> Void)? { get set }
     func sources() -> [SourceSummary]
+    func sourceHealth() -> [CatalogSourceHealth]
+    func setSourceEnabled(_ enabled: Bool, id: String)
     func addSource(_ raw: String) async throws
     func removeSource(_ id: String)
+    func refreshCatalog() async -> CatalogSnapshot
+    func catalogSnapshot() -> CatalogSnapshot
     func apps(from src: SourceSummary) async throws -> [RepositoryAppSummary]
     func checkForUpdates() async -> UpdateReport
 }
@@ -1438,4 +1730,6 @@ protocol ScreenFactoryPort: AnyObject {
     func credentialFilePicker(onPicked: @escaping ([URL]) -> Void) -> AnyView
     /// Presents the system Files picker filtered to .ipa / .tipa archives.
     func ipaFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView
+    /// Presents the system Files picker filtered to `.klyxappbackup` / ZIP archives.
+    func sandboxBackupFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView
 }

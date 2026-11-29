@@ -91,8 +91,9 @@ final class KlyxAppDelegate: NSObject, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         KlyxBootstrap.bootstrap()
         // Escalate to Safe Mode if the previous launch never reported healthy, before
-        // the first container screen is built.
+        // the first container screen is built, and reconcile rapid tweak crash-loop records.
         SafeModeGuard.shared.evaluateAtStartup()
+        TweakCrashGuardService.shared.reconcilePendingLaunchAtStartup()
         DependencyContainer.shared.start()
         return true
     }

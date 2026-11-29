@@ -2,7 +2,7 @@
 //  AppDeliveryCoordinator.swift
 //  KlyxSign/Services
 //
-//  Smart dual-path delivery (Sprint 4): the pairing tunnel first, loopback OTA
+//  Smart dual-path delivery: the pairing tunnel first, loopback OTA
 //  as the automatic fallback.
 //
 //  In `automatic` mode the coordinator checks the pairing record and the
@@ -31,7 +31,7 @@ final class AppDeliveryCoordinator: AppDeliveryPort {
     private let device: DeviceInstallPort?
     private let ota: OTAInstaller
     private let journal: DeliveryAttemptJournal
-    private let opener: (URL) -> Bool
+    private let opener: (URL) async -> Bool
     private let defaults: UserDefaults
 
     private static let modeKey = "com.klyxsign.transportMode"
@@ -58,7 +58,7 @@ final class AppDeliveryCoordinator: AppDeliveryPort {
          initialMode: InstallTransportMode? = nil,
          defaults: UserDefaults = .standard,
          journal: DeliveryAttemptJournal? = nil,
-         opener: @escaping (URL) -> Bool = { UIApplication.shared.open($0) }) {
+         opener: @escaping (URL) async -> Bool = { await UIApplication.shared.open($0) }) {
         self.device = device
         self.ota = ota
         self.defaults = defaults
@@ -76,6 +76,7 @@ final class AppDeliveryCoordinator: AppDeliveryPort {
         ota.stop()
     }
 
+    // swiftlint:disable:next function_parameter_count
     func deliver(signedIPA: URL, bundleID: String, version: String, displayName: String,
                  requireTunnel: Bool, progress: @escaping (DeliveryProgress) -> Void) async throws -> DeliveryOutcome {
         let mode = transportMode
@@ -153,6 +154,7 @@ final class AppDeliveryCoordinator: AppDeliveryPort {
 
     // MARK: - Loopback OTA path
 
+    // swiftlint:disable:next function_parameter_count
     private func deliverViaOTA(signedIPA: URL, bundleID: String, version: String,
                                displayName: String,
                                progress: @escaping (DeliveryProgress) -> Void,
@@ -169,7 +171,7 @@ final class AppDeliveryCoordinator: AppDeliveryPort {
                 throw OTAError.listenerFailed
             }
             progress(DeliveryProgress(fraction: 0.5, stage: "OTA manifest ready"))
-            guard opener(installURL) else {
+            guard await opener(installURL) else {
                 try? journal.transition(attempt.id, to: .failedBeforeDispatch)
                 throw OTAError.installPromptRefused
             }

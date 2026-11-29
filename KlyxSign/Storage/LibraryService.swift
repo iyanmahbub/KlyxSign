@@ -14,13 +14,16 @@ final class LibraryService: LibraryPort {
     private let stateProvider: () -> AppState
     private weak var keptOriginals: KeptOriginalsStore?
     private weak var trustPort: CertificateTrustPort?
+    private weak var crashGuard: TweakCrashGuardPort?
 
     init(stateProvider: @escaping () -> AppState = { AppState.shared },
          keptOriginals: KeptOriginalsStore? = nil,
-         trustPort: CertificateTrustPort? = nil) {
+         trustPort: CertificateTrustPort? = nil,
+         crashGuard: TweakCrashGuardPort? = nil) {
         self.stateProvider = stateProvider
         self.keptOriginals = keptOriginals
         self.trustPort = trustPort
+        self.crashGuard = crashGuard
     }
 
     func apps() -> [SignedAppSummary] {
@@ -55,6 +58,7 @@ final class LibraryService: LibraryPort {
         )
         let hasOriginal = checkOriginalAvailable(for: app, recipe: recipe, state: state)
         let tweaks = app.tweaks.isEmpty ? (recipe?.injectedTweaks ?? []) : app.tweaks
+        let crashRecord = crashGuard?.record(for: appID) ?? crashGuard?.record(for: app.bundleID)
 
         return SignedAppSummary(
             id: appID,
@@ -69,7 +73,9 @@ final class LibraryService: LibraryPort {
             isContainerApp: app.container == true || recipe?.targetMode == .guestContainer,
             hasKeptOriginal: hasOriginal,
             overrides: recipe?.overrides ?? .none,
-            tweaks: tweaks
+            tweaks: tweaks,
+            tweakSafeModeEnabled: crashRecord?.tweakSafeModeEnabled ?? false,
+            consecutiveRapidCrashCount: crashRecord?.consecutiveRapidCrashCount ?? 0
         )
     }
 
@@ -105,7 +111,7 @@ final class LibraryService: LibraryPort {
         }
         if let libraryID = app.libraryID,
            let imported = state.library.first(where: { $0.id == libraryID }) {
-            return FileManager.default.fileExists(atPath: state.ipaURL(imported).path)
+            return FileManager.default.fileExists(atPath: state.appURL(imported).path)
         }
         return false
     }

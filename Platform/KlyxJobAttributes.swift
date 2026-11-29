@@ -46,7 +46,7 @@ struct KlyxJobAttributes: ActivityAttributes {
         /// Short status line, already localised by the app.
         var status: String
         /// Six-digit RemotePairing PIN, present only while pairing is awaiting approval.
-        var pairingCode: String? = nil
+        var pairingCode: String? = nil // swiftlint:disable:this implicit_optional_initialization
     }
 
     /// Stable per-job identifier, e.g. the bundle id being installed.

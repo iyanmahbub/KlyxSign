@@ -2,7 +2,7 @@
 //  KeptOriginalsAndRefreshTests.swift
 //  KlyxSignTests
 //
-//  Unit tests for Sprint 3 Feature 1: `KeptOriginalsStore` storage cap enforcement,
+//  Unit tests for `KeptOriginalsStore` storage cap enforcement,
 //  LRU eviction, pinning, SHA-256 verification, and `AppRefreshService` 1-Tap
 //  In-Place Refresh preserving saved `SigningOverrides` and handling evicted originals.
 //
@@ -229,7 +229,7 @@ final class KeptOriginalsAndRefreshTests: XCTestCase {
         let digest = try ArchiveSnapshot.sha256(of: augmentedIPA)
         let initialRequest = ArchiveSignRequest(
             input: ReviewedIPA(url: augmentedIPA, sha256: digest),
-            expectedBundleID: "com.klyxsign.fixture",
+            expectedBundleID: "org.example.fixture",
             certificateID: cert.id,
             overrides: savedOverrides
         )
@@ -300,7 +300,7 @@ final class KeptOriginalsAndRefreshTests: XCTestCase {
         let signing = SigningEngineService(keptOriginals: store)
         let digest = try ArchiveSnapshot.sha256(of: baseIPA)
         let initialArtifact = try await signing.sign(
-            ArchiveSignRequest(input: ReviewedIPA(url: baseIPA, sha256: digest), expectedBundleID: "com.klyxsign.fixture", certificateID: cert.id)
+            ArchiveSignRequest(input: ReviewedIPA(url: baseIPA, sha256: digest), expectedBundleID: "org.example.fixture", certificateID: cert.id)
         )
         let record = try SpringBoardInstallService.shared.upsertSignedRecord(
             existingAppID: nil, artifact: initialArtifact, requireTunnel: false, state: state
@@ -326,7 +326,7 @@ final class KeptOriginalsAndRefreshTests: XCTestCase {
                 return XCTFail("Expected .originalMissing, got \(error)")
             }
             XCTAssertEqual(missingID, record.id.uuidString)
-            XCTAssertEqual(expectedBundle, "com.klyxsign.fixture")
+            XCTAssertEqual(expectedBundle, "org.example.fixture")
             XCTAssertTrue(error.needsIPAPick)
         }
 

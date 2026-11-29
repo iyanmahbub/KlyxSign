@@ -27,123 +27,145 @@ struct ServicesSettingsView: View {
 
     @State private var renewing = false
     @State private var lastRenewal: RenewalReport?
-    @State private var transferRunning = false
     @State private var transferError: String?
 
     var body: some View {
         Form {
-            Section {
-                if let lastRenewal {
-                    LabeledContent("Last run", value: lastRenewal.summary)
-                    if !lastRenewal.failures.isEmpty {
-                        Text(lastRenewal.failures.joined(separator: "\n"))
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                } else {
-                    LabeledContent("Status", value: "Not run yet")
-                }
-
-                Button(renewing ? "Checking…" : "Check now") {
-                    Task {
-                        renewing = true
-                        lastRenewal = await deps.runRenewal()
-                        renewing = false
-                    }
-                }
-                .disabled(renewing)
-            } header: {
-                Text("Background renewal")
-            } footer: {
-                Text("iOS decides when background refresh runs; it is a request, not a "
-                     + "schedule. Certificates that expire within two days are checked when "
-                     + "it fires. You can also request a check using the Shortcuts "
-                     + "automation below.")
-            }
-
-            Section {
-                if let endpoint = deps.transport.endpoint {
-                    LabeledContent("LAN URL") {
-                        Text(endpoint.absoluteString)
-                            .font(.caption.monospaced())
-                            .textSelection(.enabled)
-                    }
-                }
-                if let dav = deps.transport.webDAVURL {
-                    LabeledContent("WebDAV URL") {
-                        Text(dav.absoluteString)
-                            .font(.caption.monospaced())
-                            .textSelection(.enabled)
-                    }
-                }
-                if let pin = deps.transport.sessionPIN {
-                    LabeledContent("Session PIN") {
-                        Text(pin)
-                            .font(.title2.monospaced())
-                            .textSelection(.enabled)
-                    }
-                }
-                if let qr = deps.transport.lanQRCode {
-                    LANQRCodeView(matrix: qr)
-                }
-
-                Button(deps.transport.isRunning ? "Stop transfer server" : "Start transfer server") {
-                    Task {
-                        do {
-                            if deps.transport.isRunning {
-                                deps.transport.stop()
-                            } else {
-                                try await deps.transport.start()
-                            }
-                        } catch {
-                            transferError = error.localizedDescription
-                        }
-                    }
-                }
-            } header: {
-                Text("Local transfer")
-            } footer: {
-                Text("Listens on port \(String(Klyx.transferPort)) over plain HTTP on your "
-                     + "local network. Uploads and WebDAV writes need the 6-digit session "
-                     + "PIN shown above, so a stranger on public Wi-Fi cannot push files. "
-                     + "Mount the WebDAV URL in Finder (Connect to Server) or Explorer. "
-                     + "Import certificates only from Files.")
-            }
-
+            renewalSection
+            transferSection
             if !deps.transport.receivedFiles.isEmpty {
-                Section("Received files") {
-                    ForEach(deps.transport.receivedFiles) { file in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(file.fileName)
-                                .font(.callout)
-                            HStack(spacing: 6) {
-                                Text(ByteCountFormatter.string(fromByteCount: file.sizeBytes, countStyle: .file))
-                                Text("·")
-                                Text(file.kind.rawValue)
-                                Text("·")
-                                Text(file.receivedAt, style: .time)
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            Text(file.sha256Hex)
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                    }
-                } footer: {
-                    Text("IPAs land in the Pre-Flight Audit queue automatically. Other files are stored in the Inbox for later use.")
-                }
+                receivedFilesSection
             }
         }
         .navigationTitle("Background & Transfer")
-        .alert("Transfer error",
-               isPresented: Binding(get: { transferError != nil },
-                                    set: { if !$0 { transferError = nil } })) {
+        .alert("Transfer error", isPresented: isShowingTransferError) {
             Button("OK", role: .cancel) { transferError = nil }
         } message: {
             Text(transferError ?? "")
+        }
+    }
+
+    private var isShowingTransferError: Binding<Bool> {
+        Binding(
+            get: { transferError != nil },
+            set: { newValue in if !newValue { transferError = nil } }
+        )
+    }
+
+    private var renewalSection: some View {
+        Section {
+            if let lastRenewal {
+                LabeledContent("Last run", value: lastRenewal.summary)
+                if !lastRenewal.failures.isEmpty {
+                    Text(lastRenewal.failures.joined(separator: "\n"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            } else {
+                LabeledContent("Status", value: "Not run yet")
+            }
+
+            Button(renewing ? "Checking…" : "Check now") {
+                Task {
+                    renewing = true
+                    lastRenewal = await deps.runRenewal()
+                    renewing = false
+                }
+            }
+            .disabled(renewing)
+        } header: {
+            Text("Background renewal")
+        } footer: {
+            Text("iOS decides when background refresh runs; it is a request, not a schedule. Certificates that expire within two days are checked when it fires. You can also request a check using the Shortcuts automation below.")
+        }
+    }
+
+    private var transferSection: some View {
+        Section {
+            if let endpoint = deps.transport.endpoint {
+                LabeledContent("LAN URL") {
+                    Text(endpoint.absoluteString)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                }
+            }
+            if let dav = deps.transport.webDAVURL {
+                LabeledContent("WebDAV URL") {
+                    Text(dav.absoluteString)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                }
+            }
+            if let pin = deps.transport.sessionPIN {
+                LabeledContent("Session PIN") {
+                    Text(pin)
+                        .font(.title2.monospaced())
+                        .textSelection(.enabled)
+                }
+            }
+            if let qr = deps.transport.lanQRCode {
+                LANQRCodeView(matrix: qr)
+            }
+
+            Button(deps.transport.isRunning ? "Stop transfer server" : "Start transfer server") {
+                Task {
+                    do {
+                        if deps.transport.isRunning {
+                            deps.transport.stop()
+                        } else {
+                            try await deps.transport.start()
+                        }
+                    } catch {
+                        transferError = error.localizedDescription
+                    }
+                }
+            }
+        } header: {
+            Text("Local transfer")
+        } footer: {
+            Text(transferFooterText)
+        }
+    }
+
+    private var transferFooterText: String {
+        let portString = String(Klyx.transferPort)
+        return "Listens on port \(portString) over plain HTTP on your local network. Uploads and WebDAV writes need the 6-digit session PIN shown above, so a stranger on public Wi-Fi cannot push files. Mount the WebDAV URL in Finder (Connect to Server) or Explorer. Import certificates only from Files."
+    }
+
+    private var receivedFilesSection: some View {
+        Section {
+            ForEach(deps.transport.receivedFiles) { file in
+                ReceivedFileRow(file: file)
+            }
+        } header: {
+            Text("Received files")
+        } footer: {
+            Text("IPAs land in the Pre-Flight Audit queue automatically. Other files are stored in the Inbox for later use.")
+        }
+    }
+}
+
+private struct ReceivedFileRow: View {
+    let file: LANReceivedFile
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(file.fileName)
+                .font(.callout)
+            HStack(spacing: 6) {
+                Text(ByteCountFormatter.string(fromByteCount: file.sizeBytes, countStyle: .file))
+                Text("·")
+                Text(file.kind.rawValue)
+                Text("·")
+                Text(file.receivedAt, style: .time)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            Text(file.sha256Hex)
+                .font(.caption2.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
     }
 }

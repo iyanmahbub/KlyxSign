@@ -428,7 +428,7 @@ jobs:
 
           FILES = ["README.md", "docs/getting-started.md", "docs/usage.md",
                    "docs/signing-limits.md", "docs/site/vendor/README.md",
-                   "Platform/README.md", "Engines/README.md", "docs/audit/feature-matrix.md",
+                   "Platform/README.md", "Engines/README.md", "docs/audit/source-feature-map.md",
                    "docs/audit/external-handoffs.md", "docs/audit/upstreams.md"]
 
           def slug(heading: str) -> str:

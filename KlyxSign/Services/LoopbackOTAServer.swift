@@ -2,7 +2,7 @@
 //  LoopbackOTAServer.swift
 //  KlyxSign/Services
 //
-//  Loopback-only OTA server for dual-path delivery (Sprint 4).
+//  Loopback-only OTA server for dual-path delivery.
 //
 //  Serves one signed IPA at a time over 127.0.0.1: a generated manifest.plist
 //  (fetched by iOS installd through the itms-services:// URL) and the .ipa
@@ -296,9 +296,10 @@ final class LoopbackOTAServer: OTAInstaller {
         }
     }
 
+    // swiftlint:disable:next function_parameter_count
     nonisolated private func sendRange(on connection: NWConnection, handle: FileHandle,
-                                        start: Int64, end: Int64, total: Int64,
-                                        status: Int, contentType: String, headOnly: Bool) {
+                                       start: Int64, end: Int64, total: Int64,
+                                       status: Int, contentType: String, headOnly: Bool) {
         let length = max(0, end - start + 1)
         var head = "HTTP/1.1 \(status) \(HTTPRequest.reason(status))\r\n"
         head += "Content-Type: \(contentType)\r\n"

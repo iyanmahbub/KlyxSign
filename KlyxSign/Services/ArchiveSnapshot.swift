@@ -39,4 +39,15 @@ enum ArchiveSnapshot {
         try output.synchronize()
         return Data(hash.finalize())
     }
+
+    static func sha256(of source: URL) throws -> Data {
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        var hash = SHA256()
+        while let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+            try Task.checkCancellation()
+            hash.update(data: chunk)
+        }
+        return Data(hash.finalize())
+    }
 }

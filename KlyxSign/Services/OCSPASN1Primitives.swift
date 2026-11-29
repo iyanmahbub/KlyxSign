@@ -112,7 +112,7 @@ extension OCSPDERCodec {
     }
 
     nonisolated static func parseASN1Time(tag: UInt8, bytes: Data) -> Date? {
-        guard (tag == 0x17 || tag == 0x18),
+        guard tag == 0x17 || tag == 0x18,
               let text = String(data: bytes, encoding: .ascii),
               text.hasSuffix("Z") else {
             return nil

@@ -58,10 +58,6 @@ enum KlyxDeepLink {
         let component = url.pathComponents.filter { $0 != "/" }.first?.lowercased() ?? ""
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
 
-        func value(_ name: String) -> String? {
-            query.first(where: { $0.name == name })?.value
-        }
-
         switch host {
         case "tab":
             if let tab = KlyxTab.allCases.first(where: { $0.title.lowercased() == component }) {
@@ -75,30 +71,7 @@ enum KlyxDeepLink {
             workspace.presentCredentialHandoff()
 
         case "install":
-            if let path = value("path") {
-                workspace.evaluate(URL(fileURLWithPath: path))
-            } else if let remote = value("url") {
-                guard let target = httpsInstallLinkTarget(remote), let remoteURL = URL(string: target) else {
-                    workspace.routerError = "Install links must contain an absolute HTTPS URL without credentials or fragments."
-                    return
-                }
-                let wantsTunnel = ["1", "true", "yes"].contains((value("tunnel") ?? "").lowercased())
-                if wantsTunnel {
-                    guard deps.deviceInstall?.isTunnelAvailable == true else {
-                        workspace.routerError = DeviceInstallError.unavailable.localizedDescription
-                        return
-                    }
-                    guard deps.deviceInstall?.isPaired == true else {
-                        workspace.routerError = DeviceInstallError.notPaired.localizedDescription
-                        return
-                    }
-                }
-                // A link may request a route. It cannot consent to signing or installing.
-                Task { await downloadAndRoute(remoteURL, requireTunnel: wantsTunnel, workspace: workspace, deps: deps) }
-            } else {
-                // A silent no-op is the worst answer to a broken link: say so instead.
-                workspace.routerError = "This install link has no ?url= or ?path= parameter."
-            }
+            handleInstallQuery(query, workspace: workspace, deps: deps)
 
         case "transfer":
             Task {
@@ -111,22 +84,60 @@ enum KlyxDeepLink {
             }
 
         case "source":
-            guard let raw = value("url"), let target = Self.sourceLinkTarget(raw) else {
-                // A silent no-op is the worst answer to a broken link: say so instead.
-                workspace.routerError = "This source link has no usable ?url= parameter (http or https)."
-                return
-            }
-            Task {
-                do {
-                    try await deps.repository.addSource(target)
-                    workspace.tab = .discover
-                } catch {
-                    workspace.routerError = error.localizedDescription
-                }
-            }
+            handleSourceQuery(query, workspace: workspace, deps: deps)
 
         default:
             state.handleOpen(url)
+        }
+    }
+
+    private static func handleInstallQuery(_ query: [URLQueryItem], workspace: KlyxWorkspace, deps: DependencyContainer) {
+        func value(_ name: String) -> String? {
+            query.first(where: { $0.name == name })?.value
+        }
+
+        if let path = value("path") {
+            workspace.evaluate(URL(fileURLWithPath: path))
+            return
+        }
+        guard let remote = value("url") else {
+            // A silent no-op is the worst answer to a broken link: say so instead.
+            workspace.routerError = "This install link has no ?url= or ?path= parameter."
+            return
+        }
+        guard let target = httpsInstallLinkTarget(remote), let remoteURL = URL(string: target) else {
+            workspace.routerError = "Install links must contain an absolute HTTPS URL without credentials or fragments."
+            return
+        }
+        let wantsTunnel = ["1", "true", "yes"].contains((value("tunnel") ?? "").lowercased())
+        if wantsTunnel {
+            guard deps.deviceInstall?.isTunnelAvailable == true else {
+                workspace.routerError = DeviceInstallError.unavailable.localizedDescription
+                return
+            }
+            guard deps.deviceInstall?.isPaired == true else {
+                workspace.routerError = DeviceInstallError.notPaired.localizedDescription
+                return
+            }
+        }
+        // A link may request a route. It cannot consent to signing or installing.
+        Task { await downloadAndRoute(remoteURL, requireTunnel: wantsTunnel, workspace: workspace, deps: deps) }
+    }
+
+    private static func handleSourceQuery(_ query: [URLQueryItem], workspace: KlyxWorkspace, deps: DependencyContainer) {
+        let raw = query.first(where: { $0.name == "url" })?.value
+        guard let raw, let target = Self.sourceLinkTarget(raw) else {
+            // A silent no-op is the worst answer to a broken link: say so instead.
+            workspace.routerError = "This source link has no usable ?url= parameter (http or https)."
+            return
+        }
+        Task {
+            do {
+                try await deps.repository.addSource(target)
+                workspace.tab = .discover
+            } catch {
+                workspace.routerError = error.localizedDescription
+            }
         }
     }
 

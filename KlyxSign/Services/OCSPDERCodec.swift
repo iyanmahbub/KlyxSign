@@ -415,7 +415,7 @@ enum OCSPDERCodec {
                 let trimmed = rawString.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let comps = URLComponents(string: trimmed),
                    let scheme = comps.scheme?.lowercased(),
-                   (scheme == "http" || scheme == "https"),
+                   ["http", "https"].contains(scheme),
                    let host = comps.host, !host.isEmpty,
                    let validURL = comps.url {
                     return validURL

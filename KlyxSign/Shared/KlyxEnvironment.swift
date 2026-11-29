@@ -80,6 +80,12 @@ enum KlyxPaths {
     /// Immutable cache of unmodified imported IPAs for 1-tap in-place refresh.
     static var keptOriginals: URL { dir("keptOriginals") }
 
+    /// Signer tweaks directory (`Application Support/KlyxSign/Tweaks`).
+    static var tweaks: URL { dir("Tweaks") }
+
+    /// Temporary directory for exported `.klyxappbackup` sandbox archives.
+    static var sandboxBackups: URL { dir("SandboxBackups", in: fm.temporaryDirectory) }
+
     /// Scratch space for unpacking before install.
     static var work: URL { dir("Work", in: fm.temporaryDirectory) }
 

@@ -44,12 +44,12 @@ final class KlyxWorkspace: ObservableObject {
             routerError = "Finish reviewing the current IPA before opening a credential handoff."
             return
         }
-        if case .some(.install(_)) = activeSheet { decision = nil }
+        if case .some(.install) = activeSheet { decision = nil }
         activeSheet = .credentialHandoff(CredentialHandoffRoute())
     }
 
     func dismissActiveSheet() {
-        if case .some(.install(_)) = activeSheet { decision = nil }
+        if case .some(.install) = activeSheet { decision = nil }
         activeSheet = nil
     }
 
