@@ -124,12 +124,13 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
             }
         }
 
-        // An earlier file may still be awaiting confirmation. Don't replace it
-        // with a different download under the same displayed name.
-        let filename = URL(fileURLWithPath: name).lastPathComponent
-        var destination = KlyxPaths.inbox.appendingPathComponent(filename)
+        // Keep a stable, user-recognizable name; a fresh import replaces an older
+        // staged copy with that name instead of creating another Documents/Inbox file.
+        let stagingDirectory = KlyxPaths.stagedIPAs
+        try fm.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        let destination = stagingDirectory.appendingPathComponent(URL(fileURLWithPath: name).lastPathComponent)
         if fm.fileExists(atPath: destination.path) {
-            destination = KlyxPaths.inbox.appendingPathComponent(UUID().uuidString + "-" + filename)
+            try fm.removeItem(at: destination)
         }
         try fm.moveItem(at: temporary, to: destination)
         return destination

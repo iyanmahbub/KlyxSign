@@ -1433,10 +1433,10 @@ public protocol ContainerRuntimePort: AnyObject {
     /// be toggled off cleanly.
     func launchWithoutTweaks(_ id: String) async throws
     func stopAll()
-    /// Synchronously stages a picker/deep-link URL into app-owned Inbox while its
+    /// Synchronously stages a picker/deep-link URL into app-owned storage while its
     /// security scope is live. Call this in the picker callback before starting a Task.
     func stageIncomingFile(from picked: URL) throws -> URL
-    /// Copies a picked IPA into the inbox. Kept async for existing routing callers.
+    /// Copies a picked IPA into app-owned staging. Kept async for existing routing callers.
     func importIPA(from picked: URL) async throws -> URL
     /// Installs an IPA as a container guest: unpacks it and registers the .app
     /// under the guest roots so `launch(_:)` can run it in-process.
@@ -1465,7 +1465,7 @@ public protocol DeviceTransportPort: AnyObject {
     func stop()
     /// Files dropped by the browser arrive here; the shell routes them.
     func setIncomingHandler(_ handler: @escaping (URL) -> Void)
-    /// Fetches a remote IPA into the inbox and returns the local copy. Used by the
+    /// Fetches a remote IPA into app-owned staging and returns the local copy. Used by the
     /// `klyxsign://install?url=` deep link, which must not do its own networking.
     func downloadIPA(from remote: URL) async throws -> URL
 }

@@ -25,7 +25,7 @@ final class ContainerRuntimeService: ContainerRuntimePort {
 
     init(safeMode: SafeModePort,
          crashGuard: TweakCrashGuardPort = TweakCrashGuardService.shared,
-         inbox: URL = KlyxPaths.inbox,
+         inbox: URL = KlyxPaths.stagedIPAs,
          keptOriginals: KeptOriginalsStore? = nil) {
         self.safeMode = safeMode
         self.crashGuard = crashGuard

@@ -30,7 +30,7 @@ extension LocalTransferServer {
             return
         }
 
-        let inbox = KlyxPaths.inbox
+        let inbox = KlyxPaths.stagedIPAs
         switch request.method {
         case "PROPFIND":
             let entries = Self.davEntries(in: inbox, forPath: request.path)
@@ -49,6 +49,7 @@ extension LocalTransferServer {
             let dest = inbox.appendingPathComponent(name)
             let existed = FileManager.default.fileExists(atPath: dest.path)
             do {
+                try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
                 try request.body.write(to: dest, options: .atomic)
                 let digest = LocalTransferService.sha256Hex(of: request.body)
                 let summary = LANReceivedFile(

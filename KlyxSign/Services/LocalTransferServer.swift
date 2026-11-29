@@ -299,8 +299,10 @@ actor LocalTransferServer {
                 rejected.append(safeName)
                 continue
             }
-            let dest = KlyxPaths.inbox.appendingPathComponent(UUID().uuidString + "-" + safeName)
+            let stagingDirectory = KlyxPaths.stagedIPAs
+            let dest = stagingDirectory.appendingPathComponent(safeName)
             do {
+                try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
                 try part.data.write(to: dest, options: .atomic)
                 let digest = LocalTransferService.sha256Hex(of: part.data)
                 let summary = LANReceivedFile(
