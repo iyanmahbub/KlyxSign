@@ -125,8 +125,8 @@ targets:
         excludes:
           # Brand/ is the artwork's source of truth, not a bundled resource. The
           # catalog below carries the derivatives it needs (AppIcon.*, Logo), so
-          # letting this path sweep Brand/ would ship the 2.9 MB master, the archived
-          # AppIconDrawn.png and every intermediate that never reaches a screen.
+          # letting this path sweep Brand/ would ship the master art and every
+          # appearance that never reaches a screen.
           #
           # This exclusion is not cosmetic and it is not hypothetical: XcodeGen's
           # options have no .gitignore integration (SpecOptions.swift has no such

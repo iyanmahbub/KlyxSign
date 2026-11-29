@@ -18,6 +18,8 @@ adapters in `KlyxSign/Services/`, and thin shims in `Engines/*/Klyx*.shim`.
 | Directory | Upstream | Upstream path | Purpose |
 |---|---|---|---|
 | `KlyxSandbox/` | [LiveContainer/LiveContainer](https://github.com/LiveContainer/LiveContainer) | repo root | Guest app execution: Mach-O loading, dyld bypass, tweak injection, XPC/PlugInKit guest hooks |
+| `KlyxSandbox/ZSign/` | [zhlynn/zsign](https://github.com/zhlynn/zsign), via [Feather's](https://github.com/khcrysalis/Feather) modified copy (see `KlyxSandbox/README.md`) | `ZSign/` | Mach-O signing used by the guest pipeline — the *second* signing path next to `KlyxCoreC` (see gaps below) |
+| `KlyxSandbox/Dependencies/` | LiveContainer | `Dependencies/` | Placeholder for external dependencies LiveContainer expects at build time; ships empty (`.gitkeep`) in the vendored tree |
 | `KlyxCoreC/` | [murk-sus/SayoSign](https://github.com/murk-sus/SayoSign) | `core/` | Pure-C code-signing core: Mach-O, CMS/CMS signing, PKCS#12, X.509, DER, zip/deb archives |
 | `KlyxHook/` | same | `hook/` | `SayoHook.c` — the tweak-hooking engine (upstream also ships LiveContainer's `litehook`; see below) |
 | `KlyxSignerUI/` | same | `app/` | Swift/SwiftUI signer UI: `Sources/`, `Resources/`, `UITests/` |
@@ -85,8 +87,10 @@ Consequences that affect KlyxSign as a whole:
   **over a network** — relevant if a signing or pairing service is ever exposed remotely.
 - The App Store's terms are widely held to be incompatible with GPL/AGPL. Plan on
   sideload/AltStore-style distribution, and get legal review before any store listing.
-- `KlyxSandbox/ZSign` and `KlyxSandbox/litehook` carry their own upstream licenses;
-  keep those files intact.
+- `KlyxSandbox/litehook` carries its own upstream license; keep those files intact.
+  `KlyxSandbox/ZSign` ships **no license file of its own** in the vendored tree — the
+  upstream attribution lives in `KlyxSandbox/README.md` (zhlynn/zsign, via Feather's
+  modified copy). Resolve its licensing before shipping a build that links it.
 
 ## Build status (verified, not assumed)
 
@@ -126,8 +130,9 @@ These are the app's own limits rather than the engines'. They used to sit in the
 README's "Known limits" section; they live here because this page is the one the
 other docs link to for the full list.
 
-- **No release has been tagged yet.** The build workflow exists and has run (it does
-  not pass yet), so treat the first green build as the milestone.
+- **No release has been tagged yet.** The CI pipeline (integrity checks, lint, the
+  iOS build, the simulator test suite and the unsigned IPA package) passes on the
+  open integration PR; treat the first tagged green release as the milestone.
 - **`libsayoidev.a` is absent**, so the pairing-tunnel API (`sayo_idev_*`) does not
   link: every entry point is answered by `KlyxSign/Services/SayoIdevStubs.c` with a
   clear failure. Build the crate with `cargo build --release --target

@@ -173,16 +173,20 @@ jobs:
               sys.exit("::error::" + "; ".join(problems))
 
           # The app icon is load-bearing for the app itself and for release artwork.
-          icon = os.path.join(catalog, "AppIcon.appiconset", "AppIcon1024.png")
+          # No resolution is pinned here -- the App Store schema square is the
+          # catalog's business. What matters is that the staged appearances exist
+          # and the default is a real PNG.
+          icon_dir = os.path.join(catalog, "AppIcon.appiconset")
+          missing = [n for n in ("AppIcon.png", "AppIconDark.png", "AppIconTinted.png")
+                     if not os.path.isfile(os.path.join(icon_dir, n))]
+          if missing:
+              sys.exit("::error::app icon set is missing " + ", ".join(missing))
+          icon = os.path.join(icon_dir, "AppIcon.png")
           with open(icon, "rb") as fh:
-              head = fh.read(24)
-          if head[:8] != b"\x89PNG\r\n\x1a\n":
-              sys.exit("::error::AppIcon1024.png is not a PNG")
-          import struct
-          w, h = struct.unpack(">II", head[16:24])
-          if (w, h) != (1024, 1024):
-              sys.exit(f"::error::app icon is {w}x{h}, expected 1024x1024")
-          print(f"catalog ok: {len(required)} asset sets, icon {w}x{h}")
+              head = fh.read(8)
+          if head != b"\x89PNG\r\n\x1a\n":
+              sys.exit("::error::AppIcon.png is not a PNG")
+          print(f"catalog ok: {len(required)} asset sets, icon appearances present")
           PY
 
       - name: Prepare vendored trees

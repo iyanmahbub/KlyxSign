@@ -197,10 +197,24 @@ final class RepositoryConsistencyTests: XCTestCase {
         XCTAssertTrue(yml.contains("KlyxSign/Resources/Assets.xcassets"))
         XCTAssertTrue(yml.contains("\"Assets.xcassets/**\""), "upstream catalogs must be excluded")
         XCTAssertTrue(exists("KlyxSign/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json"))
-        XCTAssertTrue(exists("KlyxSign/Resources/Brand/Brandmark.png"),
-                      "the plated brandmark, used where no mask is applied")
-        XCTAssertTrue(exists("KlyxSign/Resources/Brand/AppIcon1024.png"),
-                      "brand art is source and must not live only in the generated catalog")
+        // The brand source carries the four appearances plus the transparent
+        // emblem and the master; the generated catalog is always a copy.
+        for name in ["AppIcon.png", "AppIconDark.png", "AppIconTinted.png",
+                     "AppIconClear.png", "Brandmark.png", "Brand.png"] {
+            XCTAssertTrue(exists("KlyxSign/Resources/Brand/\(name)"),
+                          "brand art is source and must not live only in the generated catalog")
+        }
+        // Nothing in the brand surface may pin a resolution by name: the folder
+        // keeps appearance names, and the App Store schema square is staging's
+        // business, not a filename. Superseded names must not come back either.
+        let brandFiles = try FileManager.default.contentsOfDirectory(
+            atPath: repoRoot.appendingPathComponent("KlyxSign/Resources/Brand").path)
+        for name in brandFiles {
+            XCTAssertFalse(name.contains("1024"),
+                           "brand file \(name) pins a resolution in its name")
+            XCTAssertFalse(["AppIconDrawn", "Brandmaster"].contains { name.hasPrefix($0) },
+                           "superseded brand file \(name) must stay removed")
+        }
         XCTAssertTrue(yml.contains("ASSETCATALOG_COMPILER_APPICON_NAME: \"AppIcon\""))
     }
 
