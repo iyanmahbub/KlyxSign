@@ -33,7 +33,7 @@ final class CertificateService: CertificatePort {
             let idString = cert.id.uuidString
             let trustSnapshot = trustPort?.snapshot(for: idString)
             let fallbackTrust: OCSPCertificateStatus = {
-                if cert.ocsp == .revoked { return .revoked(reason: cert.revokedAt) }
+                if cert.ocsp == .revoked { return .revoked(reason: cert.revokedAt, crlReason: nil) }
                 if cert.isExpired { return .expired }
                 if cert.ocsp == .good { return .valid }
                 return .unknown(diagnostic: "Not checked yet")

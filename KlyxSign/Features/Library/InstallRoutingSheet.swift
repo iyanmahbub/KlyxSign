@@ -40,6 +40,7 @@ struct InstallRoutingSheet: View {
     @State private var loadingPreflight = false
     @State private var overrides = SigningOverrides.none
     @State private var installOnDevice = false
+    @State private var highlightIdentityPicker = false
 
     private var deviceRoute: Bool { plan.requireTunnel || plan.mode == .springboard || installOnDevice }
     private var activeReport: IPAPreflightReport? { preflight ?? plan.preflight }
@@ -50,7 +51,14 @@ struct InstallRoutingSheet: View {
             List {
                 appSummarySection
                 if deviceRoute {
+                    if highlightIdentityPicker {
+                        Label("Select a different signing identity — the pre-flight audit refreshes with the new selection.",
+                              systemImage: "person.badge.key")
+                            .font(.callout)
+                            .foregroundStyle(SemanticColor.warning.color)
+                    }
                     SigningIdentityPickerSection(disabled: running) {
+                        highlightIdentityPicker = false
                         Task { await reloadPreflight() }
                     }
                 }
@@ -59,6 +67,7 @@ struct InstallRoutingSheet: View {
                 transportSection
                 capabilitiesSection
                 tunnelAvailabilitySection
+                fallbackSection
                 progressSection
                 readinessSection
                 recoveryAndOutcomeSection
@@ -196,6 +205,51 @@ struct InstallRoutingSheet: View {
         }
     }
 
+    // MARK: - Preflight fallback actions (policy lives in KlyxShared)
+
+    private var fallbackContext: RouteFallbackContext {
+        RouteFallbackContext(
+            tunnelAvailable: deps.deviceInstall?.isTunnelAvailable == true,
+            transportMode: deps.appDelivery.transportMode,
+            signingReady: deps.signing.isReady && deps.signing.selectedID != nil,
+            identityCount: deps.certificates.certificates().count,
+            overrides: overrides,
+            prefersDeviceInstall: installOnDevice
+        )
+    }
+
+    private var fallbackActions: [RouteFallbackAction] {
+        RouteFallbackPlanner.fallbacks(for: plan, report: activeReport, context: fallbackContext)
+    }
+
+    private var fallbackSection: some View {
+        RouteFallbackSection(actions: fallbackActions, running: running) { action in
+            performFallback(action)
+        }
+    }
+
+    private func performFallback(_ action: RouteFallbackAction) {
+        switch action {
+        case .switchTransport(let mode):
+            deps.appDelivery.transportMode = mode
+        case .useContainerRoute:
+            installOnDevice = false
+            Task { await start(using: overrides, forceContainer: true) }
+        case .selectDifferentIdentity:
+            highlightIdentityPicker = true
+        case .applySuggestedOverrides:
+            for suggested in activeReport?.suggestedOverrides ?? [] {
+                overrides.enable(suggested)
+            }
+            Task { await start(using: overrides) }
+        case .stripComponents(let strip):
+            overrides.enable(strip)
+            Task { await start(using: overrides) }
+        case .recheckRoute:
+            Task { await reloadPreflight() }
+        }
+    }
+
     @ViewBuilder
     private var progressSection: some View {
         if let progress {
@@ -280,7 +334,7 @@ struct InstallRoutingSheet: View {
         preflight = try? await deps.ipaPreflight.audit(ipa: plan.input)
     }
 
-    private func start(using activeOverrides: SigningOverrides) async {
+    private func start(using activeOverrides: SigningOverrides, forceContainer: Bool = false) async {
         running = true
         progress = 0
         recoveryError = nil
@@ -291,7 +345,7 @@ struct InstallRoutingSheet: View {
             progressStage = nil
         }
         do {
-            if !deviceRoute {
+            if forceContainer || !deviceRoute {
                 outcome = try await actions.addToContainers(plan.input)
             } else {
                 guard let selectedID = deps.signing.selectedID else {

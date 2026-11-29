@@ -148,7 +148,7 @@ final class OCSPCheckerTests: XCTestCase {
         )
         XCTAssertEqual(
             OCSPDERCodec.parseResponse(revokedDER, expectedCertID: certID),
-            .revoked(reason: revokedDate)
+            .revoked(reason: revokedDate, crlReason: nil)
         )
 
         // 3. Unknown CertStatus (0x82)
@@ -216,7 +216,9 @@ final class OCSPCheckerTests: XCTestCase {
             serialBytes: [0x42, 0x99], issuerCN: "Test WWDR CA", subjectCN: "Apple Development: Cache Test",
             publicKeySeed: 0x88, validity: validity, ocspURL: "https://ocsp.apple.com/ocsp03-test"
         )
-        let builtReq = try OCSPDERCodec.buildRequest(leafDER: leafDER, issuerDER: issuerDER)
+        let requestNonce = Data([0xC0, 0xFF, 0xEE, 0x01, 0x02, 0x03, 0x04, 0x05,
+                                 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D])
+        let builtReq = try OCSPDERCodec.buildRequest(leafDER: leafDER, issuerDER: issuerDER, nonce: requestNonce)
 
         let fixtureDir = try XCTUnwrap(Bundle(for: Self.self).resourceURL).appendingPathComponent("SigningFixture")
         let p12Data = try Data(contentsOf: fixtureDir.appendingPathComponent("fixture.p12"))
@@ -257,6 +259,7 @@ final class OCSPCheckerTests: XCTestCase {
             },
             cacheTTL: 300,
             timeoutInterval: 5,
+            nonceProvider: { requestNonce },
             now: { clock }
         )
 
@@ -272,7 +275,7 @@ final class OCSPCheckerTests: XCTestCase {
         XCTAssertEqual(networkCallCount, 1)
 
         let forcedStatus = await checker.checkCertificate(certID, forceRefresh: true)
-        XCTAssertEqual(forcedStatus, .revoked(reason: revokedTimestamp))
+        XCTAssertEqual(forcedStatus, .revoked(reason: revokedTimestamp, crlReason: nil))
         XCTAssertEqual(networkCallCount, 2)
     }
 

@@ -66,10 +66,18 @@ extension OCSPDERCodec {
         return derTLV(tag: 0x30, value: statusTLV)
     }
 
+    /// Synthetic BasicOCSPResponse wrapper for tests and fixtures. Optionally
+    /// carries RevokedInfo.revocationReason, SingleResponse.nextUpdate, and a
+    /// responseExtensions nonce echo — the three RFC 6960 details the parser
+    /// must handle.
+    // swiftlint:disable:next function_parameter_count
     nonisolated static func encodeBasicOCSPResponse(certID: OCSPCertID,
                                                     statusTag: UInt8,
                                                     revokedAt: Date? = nil,
-                                                    producedAt: Date = Date()) -> Data {
+                                                    revokedCRLReason: Int? = nil,
+                                                    producedAt: Date = Date(),
+                                                    nextUpdate: Date? = nil,
+                                                    responseNonce: Data? = nil) -> Data {
         let hashAlg = derTLV(tag: 0x30, value: derTLV(tag: 0x06, value: sha1OIDBytes) + Data([0x05, 0x00]))
         let certIDSeq = derTLV(
             tag: 0x30,
@@ -81,16 +89,32 @@ extension OCSPDERCodec {
         let certStatusTLV: Data
         if statusTag == 0xA1 {
             let revTime = encodeGeneralizedTime(revokedAt ?? producedAt)
-            certStatusTLV = derTLV(tag: 0xA1, value: revTime)
+            var revokedInfo = revTime
+            if let revokedCRLReason {
+                // revocationReason [0] EXPLICIT CRLReason (ENUMERATED)
+                let reasonEnum = derTLV(tag: 0x0A, value: Data([UInt8(revokedCRLReason & 0xFF)]))
+                revokedInfo += derTLV(tag: 0xA0, value: reasonEnum)
+            }
+            certStatusTLV = derTLV(tag: 0xA1, value: revokedInfo)
         } else {
             certStatusTLV = derTLV(tag: statusTag, value: Data())
         }
         let thisUpdate = encodeGeneralizedTime(producedAt)
-        let singleResponse = derTLV(tag: 0x30, value: certIDSeq + certStatusTLV + thisUpdate)
+        var singleResponseFields = certIDSeq + certStatusTLV + thisUpdate
+        if let nextUpdate {
+            // nextUpdate [0] EXPLICIT GeneralizedTime OPTIONAL
+            singleResponseFields += derTLV(tag: 0xA0, value: encodeGeneralizedTime(nextUpdate))
+        }
+        let singleResponse = derTLV(tag: 0x30, value: singleResponseFields)
         let responsesSeq = derTLV(tag: 0x30, value: singleResponse)
         let responderID = derTLV(tag: 0xA2, value: derTLV(tag: 0x04, value: certID.issuerKeyHash))
         let producedAtTLV = encodeGeneralizedTime(producedAt)
-        let tbsResponseData = derTLV(tag: 0x30, value: responderID + producedAtTLV + responsesSeq)
+        var tbsFields = responderID + producedAtTLV + responsesSeq
+        if let responseNonce {
+            // responseExtensions [1] EXPLICIT Extensions OPTIONAL
+            tbsFields += derTLV(tag: 0xA1, value: nonceExtensionsTLV(nonce: responseNonce))
+        }
+        let tbsResponseData = derTLV(tag: 0x30, value: tbsFields)
         let sha256RSA = Data([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B])
         let sigAlg = derTLV(tag: 0x30, value: derTLV(tag: 0x06, value: sha256RSA) + Data([0x05, 0x00]))
         let signatureBits = derTLV(tag: 0x03, value: Data([0x00, 0xAA, 0xBB, 0xCC, 0xDD]))

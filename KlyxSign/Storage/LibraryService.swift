@@ -93,7 +93,7 @@ final class LibraryService: LibraryPort {
             return .expired
         }
         if let certificate {
-            if certificate.ocsp == .revoked { return .revoked(reason: certificate.revokedAt) }
+            if certificate.ocsp == .revoked { return .revoked(reason: certificate.revokedAt, crlReason: nil) }
             if certificate.isExpired { return .expired }
             if certificate.ocsp == .good { return .valid }
         }

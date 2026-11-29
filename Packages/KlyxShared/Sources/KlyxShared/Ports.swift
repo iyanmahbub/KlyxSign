@@ -69,11 +69,33 @@ public struct GuestAppSummary: Identifiable, Hashable, Sendable {
 }
 
 /// Live certificate revocation / validity status from OCSP & X.509 inspection.
+/// `crlReason` carries the RFC 5280 CRLReason code the OCSP responder reported
+/// (0 unspecified … 10 aACompromise); nil when the responder omitted it.
 public enum OCSPCertificateStatus: Codable, Equatable, Hashable, Sendable {
     case valid
-    case revoked(reason: Date?)
+    case revoked(reason: Date?, crlReason: Int?)
     case expired
     case unknown(diagnostic: String)
+
+    /// Human-readable RFC 5280 CRLReason name, or a bounded numeric code for
+    /// unassigned values. Returns nil when no reason was reported.
+    public static func revocationReasonName(for crlReason: Int?) -> String? {
+        guard let crlReason else { return nil }
+        switch crlReason {
+        case 0: return "unspecified"
+        case 1: return "keyCompromise"
+        case 2: return "cACompromise"
+        case 3: return "affiliationChanged"
+        case 4: return "superseded"
+        case 5: return "cessationOfOperation"
+        case 6: return "certificateHold"
+        case 7: return "unused"
+        case 8: return "removeFromCRL"
+        case 9: return "privilegeWithdrawn"
+        case 10: return "aACompromise"
+        default: return "code \(crlReason)"
+        }
+    }
 
     public var pillTitle: String {
         switch self {
@@ -104,11 +126,10 @@ public enum OCSPCertificateStatus: Codable, Equatable, Hashable, Sendable {
         switch self {
         case .valid:
             return "Verified active via Apple OCSP responder."
-        case .revoked(let revokedDate):
-            if let revokedDate {
-                return "Revoked by Apple (\(revokedDate.formatted(date: .abbreviated, time: .shortened)))."
-            }
-            return "Revoked by Apple."
+        case .revoked(let revokedDate, let crlReason):
+            let when = revokedDate.map { " (\($0.formatted(date: .abbreviated, time: .shortened)))" } ?? ""
+            let why = Self.revocationReasonName(for: crlReason).map { " Reason: \($0)." } ?? ""
+            return "Revoked by Apple\(when).\(why)"
         case .expired:
             return "Certificate or profile validity period has ended."
         case .unknown(let diagnostic):
