@@ -168,11 +168,15 @@ final class DependencyContainer: ObservableObject {
         let resolvedRepository = repository ?? RepositoryCatalogService()
         self.repository = resolvedRepository
 
-        applyIdentityServices(certificates: certificates,
-                              appleAccount: appleAccount,
-                              credentialHandoff: credentialHandoff,
-                              anisetteSource: anisetteSource,
-                              trust: resolvedTrust)
+        let identity = makeIdentityAdapters(certificates: certificates,
+                                            appleAccount: appleAccount,
+                                            credentialHandoff: credentialHandoff,
+                                            anisetteSource: anisetteSource,
+                                            trust: resolvedTrust)
+        self.certificates = identity.certificates
+        self.appleAccount = identity.appleAccount
+        self.credentialHandoff = identity.credentialHandoff
+        self.anisetteSource = identity.anisetteSource
 
         self.library = library ?? makeLibrary(keptOriginals: concreteOriginals,
                                                trust: resolvedTrust,
@@ -235,7 +239,7 @@ final class DependencyContainer: ObservableObject {
     }
 
     /// Library adapter. Split out of `init` to stay under the function-body ceiling.
-    private func makeLibrary(keptOriginals: KeptOriginalsPort,
+    private func makeLibrary(keptOriginals: KeptOriginalsStore,
                              trust: CertificateTrustPort,
                              crashGuard: TweakCrashGuardPort) -> LibraryPort {
         LibraryService(keptOriginals: keptOriginals,
@@ -256,24 +260,32 @@ final class DependencyContainer: ObservableObject {
                              tunnelProbe: { address in await pairing.probeTunnel(address: address) })
     }
 
+    /// The four identity-facing adapters, bundled to keep `init` under the
+    /// function-body ceiling without exceeding the large-tuple limit.
+    private struct IdentityAdapters {
+        let certificates: CertificatePort
+        let appleAccount: AppleAccountPort
+        let credentialHandoff: CredentialHandoffPort
+        let anisetteSource: AnisetteSourcePort
+    }
+
     /// Identity-facing adapters wired together (certificates, Apple Account,
     /// Anisette). Split out of `init` to stay under the function-body ceiling.
-    private func applyIdentityServices(certificates: CertificatePort?,
-                                       appleAccount: AppleAccountPort?,
-                                       credentialHandoff: CredentialHandoffPort?,
-                                       anisetteSource: AnisetteSourcePort?,
-                                       trust: CertificateTrustPort) {
+    private func makeIdentityAdapters(certificates: CertificatePort?,
+                                      appleAccount: AppleAccountPort?,
+                                      credentialHandoff: CredentialHandoffPort?,
+                                      anisetteSource: AnisetteSourcePort?,
+                                      trust: CertificateTrustPort) -> IdentityAdapters {
         let resolvedCertificates = certificates ?? CertificateService(trustPort: trust)
-        self.certificates = resolvedCertificates
-
         let resolvedAppleAccount = appleAccount ?? AppleAccountEnrollmentService()
-        self.appleAccount = resolvedAppleAccount
-        self.credentialHandoff = credentialHandoff ?? CredentialHandoffService()
-        AppState.shared.appleAccountPort = resolvedAppleAccount
-
+        let resolvedCredentialHandoff = credentialHandoff ?? CredentialHandoffService()
         let resolvedAnisette = anisetteSource ?? AnisetteSourceService()
-        self.anisetteSource = resolvedAnisette
+        AppState.shared.appleAccountPort = resolvedAppleAccount
         AppState.shared.anisetteSourcePort = resolvedAnisette
+        return IdentityAdapters(certificates: resolvedCertificates,
+                                appleAccount: resolvedAppleAccount,
+                                credentialHandoff: resolvedCredentialHandoff,
+                                anisetteSource: resolvedAnisette)
     }
 
     // swiftlint:disable:next function_parameter_count
