@@ -46,7 +46,15 @@ Patches (all verified against the pinned tree):
                a secondary Apple ID or explicit certificate revocation with a warning.
                The Apple ID flow also validates six-digit codes, adds action/status-aware
                trusted-device and SMS diagnostics, offers bidirectional fallback/resend,
-               and enables SwiftUI one-time-code autofill. All deltas are scripted.
+               enables SwiftUI one-time-code autofill, and carries the October 2026
+               GrandSlam JSON 2FA patch: X-Mme-Client-Info is forced to the
+               anisette-aligned form (empty client info fails closed), the
+               trusted-device challenge and security-code submission use the JSON
+               /auth/verify endpoints first with the legacy bag endpoints only on
+               404/405/410, and client-info rejections surface as their own
+               diagnostic. Request shapes live in
+               KlyxSign/Services/GrandSlamTwoFactorService.swift (unit-tested).
+               All deltas are scripted.
 
   zip.c          Rejects unsafe, duplicate and ASCII case-alias paths, symlinks and
                special files; bounds archive, central-directory, entry-count and

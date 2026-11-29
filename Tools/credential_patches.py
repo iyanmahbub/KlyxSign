@@ -254,17 +254,22 @@ final class GSAuth {'''),
             if status >= 400 { throw SayoError(L("Wrong code") + " (HTTP \\(status))") }
         }
     }''',
-         '''    private func sendTwoFactor(_ request: URLRequest,
-                               factor: SecondFactor,
-                               action: String) async throws -> (Int, Data) {
-        let status: Int
-        let data: Data
+         '''    private func twoFactorTransport(_ request: URLRequest,
+                                    factor: SecondFactor,
+                                    action: String) async throws -> (Int, Data) {
         do {
-            (status, data) = try await AppleHTTP.send(request)
+            return try await AppleHTTP.send(request)
         } catch {
             throw SayoError(TwoFactorDiagnostics.networkFailure(factor: factor, action: action, error: error))
         }
+    }
+
+    private func evaluateTwoFactor(status: Int, data: Data,
+                                   factor: SecondFactor, action: String) throws {
         guard (200..<300).contains(status) else {
+            if GrandSlamAuthDiagnostics.isClientInfoRejection(status: status, body: data) {
+                throw SayoError(GrandSlamAuthDiagnostics.clientInfoRejectionMessage(status: status))
+            }
             throw SayoError(TwoFactorDiagnostics.responseFailure(status: status, body: data,
                                                                   factor: factor, action: action))
         }
@@ -278,6 +283,13 @@ final class GSAuth {'''),
         if let failure = TwoFactorDiagnostics.payloadFailure(data) {
             throw SayoError(TwoFactorDiagnostics.appleFailure(failure, factor: factor, action: action))
         }
+    }
+
+    private func sendTwoFactor(_ request: URLRequest,
+                               factor: SecondFactor,
+                               action: String) async throws -> (Int, Data) {
+        let (status, data) = try await twoFactorTransport(request, factor: factor, action: action)
+        try evaluateTwoFactor(status: status, data: data, factor: factor, action: action)
         return (status, data)
     }
 
@@ -286,14 +298,27 @@ final class GSAuth {'''),
         do {
             switch kind {
             case .trustedDevice:
-                // Apple may return HTML here; the endpoint status is the signal.
-                let req = try await authRequest(try anisette.url("trustedDeviceSecondaryAuth"), method: "GET", r: r)
-                _ = try await sendTwoFactor(req, factor: kind, action: requestAction)
+                // JSON-first over /auth/verify/trusteddevice; the plist-era bag
+                // endpoint only when the JSON route is not served (404/405/410).
+                var req = try await authRequest(URL(string: GrandSlamTwoFactorProtocol.path(kind: kind, step: .requestCode))!,
+                                                method: GrandSlamTwoFactorProtocol.method(kind: kind, step: .requestCode),
+                                                r: r, json: true)
+                req.httpBody = try GrandSlamTwoFactorProtocol.body(kind: kind, step: .requestCode)
+                let (status, data) = try await twoFactorTransport(req, factor: kind, action: requestAction)
+                if GrandSlamTwoFactorProtocol.isLegacyOnlyStatus(status) {
+                    let legacy = try await authRequest(try anisette.url(GrandSlamTwoFactorProtocol.legacyTrustedDeviceBagKey),
+                                                       method: "GET", r: r)
+                    _ = try await sendTwoFactor(legacy, factor: kind, action: requestAction)
+                } else {
+                    try evaluateTwoFactor(status: status, data: data, factor: kind, action: requestAction)
+                }
             case .sms:
-                let start = try await authRequest(URL(string: "https://gsa.apple.com/auth")!, method: "GET", r: r, json: true)
+                let start = try await authRequest(URL(string: GrandSlamTwoFactorProtocol.sessionPath)!, method: "GET", r: r, json: true)
                 _ = try await sendTwoFactor(start, factor: kind, action: "SMS verification setup")
-                var req = try await authRequest(URL(string: "https://gsa.apple.com/auth/verify/phone")!, method: "PUT", r: r, json: true)
-                req.httpBody = try JSONSerialization.data(withJSONObject: ["phoneNumber": ["id": 1], "mode": "sms"])
+                var req = try await authRequest(URL(string: GrandSlamTwoFactorProtocol.path(kind: kind, step: .requestCode))!,
+                                                method: GrandSlamTwoFactorProtocol.method(kind: kind, step: .requestCode),
+                                                r: r, json: true)
+                req.httpBody = try GrandSlamTwoFactorProtocol.body(kind: kind, step: .requestCode)
                 _ = try await sendTwoFactor(req, factor: kind, action: requestAction)
             }
         } catch let error as SayoError {
@@ -311,12 +336,27 @@ final class GSAuth {'''),
         do {
             switch kind {
             case .trustedDevice:
-                var req = try await authRequest(try anisette.url("validateCode"), method: "GET", r: r)
-                req.setValue(code, forHTTPHeaderField: "security-code")
-                _ = try await sendTwoFactor(req, factor: kind, action: action)
+                // JSON-first over /auth/verify/trusteddevice/securitycode; the
+                // plist-era validateCode endpoint only when the JSON route is
+                // not served (404/405/410).
+                var req = try await authRequest(URL(string: GrandSlamTwoFactorProtocol.path(kind: kind, step: .submitCode))!,
+                                                method: GrandSlamTwoFactorProtocol.method(kind: kind, step: .submitCode),
+                                                r: r, json: true)
+                req.httpBody = try GrandSlamTwoFactorProtocol.body(kind: kind, step: .submitCode, code: code)
+                let (status, data) = try await twoFactorTransport(req, factor: kind, action: action)
+                if GrandSlamTwoFactorProtocol.isLegacyOnlyStatus(status) {
+                    var legacy = try await authRequest(try anisette.url(GrandSlamTwoFactorProtocol.legacyValidateCodeBagKey),
+                                                       method: "GET", r: r)
+                    legacy.setValue(code, forHTTPHeaderField: "security-code")
+                    _ = try await sendTwoFactor(legacy, factor: kind, action: action)
+                } else {
+                    try evaluateTwoFactor(status: status, data: data, factor: kind, action: action)
+                }
             case .sms:
-                var req = try await authRequest(URL(string: "https://gsa.apple.com/auth/verify/phone/securitycode")!, method: "POST", r: r, json: true)
-                req.httpBody = try JSONSerialization.data(withJSONObject: ["phoneNumber": ["id": 1], "securityCode": ["code": code], "mode": "sms"])
+                var req = try await authRequest(URL(string: GrandSlamTwoFactorProtocol.path(kind: kind, step: .submitCode))!,
+                                                method: GrandSlamTwoFactorProtocol.method(kind: kind, step: .submitCode),
+                                                r: r, json: true)
+                req.httpBody = try GrandSlamTwoFactorProtocol.body(kind: kind, step: .submitCode, code: code)
                 _ = try await sendTwoFactor(req, factor: kind, action: action)
             }
         } catch let error as SayoError {
@@ -912,6 +952,80 @@ final class GSAuth {'''),
     ]
     changes.extend(two_factor_ui_changes)
     changes.extend(anisette_source_changes)
-    return [(name + " credential lifecycle", replace("Engines/KlyxSignerUI/Sources/" + name,
-                                                     old, new, "credential lifecycle"))
-            for name, old, new in changes]
+    actions = [(name + " credential lifecycle", replace("Engines/KlyxSignerUI/Sources/" + name,
+                                                        old, new, "credential lifecycle"))
+               for name, old, new in changes]
+    actions.extend(grandslam_two_factor_json(replace))
+    return actions
+
+
+# ---------------------------------------------------------------------------
+# GrandSlam JSON 2FA (October 2026 client_info-aligned auth)
+# ---------------------------------------------------------------------------
+#
+# Since October 2026 Apple refuses authentication traffic whose X-Mme-Client-Info
+# does not match the anisette machine data it was made for, and the JSON
+# /auth/verify protocol carries both second factors. These deltas:
+#
+#   * fail closed when anisette client info is missing, and re-align the
+#     X-Mme-Client-Info / User-Agent headers on every auth request;
+#   * route the trusted-device challenge through the JSON endpoints
+#     (/auth/verify/trusteddevice[/securitycode]) first, falling back to the
+#     legacy bag endpoints only on 404/405/410;
+#   * split transport from evaluation so a legacy-only answer can be detected
+#     without parsing error strings, and surface client-info rejections as
+#     their own diagnostic instead of "wrong code".
+#
+# All request shapes live in KlyxSign/Services/GrandSlamTwoFactorService.swift
+# (pure, unit-tested); the vendored flow delegates to them.
+
+GRANDSLAM_AUTH_REQUEST_OLD = """\
+    private func authRequest(_ url: URL, method: String, r: LoginResult, json: Bool = false) async throws -> URLRequest {
+        try await anisette.fresh()
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        anisette.apply(&req, json: json)
+        let ident = Data("\\(r.adsid):\\(r.idmsToken)".utf8).base64EncodedString()
+        req.setValue(ident, forHTTPHeaderField: "X-Apple-Identity-Token")
+        return req
+    }
+"""
+
+GRANDSLAM_AUTH_REQUEST_NEW = """\
+    private func authRequest(_ url: URL, method: String, r: LoginResult, json: Bool = false) async throws -> URLRequest {
+        try await anisette.fresh()
+        // October 2026: Apple refuses auth traffic whose X-Mme-Client-Info does
+        // not match the anisette machine data it was made for. Fail closed with
+        // guidance instead of sending a request that will be refused blind.
+        guard !anisette.clientInfo.isEmpty else {
+            throw SayoError(GrandSlamAuthDiagnostics.missingClientInfoMessage)
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        anisette.apply(&req, json: json)
+        for (field, value) in GrandSlamTwoFactorProtocol.alignedHeaders(clientInfo: anisette.clientInfo,
+                                                                        userAgent: anisette.userAgent) {
+            req.setValue(value, forHTTPHeaderField: field)
+        }
+        let ident = Data("\\(r.adsid):\\(r.idmsToken)".utf8).base64EncodedString()
+        req.setValue(ident, forHTTPHeaderField: "X-Apple-Identity-Token")
+        return req
+    }
+"""
+
+
+
+
+
+
+
+
+def grandslam_two_factor_json(replace):
+    apple_id = "Engines/KlyxSignerUI/Sources/AppleID.swift"
+    # The request-shape rewrite (JSON-first code request/submission plus the
+    # transport/evaluation split) lives in the AppleID.swift entry of `changes`,
+    # whose replacement text is the final post-GrandSlam method set.
+    deltas = [
+        ("client-info aligned authRequest", GRANDSLAM_AUTH_REQUEST_OLD, GRANDSLAM_AUTH_REQUEST_NEW),
+    ]
+    return [(reason, replace(apple_id, old, new, reason)) for reason, old, new in deltas]
