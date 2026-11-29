@@ -2,6 +2,8 @@
 
 This checklist records the work that simulators and source tests cannot establish. No item is marked passed without an attached run record. Fill in device model, iOS build, KlyxSign commit, identity type, source artifact hash, result, logs and date for each run. Never include passwords, private keys, pairing records or raw device identifiers in shared diagnostics.
 
+**Current handoff:** [implementation CI at `cc83924`](https://github.com/raynmahbub/KlyxSign/actions/runs/46237194573) passed the device build/link/package and independently verified the simulator's signed test output. No physical-device result is attached. Start with the [P0 run](#first-run-the-p0-decision) below, not with the self-issued CI profile.
+
 ## Required lab setup
 
 - At least one physical iPhone on the supported minimum iOS major and one on the current supported iOS release; record exact point releases/builds.
