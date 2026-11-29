@@ -476,7 +476,15 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
     if (o->entitlements_xml_path) {
         pl_node *extra = pl_parse_file(o->entitlements_xml_path);
         if (extra && extra->type == PL_DICT) {
-            for (size_t i = 0; i < extra->count; i++) pl_set(ents, extra->items[i]->key, pl_clone(extra->items[i]));
+            for (size_t i = 0; i < extra->count; i++) {
+                pl_node *item = extra->items[i];
+                if (item->key && strcmp(item->key, "com.apple.security.application-groups") == 0
+                    && item->type == PL_ARRAY && item->count == 0) {
+                    pl_remove(ents, item->key);
+                } else {
+                    pl_set(ents, item->key, pl_clone(item));
+                }
+            }
         }
         pl_free(extra);
     }

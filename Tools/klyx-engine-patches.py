@@ -1161,6 +1161,23 @@ def main() -> int:
     if (progress) progress(pctx, 0.2, "prepare");''', "refuse implicit removal"),
         ("if (o->remove_plugins || (!wildcard && is_dir(pp)))", "if (o->remove_plugins)", "require explicit PlugIns removal"),
         ("if (o->remove_watch || !wildcard)", "if (o->remove_watch)", "require explicit Watch removal"),
+        (
+            "        if (extra && extra->type == PL_DICT) {\n"
+            "            for (size_t i = 0; i < extra->count; i++) pl_set(ents, extra->items[i]->key, pl_clone(extra->items[i]));\n"
+            "        }",
+            "        if (extra && extra->type == PL_DICT) {\n"
+            "            for (size_t i = 0; i < extra->count; i++) {\n"
+            "                pl_node *item = extra->items[i];\n"
+            "                if (item->key && strcmp(item->key, \"com.apple.security.application-groups\") == 0\n"
+            "                    && item->type == PL_ARRAY && item->count == 0) {\n"
+            "                    pl_remove(ents, item->key);\n"
+            "                } else {\n"
+            "                    pl_set(ents, item->key, pl_clone(item));\n"
+            "                }\n"
+            "            }\n"
+            "        }",
+            "allow empty application-groups override to strip App Groups entitlement",
+        ),
     ]:
         actions.append((reason, replace(sign, old, new, reason)))
 

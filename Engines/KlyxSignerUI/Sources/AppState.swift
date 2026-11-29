@@ -54,6 +54,10 @@ final class AppState: ObservableObject {
 
     private var loading = false
 
+    /// Narrow host adapter seam for configurable Anisette source selection and fallback.
+    /// DependencyContainer installs it at composition time.
+    var anisetteSourcePort: AnisetteSourcePort?
+
     init() { load() }
 
     func load() {

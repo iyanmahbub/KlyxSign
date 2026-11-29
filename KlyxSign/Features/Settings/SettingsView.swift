@@ -33,10 +33,21 @@ struct HostSettingsView: View {
 
             Section {
                 NavigationLink {
+                    AnisetteSettingsView()
+                } label: {
+                    LabeledContent {
+                        Text(deps.anisetteSource.currentSource.displayName)
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        Label("Anisette Source", systemImage: "server.rack")
+                    }
+                }
+
+                NavigationLink {
                     deps.screens.signingSettingsScreen()
                         .navigationTitle("Signing")
                 } label: {
-                    Label("Signing & Anisette", systemImage: "signature")
+                    Label("Signing & Apple Account", systemImage: "signature")
                 }
 
                 NavigationLink {

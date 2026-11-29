@@ -18,6 +18,8 @@ struct ProfileTarget {
     let bundleID: String
     let udid: String
     let needsPush: Bool
+    var requestedAppGroups: [String] = []
+    var stripAppGroups: Bool = false
 
     func validate(profile: [String: Any], leaf: Data, team: String, now: Date = Date()) throws {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
@@ -50,6 +52,15 @@ struct ProfileTarget {
                 throw SayoError("Set the target UDID in Certificates and select a device profile that includes it.")
             }
         }
+        if !stripAppGroups && !requestedAppGroups.isEmpty {
+            let granted = (ents["com.apple.security.application-groups"] as? [String]) ?? []
+            let missing = requestedAppGroups
+                .filter { !IPAPreflightService.appGroupMatches(requested: $0, granted: granted) }
+                .sorted()
+            if !missing.isEmpty {
+                throw SigningRecoveryError.missingAppGroups(missing)
+            }
+        }
     }
 
     static func matches(pattern: String, identifier: String) -> Bool {
@@ -67,7 +78,9 @@ struct SelectedSigningProfile {
         return state.certificates.first { $0.id == id && !$0.isExpired && $0.ocsp != .revoked }
     }
 
-    func resolve(request: ArchiveSignRequest, app: InstallPlan) async throws -> ArchiveSigningContext {
+    func resolve(request: ArchiveSignRequest,
+                 app: InstallPlan,
+                 declaredAppGroups: [String] = []) async throws -> ArchiveSigningContext {
         guard let cert = selected, cert.id == request.certificateID else {
             throw SayoError("Select a current certificate and profile in Certificates, then try again.")
         }
@@ -96,7 +109,13 @@ struct SelectedSigningProfile {
             throw SayoError("This signer needs a matching RSA private key and leaf certificate.")
         }
         guard let plist = SayoCore.profilePlist(profile), let expiry = plist["ExpirationDate"] as? Date else { throw SayoError("Cannot read the selected provisioning profile.") }
-        let target = ProfileTarget(bundleID: bundleID, udid: settings.udid.trimmingCharacters(in: .whitespacesAndNewlines), needsPush: app.hasPush)
+        let target = ProfileTarget(
+            bundleID: bundleID,
+            udid: settings.udid.trimmingCharacters(in: .whitespacesAndNewlines),
+            needsPush: app.hasPush,
+            requestedAppGroups: declaredAppGroups,
+            stripAppGroups: request.overrides.stripAppGroups
+        )
         try target.validate(profile: plist, leaf: identity.certificate, team: identity.details.team)
         guard bundleID.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "") != .orderedSame else { throw SayoError("Unsupported target bundle identifier.") }
         return ArchiveSigningContext(certificate: cert, identity: identity, profile: profile, bundleID: bundleID,

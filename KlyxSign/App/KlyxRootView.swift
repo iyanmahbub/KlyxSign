@@ -67,6 +67,7 @@ final class KlyxWorkspace: ObservableObject {
                 let (plan, input) = try await Task.detached(priority: .userInitiated) {
                     try SmartInstallRouter.plan(for: ipa)
                 }.value
+                let preflight = try? await DependencyContainer.shared.ipaPreflight.audit(ipa: input)
                 let route = RouteDecision(mode: plan.mode == .container ? .container : .springboard,
                                           input: input,
                                           requireTunnel: requireTunnel,
@@ -75,7 +76,8 @@ final class KlyxWorkspace: ObservableObject {
                                           version: plan.version,
                                           hasPush: plan.hasPush,
                                           hasExtensions: plan.hasExtensions,
-                                          reasons: plan.reasons)
+                                          reasons: plan.reasons,
+                                          preflight: preflight)
                 decision = route
                 activeSheet = .install(route)
                 tab = plan.mode == .container ? .containers : .library

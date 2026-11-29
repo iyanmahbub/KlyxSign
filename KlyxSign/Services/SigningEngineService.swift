@@ -36,18 +36,26 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
     private func stage(_ request: ArchiveSignRequest, job: UUID) async throws -> SignedIPAArtifact {
         let fm = FileManager.default
         let work = KlyxPaths.work.appendingPathComponent(job.uuidString, isDirectory: true)
-        let tree = work.appendingPathComponent("input", isDirectory: true)
         let staged = work.appendingPathComponent("output.ipa")
-        try fm.createDirectory(at: tree, withIntermediateDirectories: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
 
-        let input = try await Task.detached(priority: .userInitiated) {
-            _ = try ArchiveSnapshot.extract(request.input.url, into: tree, expected: request.input.sha256)
-            return try RoutedArchive(extracted: tree)
+        let (prepared, input) = try await Task.detached(priority: .userInitiated) {
+            let copy = try WorkingCopyStripper.prepareWorkingCopy(
+                from: request.input.url,
+                into: work,
+                overrides: request.overrides,
+                expectedSHA256: request.input.sha256
+            )
+            return (copy, try RoutedArchive(extracted: copy.tree))
         }.value
         try Task.checkCancellation()
         guard input.plan.bundleID == request.expectedBundleID else { throw SayoError("The IPA changed after inspection. Import it again.") }
-        let context = try await profiles.resolve(request: request, app: input.plan)
+        let context = try await profiles.resolve(
+            request: request,
+            app: input.plan,
+            declaredAppGroups: input.declaredAppGroups
+        )
         try Task.checkCancellation()
         let notify: (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in
@@ -56,16 +64,18 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
                 self.onProgress?(fraction)
             }
         }
+        let entitlementsOverride = prepared.stripResult.overrideEntitlementsURL
         let metadata = try await Task.detached(priority: .userInitiated) {
             var options = SayoCore.SignOptions()
             options.bundleID = context.bundleID
             options.compression = context.compression
+            options.entitlements = entitlementsOverride
             try SayoCore.signApp(app: input.app, profile: context.profile, identity: context.identity, options: options) { fraction, _ in
                 notify(fraction)
             }
             // Keep the entire input layout, not just Payload. Verify the archive
             // itself in a fresh tree before publishing it to the signed library.
-            try SayoCore.zip(tree, to: staged, level: context.compression)
+            try SayoCore.zip(prepared.tree, to: staged, level: context.compression)
             let check = work.appendingPathComponent("check", isDirectory: true)
             try SayoCore.unzip(staged, to: check)
             return try RoutedArchive(extracted: check).checkOutput(against: input, id: context.bundleID, profile: context.profile)

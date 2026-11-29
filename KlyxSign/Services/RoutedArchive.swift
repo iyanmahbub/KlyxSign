@@ -2,21 +2,38 @@ import Foundation
 
 /// Inspect code in an extracted private workspace. SayoCore can sign frameworks
 /// inside-out; it cannot accept a profile map for extension and Watch targets.
-/// Fail before touching any such bundle instead of silently removing it.
+/// Throw structured `SigningRecoveryError` values for strippable targets instead
+/// of silently removing them.
 struct RoutedArchive {
     let app: URL
     let plan: InstallPlan
     let frameworks: Set<String>
+    let declaredAppGroups: [String]
 
     init(extracted: URL) throws {
         let root = try SmartInstallRouter.rootApp(in: extracted)
         let plan = try SmartInstallRouter.inspect(appBundle: root)
         try Self.checkExecutable(in: root)
-        guard !plan.hasExtensions else { throw Self.nestedProfileError() }
-        for name in ["Watch", "PlugIns", "Extensions", "AppClips", "SC_Info"]
+
+        let embeddedExtensions = Self.listExtensions(in: root)
+        if !embeddedExtensions.isEmpty {
+            throw SigningRecoveryError.unsupportedAppExtensions(embeddedExtensions)
+        }
+        if plan.hasExtensions {
+            throw SigningRecoveryError.unsupportedAppExtensions([root.lastPathComponent])
+        }
+
+        let watchDir = root.appendingPathComponent("Watch", isDirectory: true)
+        if FileManager.default.fileExists(atPath: watchDir.path) {
+            let watchApps = Self.listWatchApps(in: root)
+            throw SigningRecoveryError.unsupportedWatchApps(watchApps.isEmpty ? ["Watch"] : watchApps)
+        }
+
+        for name in ["PlugIns", "Extensions", "AppClips", "SC_Info"]
         where FileManager.default.fileExists(atPath: root.appendingPathComponent(name).path) {
             throw SayoError("The routed signer does not support \(name). No components have been removed.")
         }
+
         var frameworks = Set<String>()
         var enumerationError: Error?
         guard let entries = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, errorHandler: { _, error in
@@ -24,11 +41,20 @@ struct RoutedArchive {
             return false
         }) else { throw SayoError("Cannot enumerate the application bundle.") }
         for case let item as URL in entries {
+            let relative = String(item.path.dropFirst(root.path.count + 1))
             switch item.pathExtension.lowercased() {
-            case "app", "appex", "xpc", "xctest": throw Self.nestedProfileError()
+            case "appex":
+                throw SigningRecoveryError.unsupportedAppExtensions([relative])
+            case "app":
+                if relative.hasPrefix("Watch/") {
+                    throw SigningRecoveryError.unsupportedWatchApps([relative])
+                }
+                throw Self.nestedProfileError()
+            case "xpc", "xctest":
+                throw Self.nestedProfileError()
             case "framework":
                 try Self.checkExecutable(in: item)
-                frameworks.insert(String(item.path.dropFirst(root.path.count + 1)))
+                frameworks.insert(relative)
             default: break
             }
         }
@@ -36,6 +62,28 @@ struct RoutedArchive {
         self.app = root
         self.plan = plan
         self.frameworks = frameworks
+        self.declaredAppGroups = IPAPreflightService.declaredAppGroups(in: root)
+    }
+
+    private static func listExtensions(in root: URL) -> [String] {
+        var found: [String] = []
+        for folder in ["PlugIns", "Extensions"] {
+            let dir = root.appendingPathComponent(folder, isDirectory: true)
+            let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+            for item in items where item.pathExtension.lowercased() == "appex" {
+                found.append("\(folder)/\(item.lastPathComponent)")
+            }
+        }
+        return found.sorted()
+    }
+
+    private static func listWatchApps(in root: URL) -> [String] {
+        let dir = root.appendingPathComponent("Watch", isDirectory: true)
+        let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return items
+            .filter { $0.pathExtension.lowercased() == "app" }
+            .map { "Watch/\($0.lastPathComponent)" }
+            .sorted()
     }
 
     private static func nestedProfileError() -> SayoError {
@@ -53,8 +101,9 @@ struct RoutedArchive {
         guard try binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw SayoError("Expected an executable file in \(bundle.lastPathComponent).")
         }
-        // Encryption/load-command checks belong to macho_sign; don't call the
-        // library UI's best-effort recursive fat-header preview on untrusted input.
+        if let inspected = try? MachOInspector.inspect(url: binary), inspected.isEncrypted {
+            throw SigningRecoveryError.encryptedBinary(executableName: exe, cryptIDs: inspected.cryptIDs)
+        }
     }
 
     /// Re-open the packed output, not the mutable sign directory. A structural
