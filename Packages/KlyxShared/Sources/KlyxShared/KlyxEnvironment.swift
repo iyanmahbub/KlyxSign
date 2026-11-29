@@ -72,8 +72,15 @@ public enum KlyxPaths {
             .appendingPathComponent("KlyxSign/state.json")
     }
 
-    /// Inbox for IPAs handed to us by iOS (AirDrop/Files/share sheet).
-    public static var inbox: URL { dir("Inbox", in: documents) }
+    /// App-owned location for imported IPAs. Never create or write to Documents/Inbox;
+    /// iOS reserves that directory for incoming system handoffs.
+    public static var stagedIPAs: URL {
+        support.appendingPathComponent("StagedIPAs", isDirectory: true)
+    }
+
+    /// Compatibility name for the app's received-file queue. The path is app-owned,
+    /// not the iOS-managed Documents/Inbox directory.
+    public static var inbox: URL { stagedIPAs }
 
     /// Signed output.
     public static var signed: URL { dir("Signed", in: documents) }
