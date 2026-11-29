@@ -57,7 +57,7 @@ final class ProfileLensService: IPAInspecting {
 
     /// Peels the XML plist out of a .mobileprovision CMS blob and summarises it.
     func summary(fromProvisioning blob: Data) -> ProvisioningSummary? {
-        guard let plist = peelPlist(from: blob) else {
+        guard let plist = Self.peelPlist(from: blob) else {
             return nil
         }
         let entitlements = (plist["Entitlements"] as? [String: Any]) ?? [:]
