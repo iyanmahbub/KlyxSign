@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // QRCodeMatrix renderer (plain SwiftUI rectangles; no CoreImage in Features).
 
+import KlyxShared
 import SwiftUI
 
 /// Renders a `QRCodeMatrix` with plain SwiftUI rectangles (no CoreImage in Features).

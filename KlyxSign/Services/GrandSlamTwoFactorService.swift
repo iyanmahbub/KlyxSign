@@ -19,6 +19,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 /// Endpoint and payload construction for the GrandSlam JSON 2FA protocol.
 enum GrandSlamTwoFactorProtocol {

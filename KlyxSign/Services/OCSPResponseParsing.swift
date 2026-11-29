@@ -18,6 +18,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 /// What a parsed OCSP response said, beyond the bare certificate status.
 struct OCSPResponseOutcome: Equatable, Sendable {
