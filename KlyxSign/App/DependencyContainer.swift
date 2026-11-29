@@ -41,6 +41,7 @@ final class DependencyContainer: ObservableObject {
     /// Availability is separately reported by the port; a preview or test may omit it,
     /// and a simulator build cannot perform device pairing.
     let deviceInstall: DeviceInstallPort?
+    let deliveryRecovery: DeliveryRecoveryPort
 
     /// Concrete, because `ContainerRuntimeService` needs the launch-bookkeeping half that
     /// the port does not expose. Features get `safeModePort` instead. Not protocol-typed
@@ -67,6 +68,7 @@ final class DependencyContainer: ObservableObject {
          screens: ScreenFactoryPort? = nil,
          lens: IPAInspecting? = nil,
          deviceInstall: DeviceInstallPort? = nil,
+         deliveryRecovery: DeliveryRecoveryPort? = nil,
          safeMode: SafeModeGuard? = nil) {
 
         let guardService = safeMode ?? SafeModeGuard.shared
@@ -82,6 +84,7 @@ final class DependencyContainer: ObservableObject {
         self.screens = screens ?? ScreenFactory()
         self.lens = lens ?? ProfileLensService()
         self.deviceInstall = deviceInstall ?? DeviceInstallService { AppState.shared.settings.tunnelAddress }
+        self.deliveryRecovery = deliveryRecovery ?? DeliveryRecoveryService.shared
 
         // Forward the engine's real progress to the Live Activity while a job is
         // active — the concrete engine exposes the hook; a substituted port has none.
@@ -101,8 +104,16 @@ final class DependencyContainer: ObservableObject {
         guard !didStart else { return }
         didStart = true
         Installer.pairedDelivery = { [weak self] ipa, progress in
-            guard let device = self?.deviceInstall else { throw DeviceInstallError.unavailable }
-            try await device.install(signedIPA: ipa, progress: progress)
+            guard let self, let device = self.deviceInstall else { throw DeviceInstallError.unavailable }
+            guard let record = AppState.shared.signed.first(where: {
+                AppState.shared.ipaURL($0).standardizedFileURL == ipa.standardizedFileURL
+            }) else {
+                throw SayoError("Cannot match this signed IPA to its library record for delivery tracking.")
+            }
+            try await SpringBoardInstallService.shared.installPairedArtifact(
+                ipa, bundleID: record.bundleID, version: record.version,
+                device: device, progress: progress
+            )
         }
         BackgroundRenewalService.shared.register()
         BackgroundRenewalService.shared.schedule()

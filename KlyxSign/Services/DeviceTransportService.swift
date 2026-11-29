@@ -52,10 +52,28 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
     /// Remote-IPA fetch for the deep link. Deliberately here rather than in the link
     /// handler: `App/KlyxDeepLink.swift` routes, it does not do I/O.
     func downloadIPA(from remote: URL) async throws -> URL {
+        guard Self.isAllowedRemoteURL(remote) else { throw TransportError.invalidRemoteURL }
         let (temporary, response) = try await URLSession.shared.download(from: remote)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw TransportError.httpStatus(http.statusCode)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        if let http = response as? HTTPURLResponse {
+            guard (200...299).contains(http.statusCode) else { throw TransportError.httpStatus(http.statusCode) }
+            if http.expectedContentLength > Self.maximumDownloadedIPABytes {
+                throw TransportError.downloadTooLarge
+            }
         }
+        guard let finalURL = response.url, Self.permitsRedirect(from: remote, to: finalURL) else {
+            throw TransportError.insecureRedirect
+        }
+        let fm = FileManager.default
+        let size = (try? fm.attributesOfItem(atPath: temporary.path)[.size]) as? Int64 ?? -1
+        guard Self.isValidDownloadSize(size) else { throw TransportError.downloadTooLarge }
+        let signature: Data
+        do {
+            let handle = try FileHandle(forReadingFrom: temporary)
+            defer { try? handle.close() }
+            signature = try handle.read(upToCount: 4) ?? Data()
+        }
+        guard Self.hasIPAArchiveHeader(signature) else { throw TransportError.invalidArchiveHeader }
 
         // Accept .ipa and .tipa (both are IPA zips). CDN/redirect URLs often carry
         // no usable extension in the original URL; fall back to the server's
@@ -79,7 +97,6 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
 
         // An earlier file may still be awaiting confirmation. Don't replace it
         // with a different download under the same displayed name.
-        let fm = FileManager.default
         let filename = URL(fileURLWithPath: name).lastPathComponent
         var destination = KlyxPaths.inbox.appendingPathComponent(filename)
         if fm.fileExists(atPath: destination.path) {
@@ -87,6 +104,25 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
         }
         try fm.moveItem(at: temporary, to: destination)
         return destination
+    }
+
+    static let maximumDownloadedIPABytes: Int64 = 2 * 1024 * 1024 * 1024
+
+    static func isAllowedRemoteURL(_ url: URL) -> Bool {
+        SourceURLPolicy.isAllowed(url)
+    }
+
+    static func permitsRedirect(from original: URL, to final: URL) -> Bool {
+        guard isAllowedRemoteURL(final) else { return false }
+        return original.scheme?.lowercased() != "https" || final.scheme?.lowercased() == "https"
+    }
+
+    static func isValidDownloadSize(_ size: Int64) -> Bool {
+        size > 0 && size <= maximumDownloadedIPABytes
+    }
+
+    static func hasIPAArchiveHeader(_ data: Data) -> Bool {
+        data.starts(with: [0x50, 0x4b, 0x03, 0x04])
     }
 
     private static func isIPAArchive(_ name: String) -> Bool {
@@ -100,6 +136,10 @@ enum TransportError: LocalizedError {
     case startFailed(String)
     case httpStatus(Int)
     case notAnIPA(String)
+    case invalidRemoteURL
+    case insecureRedirect
+    case downloadTooLarge
+    case invalidArchiveHeader
 
     var errorDescription: String? {
         switch self {
@@ -112,6 +152,14 @@ enum TransportError: LocalizedError {
             return "The server answered HTTP \(code) instead of the file."
         case .notAnIPA(let name):
             return "\(name) is not an IPA (.ipa/.tipa) file."
+        case .invalidRemoteURL:
+            return "Downloads require an absolute HTTP(S) URL without embedded credentials."
+        case .insecureRedirect:
+            return "The download redirected to an unsupported or less secure URL."
+        case .downloadTooLarge:
+            return "The downloaded archive is empty or exceeds the 2 GiB compressed-input limit."
+        case .invalidArchiveHeader:
+            return "The response does not begin with a ZIP archive header."
         }
     }
 }

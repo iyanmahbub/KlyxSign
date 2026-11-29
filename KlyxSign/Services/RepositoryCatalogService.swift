@@ -27,13 +27,10 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
         // A URL the user typed is not necessarily a URL the network layer can use.
         // Normalise once, here, so a bare hostname becomes https rather than being
         // rejected by an AppState check that only looks for a leading "http".
-        let normalised = Self.normaliseSourceURL(trimmed)
-        guard let url = URL(string: normalised),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = url.host, !host.isEmpty else {
+        guard let url = SourceURLPolicy.normalize(trimmed) else {
             throw CatalogError.badURL(trimmed)
         }
+        let normalised = url.absoluteString
         await state.addSource(normalised)
         // AppState reports failures through `busy`/alerts; a source that did not appear
         // is the observable failure here. Compare against what was *stored* — the
@@ -161,7 +158,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
     /// stays schemeless, so `URL(string:)` produces a relative path and every fetch
     /// fails), while `HTTPS://host` looks fine only if you remember to lowercase. Test
     /// for the scheme *separator* instead.
-    static func normaliseSourceURL(_ raw: String) -> String {
+    nonisolated static func normaliseSourceURL(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return trimmed }
         let hasScheme = trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.\\-]*://", options: .regularExpression) != nil

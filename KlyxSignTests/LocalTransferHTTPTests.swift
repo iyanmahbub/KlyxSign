@@ -46,24 +46,54 @@ final class LocalTransferHTTPTests: XCTestCase {
         XCTAssertNil(HTTPRequest.parse(raw), "3 of 10 body bytes must not parse as complete")
     }
 
-    func testBodyFollowsContentLengthExactly() {
+    func testBodyUsesExactContentLength() {
+        let raw = data("POST /upload/x HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc")
+        XCTAssertEqual(HTTPRequest.parse(raw)?.body, data("abc"))
+    }
+
+    func testTrailingBytesAfterContentLengthAreRejected() {
         let raw = data("POST /upload/x HTTP/1.1\r\nContent-Length: 3\r\n\r\nabcEXTRA")
-        let request = HTTPRequest.parse(raw)
-        XCTAssertEqual(request?.body, data("abc"))
+        XCTAssertNil(HTTPRequest.parse(raw), "pipelined or ambiguously framed bytes are not accepted")
     }
 
-    func testNegativeContentLengthYieldsEmptyBodyNotACrash() {
-        // Untrusted input: a negative or unparseable length must not reach
-        // `index(_:offsetBy:)`.
+    func testNegativeContentLengthIsMalformedNotAnEmptyBody() {
         let raw = data("POST /upload/x HTTP/1.1\r\nContent-Length: -5\r\n\r\nabc")
-        let request = HTTPRequest.parse(raw)
-        XCTAssertNotNil(request, "malformed length is a malformed request, not a hang")
-        XCTAssertEqual(request?.body, Data())
+        guard case .malformed = HTTPRequest.parseResult(raw) else {
+            return XCTFail("A signed or invalid Content-Length must be rejected")
+        }
     }
 
-    func testMissingContentLengthTreatsTheRestAsBody() {
+    func testMissingContentLengthCannotFrameAPostBody() {
         let raw = data("POST /upload/x HTTP/1.1\r\n\r\nwhatever-follows")
-        XCTAssertEqual(HTTPRequest.parse(raw)?.body, data("whatever-follows"))
+        guard case .malformed = HTTPRequest.parseResult(raw) else {
+            return XCTFail("POST without explicit framing must be rejected")
+        }
+    }
+
+    func testDuplicateContentLengthAndTransferEncodingAreRejected() {
+        let duplicate = data("POST /upload/x HTTP/1.1\r\nContent-Length: 0\r\nContent-Length: 0\r\n\r\n")
+        let chunked = data("POST /upload/x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n")
+        guard case .malformed = HTTPRequest.parseResult(duplicate),
+              case .malformed = HTTPRequest.parseResult(chunked) else {
+            return XCTFail("Unsupported or duplicate body framing must be rejected")
+        }
+    }
+
+    func testDeclaredBodyLimitIsEnforcedBeforeReceivingBody() {
+        let oversized = HTTPRequest.maximumBodyBytes + 1
+        let raw = data("POST /upload/x HTTP/1.1\r\nContent-Length: \(oversized)\r\n\r\n")
+        guard case .tooLarge = HTTPRequest.parseResult(raw) else {
+            return XCTFail("Oversized declared body must be rejected immediately")
+        }
+    }
+
+    func testMalformedRequestLineAndHeaderAreRejected() {
+        let badLine = data("POST  /upload/x HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
+        let badHeader = data("POST /upload/x HTTP/1.1\r\nBad Header: value\r\nContent-Length: 0\r\n\r\n")
+        guard case .malformed = HTTPRequest.parseResult(badLine),
+              case .malformed = HTTPRequest.parseResult(badHeader) else {
+            return XCTFail("Malformed request syntax must not be normalized into a valid request")
+        }
     }
 
     // MARK: - Multipart boundary extraction
@@ -74,6 +104,9 @@ final class LocalTransferHTTPTests: XCTestCase {
         XCTAssertEqual(HTTPRequest.boundaryToken(from: "multipart/form-data; boundary=abc; charset=utf-8"), "abc")
         XCTAssertNil(HTTPRequest.boundaryToken(from: "multipart/form-data"))
         XCTAssertNil(HTTPRequest.boundaryToken(from: "multipart/form-data; boundary="))
+        XCTAssertNil(HTTPRequest.boundaryToken(from: "application/octet-stream; boundary=abc"))
+        XCTAssertNil(HTTPRequest.boundaryToken(from: "multipart/form-data; boundary=bad*token"))
+        XCTAssertNil(HTTPRequest.boundaryToken(from: "multipart/form-data; boundary=\(String(repeating: "a", count: 71))"))
     }
 
     // MARK: - Multipart part extraction

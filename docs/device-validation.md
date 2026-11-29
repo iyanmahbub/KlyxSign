@@ -19,7 +19,7 @@ This checklist records the work that simulators and source tests cannot establis
 2. Use your own minimal app with a framework and known bundle ID, version, entitlements, input hash and a visible launch marker. Use an Apple-issued profile for that device. **Do not install the self-issued CI test fixture.** Start with an imported pair; run the Apple-account workflow separately.
 3. In Certificates select the pair. Use **Containers → +** or open the IPA from Files; check the route sheet's bundle ID and version. Confirm signed Home Screen delivery. Save the resulting IPA from `Documents/Signed/`; compare its SHA-256, embedded profile, identifiers, nested signatures and effective entitlements with the expected artifact on the Mac (`codesign --verify --deep --strict` on the extracted app). Do not publish raw profiles, which may contain device IDs.
 4. Record the **separate** outcomes: was there a pairing record, did the probe reach the intended phone, did upload start, did the install service report completion (or was an OTA URL merely dispatched), does the device show the expected app/version, does it launch the marker? An uncertain delivery is **unknown**, not success. An IPA in Library is not installed-app inventory.
-5. Repeat with an unavailable tunnel and an interrupted install. Confirm no unintended fallback, no changed input and no replacement of a prior valid signed artifact. Reconcile the device's observed state before retrying. Record a refusal for unsupported extensions; do not strip them to manufacture a pass. Record any guest handoff/launch in a separate row.
+5. Repeat with an unavailable tunnel and an interrupted install. Confirm no unintended fallback, no changed input and no replacement of a prior valid signed artifact. After relaunch, open Settings → Device installation → Delivery recovery, check the intended phone, and record whether the app is present. Verify this only closes the warning: KlyxSign must not auto-retry, and the record is not OS inventory proof. Record a refusal for unsupported extensions; do not strip them to manufacture a pass. Record any guest handoff/launch in a separate row.
 
 ## Workflow checklist
 
@@ -43,7 +43,7 @@ This checklist records the work that simulators and source tests cannot establis
 | LAN transfer | Host/token flow, random token, wrong token, oversized request, stalled client, duplicate name, network change, session stop | HTTP is cleartext. Test only on trusted LAN. Current implementation buffers up to 256 MiB and handles one request at a time. |
 | Backup | Correct/wrong password, tampering, truncated archive, large backup, interrupted export | Verify ciphertext integrity and that no secret is written to logs/temp locations unexpectedly. |
 | Restore | Preview/report, selective supported keys, unknown fields, malformed and older-version archive | Confirm skipped items are explicit; no claim that private identities are restored unless separately proven. |
-| Recovery | Kill app during sign/import/transfer/restore; low storage; relaunch; clean partial artifacts | Durable workflow recovery is not yet supplied by a common persisted task center. |
+| Recovery | Kill app during sign/import/transfer/restore; low storage; relaunch; inspect Settings → Device installation → Delivery recovery; manually record installed/not installed | Device-delivery attempts persist a non-secret hash/status and support explicit human reconciliation. Progress, auto-retry, OS inventory and recovery for sign/import/transfer/restore are not implemented. |
 
 ## Evidence record template
 

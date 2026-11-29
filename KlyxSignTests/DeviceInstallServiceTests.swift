@@ -7,6 +7,7 @@ final class DeviceInstallServiceTests: XCTestCase {
         var isLinked = true
         var hasPairingRecord = true
         var reachable = true
+        var installFails = false
         var events: [String] = []
 
         func check(address: String) async throws -> String {
@@ -17,6 +18,7 @@ final class DeviceInstallServiceTests: XCTestCase {
 
         func install(_ ipa: URL, address: String, progress: @escaping (Int, String) -> Void) async throws {
             events.append("install " + ipa.lastPathComponent + " " + address)
+            if installFails { throw URLError(.networkConnectionLost) }
             progress(100, "done")
         }
     }
@@ -55,8 +57,10 @@ final class DeviceInstallServiceTests: XCTestCase {
         do {
             try await service.install(signedIPA: ipa) { _, _ in }
             XCTFail("An unreachable device cannot receive the IPA")
+        } catch let error as DeviceInstallError {
+            guard case .preflightFailure = error else { return XCTFail("Expected a known preflight failure") }
         } catch {
-            XCTAssertEqual((error as? URLError)?.code, .cannotConnectToHost)
+            XCTFail("Unexpected error: \(error)")
         }
         XCTAssertEqual(backend.events, ["check first"])
         backend.reachable = true
@@ -64,5 +68,21 @@ final class DeviceInstallServiceTests: XCTestCase {
         try await service.install(signedIPA: ipa) { percent, _ in progress.append(percent) }
         XCTAssertEqual(backend.events, ["check first", "check second", "install signed.ipa second"])
         XCTAssertEqual(progress, [0, 100])
+    }
+
+    func testInstallFailureAfterDispatchIsReportedAsUnknownOutcome() async {
+        let backend = Backend()
+        backend.installFails = true
+        let service = DeviceInstallService(backend: backend) { "device" }
+
+        do {
+            try await service.install(signedIPA: URL(fileURLWithPath: "/signed.ipa")) { _, _ in }
+            XCTFail("Expected the simulated connection loss")
+        } catch let error as DeviceInstallError {
+            guard case .outcomeUnknown = error else { return XCTFail("Expected an unknown delivery outcome") }
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertEqual(backend.events, ["check device", "install signed.ipa device"])
     }
 }
