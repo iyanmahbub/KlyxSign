@@ -42,7 +42,7 @@
     <a href="https://raynmahbub.github.io/KlyxSign/source.json"><code>https://raynmahbub.github.io/KlyxSign/source.json</code></a>
   </p>
   <p class="notice">
-    <strong>KlyxSign terminal workflow:</strong> check the LocalDevVPN endpoint or print a source/IPA handoff
+    <strong>KlyxSign terminal workflow:</strong> check paired-device tunnel reachability or print a source/IPA handoff
     with our <a href="terminal.html">read-only on-device shell helper</a>. It never asks for Apple credentials or installs silently.
   </p>
 
@@ -96,89 +96,38 @@
   <section id="bootstrap" aria-labelledby="bootstrap-heading">
     <h2 id="bootstrap-heading">Bootstrap / Add as a Source</h2>
     <p class="muted" style="margin-top:-6px">
-      KlyxSign is the product; this is KlyxSign's own published feed. Compatible source clients
-      are optional ways to discover KlyxSign, not dependencies or alternate identities.
+      KlyxSign is an original standalone product by Rayn Mahbub. Stable and Beta/Nightly releases use separate KlyxSign feeds.
     </p>
 
     <div class="stat klyx-feed-card">
       <div class="stat-label">Official KlyxSign source</div>
       <div class="stat-value">KlyxSign · source.json</div>
-      <p class="muted" style="margin:8px 0">Use this feed to add KlyxSign to a compatible catalog:</p>
+      <p class="muted" style="margin:8px 0">Stable releases are published in this first-party feed:</p>
       <code id="source-feed">https://raynmahbub.github.io/KlyxSign/source.json</code>
       <p class="muted" style="margin:8px 0 0">
         <a id="source-open" href="https://raynmahbub.github.io/KlyxSign/source.json">Open KlyxSign source.json</a>
       </p>
     </div>
 
-    <section id="add-source" aria-labelledby="add-source-heading">
-      <h3 id="add-source-heading">Optional compatible source clients</h3>
-      <p class="muted" style="margin-top:-6px">
-        Each link adds the KlyxSign feed above. The source clients remain optional; KlyxSign's
-        brand, release feed and on-device features stay its own.
-      </p>
-      <div class="actions" id="source-actions">
-        <!-- Filled in by renderSourceSection(). -->
-      </div>
-      <p class="muted" id="source-note" style="font-size:13px"></p>
-      <p class="muted" style="margin-bottom:6px">Copyable links for a README or chat:</p>
-      <pre id="source-snippets" style="margin:0"><code>…</code></pre>
-    </section>
-
     <div class="inspector-grid" style="margin-top:18px">
       <div class="stat">
-        <div class="stat-label">Optional manual source setup</div>
-        <div class="stat-value">BariStore (rootshell)</div>
-        <p class="muted" style="margin:8px 0">
-          For users who already use BariStore, paste the KlyxSign HTTPS feed into its source manager.
-          BariStore's current rootshell build has no documented custom source URI.
-        </p>
-        <input class="bootstrap-feed" id="baristore-feed-url" type="url" readonly aria-label="KlyxSign source feed for optional BariStore setup">
-        <div class="actions" style="margin-top:10px">
-          <button class="btn" id="baristore-copy-btn" type="button">Copy KlyxSign feed</button>
-          <a class="btn" href="https://barismd.github.io/BariStore/">Optional setup guide</a>
-          <a class="btn" href="https://apps.apple.com/app/id6755794662">rootshell</a>
-          <a class="btn" href="https://apps.apple.com/app/id6755608044">LocalDevVPN</a>
-        </div>
-        <p class="muted" id="baristore-copy-status" aria-live="polite" style="font-size:13px"></p>
-        <p class="muted" style="font-size:13px">
-          BariStore's rootshell workflow has its own device requirements and setup. Open Minis' frozen
-          instructions are not the current BariStore path.
-        </p>
+        <div class="stat-label">Stable release channel</div>
+        <div class="stat-value">KlyxSign · source.json</div>
+        <p class="muted"><a href="https://raynmahbub.github.io/KlyxSign/source.json">Open the Stable feed</a></p>
       </div>
-
       <div class="stat">
-        <div class="stat-label">Optional credential import</div>
-        <div class="stat-value">Files-based, source-agnostic</div>
-        <p class="muted" style="margin:8px 0">
-          Select your authorized matching <code>.p12</code> and <code>.mobileprovision</code> in KlyxSign.
-          This neutral link opens the same importer and grants no access to another app's files.
-        </p>
-        <div class="actions">
-          <a class="btn btn-primary" id="credential-import-btn" href="klyxsign://import-cert">Import Existing Signing Credentials (.p12 / .mobileprovision)</a>
-        </div>
-        <label for="bootstrap-qr-target" class="muted">Choose an optional KlyxSign link for the QR</label>
-        <select id="bootstrap-qr-target" style="width:100%;margin:8px 0 12px">
-          <option value="klyxsign-feed">Open KlyxSign source.json</option>
-          <option value="sideinstaller-source">Add KlyxSign to SideInstaller</option>
-          <option value="baristore-feed">KlyxSign feed for manual BariStore entry</option>
-          <option value="baristore-setup">Optional BariStore setup guide</option>
-          <option value="credential-import">Import Existing Signing Credentials (.p12 / .mobileprovision)</option>
-        </select>
-        <div id="bootstrap-qr" class="qr" aria-live="polite" style="width:184px;height:184px;margin:0 auto">
-          <span>Choose a handoff</span>
-        </div>
-        <p class="muted" style="font-size:13px;margin-bottom:0">
-          Credential files are always chosen by you through Files; KlyxSign cannot read another app's private container.
-        </p>
-        <p><a id="bootstrap-qr-link" href="#" class="mono" aria-disabled="true">Choose a handoff</a></p>
+        <div class="stat-label">Beta / Nightly release channel</div>
+        <div class="stat-value">KlyxSign · nightly.json</div>
+        <p class="muted"><a href="https://raynmahbub.github.io/KlyxSign/nightly.json">Open the Beta / Nightly feed</a></p>
       </div>
     </div>
 
-    <p class="muted" style="font-size:13px">
-      Credential import is optional and source-agnostic: if you have an authorized export, choose the
-      matching <code>.p12</code> and <code>.mobileprovision</code> from Files. Pairing-record import is
-      optional. The neutral <code>klyxsign://import-cert</code> route opens the same Files-based importer.
-    </p>
+    <div class="stat" style="margin-top:18px">
+      <div class="stat-label">Signing credentials</div>
+      <div class="stat-value">Files-based, source-agnostic import</div>
+      <p class="muted">Select an authorized matching <code>.p12</code> and <code>.mobileprovision</code> in KlyxSign. Credential files are always selected by you through Files.</p>
+      <a class="btn btn-primary" href="klyxsign://import-cert">Import Existing Signing Credentials</a>
+    </div>
   </section>
 
   <!-- ==================================================================
@@ -222,8 +171,7 @@
   <div class="notice danger" id="signing-notice">
     <strong>The build on this page is unsigned.</strong> iOS will not install it until you sign
     it with a certificate and matching provisioning profile. That is what KlyxSign itself is
-    for, so the very first install has to come from a signing service you already trust
-    (SideStore, AltStore, Xcode, or your own toolchain).
+    for, so the first install must use a signing workflow you already trust.
   </div>
 
   <h2>Before you install</h2>
@@ -239,11 +187,7 @@
 
   <h2>Licence</h2>
   <p>
-    KlyxSign is built on LiveContainer (AGPL-3.0) and SayoSign (GPL-3.0). Any binary you
-    build or receive is therefore covered by those licences, and complete corresponding source
-    is available in the repository, with attribution in its <code>NOTICE</code> file. The App
-    Store is generally considered incompatible with these licences, so distribution is
-    sideload-only.
+    KlyxSign is distributed with the open-source notices and corresponding source required by the components included in this product. See the repository <code>NOTICE</code> and license files for complete terms.
   </p>
 
 </main>

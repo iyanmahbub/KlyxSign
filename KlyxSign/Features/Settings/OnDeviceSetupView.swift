@@ -10,7 +10,7 @@ struct OnDeviceSetupView: View {
 
     var body: some View {
         Form {
-            Section("LocalDevVPN tunnel") {
+            Section("Device tunnel") {
                 LabeledContent("Endpoint", value: snapshot.tunnelEndpoint ?? "10.7.0.1:49152")
                 statusLine(
                     title: tunnelTitle,
@@ -32,11 +32,6 @@ struct OnDeviceSetupView: View {
                         deps.devicePairing.openKlyxSignSettings()
                     } label: {
                         Label("Review Local Network permission", systemImage: "gear")
-                    }
-                }
-                if let localDevVPN = URL(string: "https://apps.apple.com/app/id6755608044") {
-                    Link(destination: localDevVPN) {
-                        Label("Get LocalDevVPN", systemImage: "arrow.down.app")
                     }
                 }
             }
@@ -62,7 +57,7 @@ struct OnDeviceSetupView: View {
                 if let error = pairingError {
                     Text(error).font(.footnote).foregroundStyle(.red)
                 } else if snapshot.pairingStatus != .paired {
-                    Text("Start pairing, then approve KlyxSign in the iOS system pairing sheet. Keep LocalDevVPN connected.")
+                    Text("Start pairing, then approve KlyxSign in the iOS system pairing sheet. Keep the device tunnel connected.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 
@@ -126,7 +121,7 @@ struct OnDeviceSetupView: View {
         switch snapshot.tunnelStatus {
         case .unchecked: return "Not checked"
         case .checking: return "Checking…"
-        case .connected: return "LocalDevVPN reachable"
+        case .connected: return "Tunnel reachable"
         case .unavailable: return "Tunnel unavailable"
         }
     }
@@ -180,7 +175,7 @@ struct OnDeviceSetupView: View {
         let result = await deps.devicePairing.probeTunnel()
         snapshot = deps.devicePairing.snapshot
         if !result.isReachable {
-            alertMessage = "LocalDevVPN was not reachable at \(result.endpoint). Connect LocalDevVPN, allow Local Network access, then retry.\n\n\(result.detail)"
+            alertMessage = "The device tunnel was not reachable at \(result.endpoint). Connect the tunnel, allow Local Network access, then retry.\n\n\(result.detail)"
         }
     }
 

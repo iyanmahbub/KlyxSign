@@ -206,24 +206,28 @@ struct KlyxAboutView: View {
     var body: some View {
         Form {
             Section {
+                LabeledContent("Product", value: "KlyxSign")
+                LabeledContent("Version", value: Klyx.version)
+                LabeledContent("Developer", value: "Rayn Mahbub (@raynmahbub)")
                 LabeledContent("Bundle", value: Klyx.bundleID)
-                LabeledContent("Scheme", value: "\(Klyx.urlScheme)://")
+            } header: {
+                Text("About KlyxSign")
+            } footer: {
+                Text("An original standalone iOS signing and guest-runtime product. Open-source notices and corresponding source are included with this distribution.")
+            }
+            Section("Release feeds") {
+                if let stable = URL(string: Klyx.sourceFeedURL) {
+                    Link("Stable", destination: stable)
+                }
+                if let beta = URL(string: Klyx.betaFeedURL) {
+                    Link("Beta / Nightly", destination: beta)
+                }
+            }
+            Section("App identity") {
+                LabeledContent("URL scheme", value: "\(Klyx.urlScheme)://")
                 LabeledContent("App group", value: Klyx.appGroupID)
             }
-            Section("Engines") {
-                LabeledContent("Sandbox", value: "LiveContainer (AGPL-3.0)")
-                LabeledContent("Signer core", value: "SayoSign KlyxCoreC (GPL-3.0)")
-                LabeledContent("Hook", value: "SayoHook → KlyxSubstrate (GPL-3.0)")
-            }
-            Section {
-                Text("KlyxSign builds on two GPL-3.0/AGPL-3.0 projects. Their notices "
-                     + "and licences are preserved; complete corresponding source must be "
-                     + "offered with any binary. Attribution is in NOTICE, details in "
-                     + "Engines/README.md.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
         }
-        .navigationTitle("About")
+        .navigationTitle("About KlyxSign")
     }
 }
