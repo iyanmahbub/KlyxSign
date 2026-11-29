@@ -12,6 +12,12 @@ import KlyxShared
 import Network
 
 actor LocalTransferServer {
+    struct Snapshot: Sendable {
+        let state: LocalTransferService.State
+        let token: String
+        let pin: String
+    }
+
     typealias StateHandler = @Sendable (LocalTransferService.State, String, String) -> Void
     typealias FileHandler = @Sendable (URL, LANReceivedFile) -> Void
 
@@ -36,13 +42,13 @@ actor LocalTransferServer {
         self.onFileAccepted = onFileAccepted
     }
 
-    func start(bonjourServiceType: String) async -> (state: LocalTransferService.State, token: String, pin: String) {
+    func start(bonjourServiceType: String) async -> Snapshot {
         switch state {
         case .running:
-            return (state, token, sessionPIN)
+            return Snapshot(state: state, token: token, pin: sessionPIN)
         case .starting:
             await withCheckedContinuation { startWaiters.append($0) }
-            return (state, token, sessionPIN)
+            return Snapshot(state: state, token: token, pin: sessionPIN)
         case .stopped, .failed:
             break
         }
@@ -62,7 +68,7 @@ actor LocalTransferServer {
             guard let port = NWEndpoint.Port(rawValue: Klyx.transferPort) else {
                 publishState(.failed("The transfer port \(Klyx.transferPort) is not valid."))
                 resumeStartWaiters()
-                return (state, token, sessionPIN)
+                return Snapshot(state: state, token: token, pin: sessionPIN)
             }
 
             let createdListener = try NWListener(using: params, on: port)
@@ -93,7 +99,7 @@ actor LocalTransferServer {
             publishState(.failed(error.localizedDescription))
             resumeStartWaiters()
         }
-        return (state, token, sessionPIN)
+        return Snapshot(state: state, token: token, pin: sessionPIN)
     }
 
     func stop() {

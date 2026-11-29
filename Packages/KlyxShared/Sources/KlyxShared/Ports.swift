@@ -1359,12 +1359,12 @@ public struct ArchiveSignRequest: Sendable {
     public var targetContainer: Bool
 
     public init(input: ReviewedIPA,
-         expectedBundleID: String,
-         certificateID: UUID,
-         overrides: SigningOverrides = .none,
-         customBundleID: String? = nil,
-         injectedTweaks: [URL] = [],
-         targetContainer: Bool = false) {
+                expectedBundleID: String,
+                certificateID: UUID,
+                overrides: SigningOverrides = .none,
+                customBundleID: String? = nil,
+                injectedTweaks: [URL] = [],
+                targetContainer: Bool = false) {
         self.input = input
         self.expectedBundleID = expectedBundleID
         self.certificateID = certificateID
