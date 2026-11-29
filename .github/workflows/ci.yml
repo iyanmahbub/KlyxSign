@@ -807,7 +807,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -parallel-testing-enabled NO \
             -derivedDataPath build-test \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY="-" \
             test 2>&1 | tee "$RUNNER_TEMP/test.log" | xcpretty
           status=$?
           if [ "$status" -ne 0 ]; then
@@ -848,6 +848,9 @@ jobs:
             echo "::error title=Routed IPA verifier::$(tail -20 "$RUNNER_TEMP/routed-verify.log" | tr '\n' ' ')"
             exit 1
           fi
+
+      - name: Record public fixture verification (no identity files)
+        run: cat "$RUNNER_TEMP/routed-verify.log" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: failure()

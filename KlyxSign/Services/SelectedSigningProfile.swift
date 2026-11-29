@@ -81,7 +81,7 @@ struct SelectedSigningProfile {
             (profile, bundleID) = try await AppleAccount.profile(for: cert, bundleID: app.bundleID,
                                                                  name: app.displayName, anisetteURL: settings.anisetteURL)
         } else {
-            guard let files = state.certificateFiles(cert) else { throw SayoError("The selected certificate or profile file is missing.") }
+            guard let files = state.certificateFiles(cert) else { throw SayoError("The selected certificate, profile or Keychain password is unavailable.") }
             identity = try SayoCore.importP12(files.p12, password: files.password)
             profile = files.profile
             bundleID = app.bundleID // Never silently change an ID to fit an unrelated explicit profile.

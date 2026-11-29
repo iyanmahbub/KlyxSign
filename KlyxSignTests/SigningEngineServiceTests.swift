@@ -47,6 +47,30 @@ final class SigningEngineServiceTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: artifact.url.path))
     }
 
+    func testRejectedImportAndDeletionCannotReplaceAnotherIdentity() throws {
+        let state = AppState.shared
+        let settings = state.settings
+        let files = try fixture()
+        let profile = try Data(contentsOf: files.appendingPathComponent("fixture.mobileprovision"))
+        let p12 = try Data(contentsOf: files.appendingPathComponent("fixture.p12"))
+        let first = try state.addCertificate(p12: p12, profile: profile, password: "test-only", nickname: "First")
+        defer {
+            if state.certificates.contains(where: { $0.id == first.id }) { state.deleteCertificate(first) }
+            state.settings = settings
+        }
+        let second = try state.addCertificate(p12: p12, profile: profile, password: "test-only", nickname: "Second")
+        defer { state.deleteCertificate(second) }
+        state.settings.selectedCertificate = second.id
+        state.deleteCertificate(first)
+        let ids = state.certificates.map(\.id)
+        XCTAssertThrowsError(try state.addCertificate(p12: p12, profile: profile, password: "invalid", nickname: "Failed"))
+        XCTAssertEqual(ids, state.certificates.map(\.id))
+        XCTAssertEqual(state.settings.selectedCertificate, second.id)
+        XCTAssertNil(Keychain.get("p12." + first.id.uuidString))
+        let identity = try state.identity(for: second)
+        XCTAssertEqual(identity.certificate, try Data(contentsOf: files.appendingPathComponent("leaf.der")))
+    }
+
     func testNoImplicitFallbackToAnotherIdentity() async throws {
         let (plan, input) = try SmartInstallRouter.plan(for: fixture().appendingPathComponent("input.ipa"))
         let request = ArchiveSignRequest(input: input, expectedBundleID: plan.bundleID, certificateID: UUID())

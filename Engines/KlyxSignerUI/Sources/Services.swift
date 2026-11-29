@@ -9,34 +9,44 @@ enum Keychain {
     /// that already imported a certificate keeps its password.
     private static let legacyService = "dev.murk.sayosign"
 
-    static func set(_ value: String, for key: String) {
+    @discardableResult
+    static func set(_ value: String, for key: String) -> OSStatus {
         let data = Data(value.utf8)
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: service,
                                 kSecAttrAccount as String: key]
-        SecItemDelete(q as CFDictionary)
-        var add = q
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(add as CFDictionary, nil)
+        let fields: [String: Any] = [kSecValueData as String: data,
+                                     kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let update = SecItemUpdate(q as CFDictionary, fields as CFDictionary)
+        guard update == errSecItemNotFound else { return update }
+        return SecItemAdd(q.merging(fields) { _, new in new } as CFDictionary, nil)
+    }
+
+    static func storeVerified(_ value: String, for key: String) throws {
+        let status = set(value, for: key)
+        guard status == errSecSuccess else { throw SayoError("Keychain write failed (OSStatus \(status)). The identity was not saved.") }
+        guard read(key, service: service).value == value else { throw SayoError("Keychain read-back failed. The identity was not saved.") }
     }
 
     static func get(_ key: String) -> String? {
-        if let current = read(key, service: service) { return current }
-        guard let legacy = read(key, service: legacyService) else { return nil }
-        set(legacy, for: key)
-        return legacy
+        let current = read(key, service: service)
+        // Locked/denied is not "missing". Never replace an unreadable item.
+        guard current.status == errSecItemNotFound else { return current.value }
+        guard let legacy = read(key, service: legacyService).value,
+              set(legacy, for: key) == errSecSuccess else { return nil }
+        return read(key, service: service).value
     }
 
-    private static func read(_ key: String, service: String) -> String? {
+    private static func read(_ key: String, service: String) -> (status: OSStatus, value: String?) {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: service,
                                 kSecAttrAccount as String: key,
                                 kSecReturnData as String: true,
                                 kSecMatchLimit as String: kSecMatchLimitOne]
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        guard status == errSecSuccess, let data = out as? Data else { return (status, nil) }
+        return (status, String(data: data, encoding: .utf8))
     }
 
     static func delete(_ key: String) {

@@ -11,6 +11,14 @@ This checklist records the work that simulators and source tests cannot establis
 - A Mac with Xcode for sysdiagnose, Console, device logs and companion workflow setup. Never rely on a simulator for certificate trust, APNs, installation, pairing or background scheduling conclusions.
 - Clear test data between runs. Use only apps/accounts/devices authorized for testing.
 
+## First run: the P0 decision
+
+1. Record the host commit, the CI `device-link.json` and unsigned-package SHA-256. Have a supported signer provision and sign the **host and embedded extension** for the phone. A generic unsigned build is not runnable evidence.
+2. Use your own minimal app with a framework and known bundle ID, version, entitlements, input hash and a visible launch marker. Use an Apple-issued profile for that device. **Do not install the self-issued CI test fixture.** Start with an imported pair; run the Apple-account workflow separately.
+3. In Certificates select the pair. Use **Containers → +** or open the IPA from Files; check the route sheet's bundle ID and version. Confirm signed Home Screen delivery. Save the resulting IPA from `Documents/Signed/`; compare its SHA-256, embedded profile, identifiers, nested signatures and effective entitlements with the expected artifact on the Mac (`codesign --verify --deep --strict` on the extracted app). Do not publish raw profiles, which may contain device IDs.
+4. Record the **separate** outcomes: was there a pairing record, did the probe reach the intended phone, did upload start, did the install service report completion (or was an OTA URL merely dispatched), does the device show the expected app/version, does it launch the marker? An uncertain delivery is **unknown**, not success. An IPA in Library is not installed-app inventory.
+5. Repeat with an unavailable tunnel and an interrupted install. Confirm no unintended fallback, no changed input and no replacement of a prior valid signed artifact. Reconcile the device's observed state before retrying. Record a refusal for unsupported extensions; do not strip them to manufacture a pass. Record any guest handoff/launch in a separate row.
+
 ## Workflow checklist
 
 | Workflow | Physical-device checks | Notes / current capability caveat |

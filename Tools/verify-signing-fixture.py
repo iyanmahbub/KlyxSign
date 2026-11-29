@@ -106,6 +106,7 @@ def verify(ipa, fixture):
             require(str(error) == 'wrong resource seal', 'unexpected negative control')
         else:
             raise ValueError('modified resource accepted')
+        print('Verified synthetic signed IPA SHA-256: ' + hashlib.sha256(ipa.read_bytes()).hexdigest())
         print('PASS: expected inventory, profile, identifiers, code pages, seals and CMS for app + framework; modified resource rejected')
 
 

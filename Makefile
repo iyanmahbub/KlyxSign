@@ -16,7 +16,7 @@ verify:
 	./Tools/klyx-prepare.sh
 	@if [ -n "$$(git status --porcelain)" ]; then echo 'prepare changed the working tree'; git status --short; exit 1; fi
 
-# The same xcodebuild test the CI job runs (Debug, iOS Simulator, unsigned), so a
+# The same xcodebuild test the CI job runs (Debug, iOS Simulator, signed locally for Keychain access), so a
 # local `make test` predicts the pipeline instead of describing a different one.
 # Needs Xcode + xcodegen on a Mac; run `./Tools/klyx-prepare.sh && xcodegen generate`
 # first if KlyxSign.xcodeproj is not built yet.
@@ -29,5 +29,5 @@ test:
 		-configuration Debug \
 		-destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
 		-derivedDataPath build-test \
-		CODE_SIGNING_ALLOWED=NO \
+		CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY="-" \
 		test

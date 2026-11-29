@@ -58,6 +58,8 @@ from __future__ import annotations
 import os
 import sys
 
+import credential_patches
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
@@ -1188,6 +1190,8 @@ def main() -> int:
         [replace("Engines/KlyxCoreC/include/sayo.h",
                  SAYO_H_OLD, SAYO_H_NEW,
                  "declare sayo_sign_macho_file")]))
+
+    actions.extend(credential_patches.apply(replace))
 
     # UIApplication.open returns a Bool. A false result is not an OTA request.
     installer = "Engines/KlyxSignerUI/Sources/Installer.swift"
