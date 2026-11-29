@@ -2,20 +2,16 @@
 //  InstallRoutingSheet.swift
 //  KlyxSign/Features/Library
 //
-//  Confirms SmartInstallRouter's decision and starts the job.
+//  Confirms SmartInstallRouter's decision, displays the Pre-Flight IPA Audit Card
+//  before signing or registering a guest, supports per-attempt working-copy
+//  stripping overrides, and offers one-tap recovery buttons on signing conflicts.
 //
 //  Dependency-free on purpose (Foundation + SwiftUI): the sheet receives plain
 //  closures (`InstallActions`) from the composition layer, so it can be
-//  previewed in isolation and the arch checker has nothing to catch. What the
-//  two buttons DO differs by the router's decision and is not faked here:
-//
-//    * "Add to Containers" unpacks the IPA and registers the .app as a guest
-//      that runs inside KlyxSign (no SpringBoard install, no profile expiry).
-//    * "Sign & Install" signs the IPA with the selected identity and profile and asks the
-//      existing installer to route it. Compatible profiles may use OTA; routes that
-//      require the pairing tunnel fail clearly when the backend is unavailable.
+//  previewed in isolation and the arch checker has nothing to catch.
 //
 
+import Foundation
 import SwiftUI
 
 /// The mode-specific work, supplied by the composition layer (KlyxRootView).
@@ -37,83 +33,27 @@ struct InstallRoutingSheet: View {
     @State private var progress: Double?
     @State private var progressStage: String?
     @State private var outcome: String?
-
+    @State private var recoveryError: SigningRecoveryError?
+    @State private var preflight: IPAPreflightReport?
+    @State private var loadingPreflight = false
+    @State private var overrides = SigningOverrides.none
     @State private var installOnDevice = false
+
     private var deviceRoute: Bool { plan.requireTunnel || plan.mode == .springboard || installOnDevice }
+    private var activeReport: IPAPreflightReport? { preflight ?? plan.preflight }
+    private var isEncrypted: Bool { activeReport?.encryption.isEncrypted == true }
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    LabeledContent("App", value: plan.displayName)
-                    LabeledContent("Bundle ID", value: plan.bundleID)
-                    if !plan.version.isEmpty {
-                        LabeledContent("Version", value: plan.version)
-                    }
-                    if plan.requireTunnel {
-                        LabeledContent("Delivery", value: "Paired device")
-                    }
-                    LabeledContent("Detected mode") {
-                        Text(plan.mode.title)
-                            .fontWeight(.semibold)
-                            .foregroundStyle((plan.mode == .container ? SemanticColor.positive : .warning).color)
-                    }
-                }
-
-                Section("Delivery") {
-                    if plan.mode == .container && !plan.requireTunnel {
-                        Toggle("Sign and install on the Home Screen", isOn: $installOnDevice)
-                            .disabled(running)
-                    }
-                    Text(deviceRoute ? "Sign with the selected identity, then request device installation."
-                         : "Register the guest. Signing and any launch requirements are checked separately.")
-                    if plan.hasExtensions {
-                        Text("The routed signer cannot provision each extension yet. This IPA will not be modified.")
-                    }
-                }
-
-                Section("Detected capabilities") {
-                    CapabilityRow(title: "Push notifications", present: plan.hasPush)
-                    CapabilityRow(title: "App extensions / widgets", present: plan.hasExtensions)
-                }
-
-                if deviceRoute && deps.deviceInstall?.isTunnelAvailable != true {
-                    Section("Install route availability") {
-                        Label("Pairing tunnel unavailable in this build", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(SemanticColor.warning.color)
-                        Text("Over-the-air installation may still work with a compatible profile and install-method setting. Free Apple ID profiles or forced tunnel routes may fail.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                if let progress {
-                    Section(deviceRoute ? "Signing & installing" : "Adding guest") {
-                        ProgressView(value: progress) {
-                            Text("\(Int(progress * 100))%")
-                        }
-                        if let progressStage, !progressStage.isEmpty {
-                            Text(progressStage)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                Section {
-                    Label(deps.signing.readinessNote,
-                          systemImage: deps.signing.isReady ? "checkmark.seal" : "exclamationmark.triangle")
-                        .font(.callout)
-                        .foregroundStyle(deps.signing.isReady ? SemanticColor.neutral.color : SemanticColor.warning.color)
-                }
-
-                if let outcome {
-                    Section {
-                        Text(outcome)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                appSummarySection
+                preflightSection
+                deliverySection
+                capabilitiesSection
+                tunnelAvailabilitySection
+                progressSection
+                readinessSection
+                recoveryAndOutcomeSection
             }
             .navigationTitle("Install")
             .navigationBarTitleDisplayMode(.inline)
@@ -123,22 +63,183 @@ struct InstallRoutingSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(running ? "Working…" : actionTitle) {
-                        Task { await start() }
+                        Task { await start(using: overrides) }
                     }
-                    .disabled(running || (deviceRoute && (!deps.signing.isReady || plan.hasExtensions)))
+                    .disabled(isPrimaryDisabled)
                 }
+            }
+            .task {
+                await loadPreflightIfNeeded()
             }
         }
         .interactiveDismissDisabled(running)
+    }
+
+    private var appSummarySection: some View {
+        Section {
+            LabeledContent("App", value: plan.displayName)
+            LabeledContent("Bundle ID", value: plan.bundleID)
+            if !plan.version.isEmpty {
+                LabeledContent("Version", value: plan.version)
+            }
+            if plan.requireTunnel {
+                LabeledContent("Delivery", value: "Paired device")
+            }
+            LabeledContent("Detected mode") {
+                Text(plan.mode.title)
+                    .fontWeight(.semibold)
+                    .foregroundStyle((plan.mode == .container ? SemanticColor.positive : .warning).color)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var preflightSection: some View {
+        Section {
+            if let report = activeReport {
+                IPAPreflightAuditCard(
+                    report: report,
+                    deviceRoute: deviceRoute,
+                    running: running,
+                    overrides: $overrides,
+                    onOneTapRetry: { action in
+                        overrides.enable(action)
+                        Task { await start(using: overrides) }
+                    }
+                )
+            } else if loadingPreflight {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Inspecting binary, entitlements, and profile…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var deliverySection: some View {
+        Section("Delivery") {
+            if plan.mode == .container && !plan.requireTunnel {
+                Toggle("Sign and install on the Home Screen", isOn: $installOnDevice)
+                    .disabled(running)
+            }
+            Text(deviceRoute
+                 ? "Sign with the selected identity, then request device installation."
+                 : "Register the guest. Signing and any launch requirements are checked separately.")
+            if !overrides.isEmpty && deviceRoute {
+                Text("Active working-copy overrides will strip selected components without altering the imported IPA.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var capabilitiesSection: some View {
+        Section("Detected capabilities") {
+            CapabilityRow(title: "Push notifications", present: plan.hasPush)
+            CapabilityRow(title: "App extensions / widgets", present: plan.hasExtensions)
+        }
+    }
+
+    @ViewBuilder
+    private var tunnelAvailabilitySection: some View {
+        if deviceRoute && deps.deviceInstall?.isTunnelAvailable != true {
+            Section("Install route availability") {
+                Label("Pairing tunnel unavailable in this build", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(SemanticColor.warning.color)
+                Text("Over-the-air installation may still work with a compatible profile and install-method setting. Free Apple ID profiles or forced tunnel routes may fail.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var progressSection: some View {
+        if let progress {
+            Section(deviceRoute ? "Signing & installing" : "Adding guest") {
+                ProgressView(value: progress) {
+                    Text("\(Int(progress * 100))%")
+                }
+                if let progressStage, !progressStage.isEmpty {
+                    Text(progressStage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var readinessSection: some View {
+        Section {
+            Label(deps.signing.readinessNote,
+                  systemImage: deps.signing.isReady ? "checkmark.seal" : "exclamationmark.triangle")
+                .font(.callout)
+                .foregroundStyle(deps.signing.isReady ? SemanticColor.neutral.color : SemanticColor.warning.color)
+        }
+    }
+
+    @ViewBuilder
+    private var recoveryAndOutcomeSection: some View {
+        if let recoveryError {
+            Section("Action needed") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(recoveryError.localizedDescription)
+                        .font(.callout)
+                        .foregroundStyle(SemanticColor.warning.color)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let action = recoveryError.recoveryAction {
+                        Text(action.warningNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Button {
+                            overrides.enable(action)
+                            Task { await start(using: overrides) }
+                        } label: {
+                            Label(action.buttonTitle, systemImage: "scissors")
+                                .font(.callout.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(running)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } else if let outcome {
+            Section {
+                Text(outcome)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var isPrimaryDisabled: Bool {
+        if running || isEncrypted { return true }
+        if deviceRoute && !deps.signing.isReady { return true }
+        return false
     }
 
     private var actionTitle: String {
         deviceRoute ? "Sign & Install" : "Add to Containers"
     }
 
-    private func start() async {
+    private func loadPreflightIfNeeded() async {
+        guard preflight == nil, plan.preflight == nil else { return }
+        loadingPreflight = true
+        defer { loadingPreflight = false }
+        preflight = try? await deps.ipaPreflight.audit(ipa: plan.input)
+    }
+
+    private func start(using activeOverrides: SigningOverrides) async {
         running = true
         progress = 0
+        recoveryError = nil
+        outcome = nil
         defer {
             running = false
             progress = nil
@@ -148,13 +249,24 @@ struct InstallRoutingSheet: View {
             if !deviceRoute {
                 outcome = try await actions.addToContainers(plan.input)
             } else {
-                guard let id = deps.signing.selectedID else { outcome = deps.signing.readinessNote; return }
-                let request = ArchiveSignRequest(input: plan.input, expectedBundleID: plan.bundleID, certificateID: id)
+                guard let selectedID = deps.signing.selectedID else {
+                    outcome = deps.signing.readinessNote
+                    return
+                }
+                let request = ArchiveSignRequest(
+                    input: plan.input,
+                    expectedBundleID: plan.bundleID,
+                    certificateID: selectedID,
+                    overrides: activeOverrides
+                )
                 outcome = try await actions.signAndInstall(request) { fraction, stage in
                     progress = fraction
                     progressStage = stage
                 }
             }
+        } catch let recovery as SigningRecoveryError {
+            recoveryError = recovery
+            outcome = recovery.localizedDescription
         } catch {
             outcome = error.localizedDescription
         }

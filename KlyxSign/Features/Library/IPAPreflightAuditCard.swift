@@ -1,0 +1,372 @@
+//
+//  IPAPreflightAuditCard.swift
+//  KlyxSign/Features/Library
+//
+//  Pre-Flight IPA Audit card shown before signing or registering a guest.
+//  Strict Foundation + SwiftUI only; consumes `IPAPreflightReport` and
+//  `SigningOverrides` DTOs from Shared/Ports.swift.
+//
+
+import Foundation
+import SwiftUI
+
+struct IPAPreflightAuditCard: View {
+    let report: IPAPreflightReport
+    let deviceRoute: Bool
+    let running: Bool
+    @Binding var overrides: SigningOverrides
+    let onOneTapRetry: (SigningOverrideAction) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            headerRow
+            Divider()
+            encryptionRow
+            metadataRows
+            Divider()
+            nestedTargetsSection
+            if deviceRoute {
+                Divider()
+                compatibilitySection
+            }
+            if deviceRoute && report.isSignable && !report.suggestedOverrides.isEmpty {
+                Divider()
+                overridesSection
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var headerRow: some View {
+        HStack {
+            Label("Pre-Flight Audit", systemImage: "checklist.checked")
+                .font(.subheadline.weight(.semibold))
+            Spacer()
+            StatusPill(
+                title: overallLabel,
+                systemImage: overallSymbol,
+                tint: tint(for: effectiveOverallStatus)
+            )
+        }
+    }
+
+    private var encryptionRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Binary encryption")
+                    .font(.subheadline)
+                Spacer()
+                StatusPill(
+                    title: report.encryption.isEncrypted ? "Encrypted" : "Decrypted",
+                    systemImage: report.encryption.isEncrypted ? "lock.slash.fill" : "checkmark.shield",
+                    tint: tint(for: report.encryption.status)
+                )
+            }
+            Text(report.encryption.detail)
+                .font(.caption)
+                .foregroundStyle(report.encryption.isEncrypted ? SemanticColor.critical.color : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var metadataRows: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            auditValueRow(
+                label: "Architectures",
+                value: report.architectures.isEmpty ? "Unknown" : report.architectures.joined(separator: ", ")
+            )
+            auditValueRow(
+                label: "Minimum iOS",
+                value: report.minimumOS.isEmpty ? "Not declared" : "iOS \(report.minimumOS)+"
+            )
+            auditValueRow(
+                label: "Package size",
+                value: report.formattedPackageSize
+            )
+        }
+    }
+
+    private var nestedTargetsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Nested targets & entitlements")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            nestedRow(
+                title: "App Extensions (.appex)",
+                items: report.nestedTargets.appExtensions,
+                stripped: overrides.stripAppExtensions
+            )
+            nestedRow(
+                title: "Watch App (Watch/)",
+                items: report.nestedTargets.watchApps,
+                stripped: overrides.stripWatchApp
+            )
+            nestedRow(
+                title: "App Groups",
+                items: report.nestedTargets.appGroups,
+                stripped: overrides.stripAppGroups,
+                isMissingWarning: !report.certificateCompatibility.missingAppGroups.isEmpty
+                    || !report.certificateCompatibility.hasSelectedCertificate
+            )
+        }
+    }
+
+    private var compatibilitySection: some View {
+        let compat = report.certificateCompatibility
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Certificate & profile")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                StatusPill(
+                    title: compatibilityLabel(compat),
+                    systemImage: compatibilitySymbol(compat),
+                    tint: tint(for: effectiveCompatibilityStatus(compat))
+                )
+            }
+
+            if let nickname = compat.certificateNickname {
+                auditValueRow(label: "Identity", value: nickname)
+            }
+            if let profileName = compat.profileName {
+                auditValueRow(label: "Profile", value: profileName)
+            }
+
+            if compat.hasSelectedCertificate {
+                checkPillRow(title: "Bundle ID", ok: compat.bundleIDMatches)
+                checkPillRow(title: "Device UDID", ok: compat.deviceUDIDIncluded)
+
+                if let expiresAt = compat.expiresAt {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        let countdown = CertificateCompatibilityReport.countdownString(
+                            until: expiresAt,
+                            now: context.date
+                        )
+                        HStack {
+                            Text("Expiration")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            StatusPill(
+                                title: countdown,
+                                systemImage: compat.isExpired ? "xmark.circle" : "clock",
+                                tint: compat.isExpired ? .critical : .positive
+                            )
+                        }
+                    }
+                }
+
+                if report.nestedTargets.hasAppGroups {
+                    let missing = compat.missingAppGroups
+                    HStack {
+                        Text("App Groups grant")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if missing.isEmpty {
+                            StatusPill(title: "Granted", systemImage: "checkmark", tint: .positive)
+                        } else if overrides.stripAppGroups {
+                            StatusPill(title: "Will strip", systemImage: "scissors", tint: .warning)
+                        } else {
+                            StatusPill(
+                                title: "\(missing.count) missing",
+                                systemImage: "exclamationmark.triangle",
+                                tint: .warning
+                            )
+                        }
+                    }
+                }
+            }
+
+            ForEach(compat.issues, id: \.self) { issue in
+                Text(issue)
+                    .font(.caption)
+                    .foregroundStyle(SemanticColor.warning.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var overridesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("One-tap working-copy overrides")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Text("Stripping operates only on a temporary working copy. Your original imported IPA is never modified.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ForEach(report.suggestedOverrides) { action in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Toggle(isOn: binding(for: action)) {
+                            Text(action.buttonTitle)
+                                .font(.caption.weight(.semibold))
+                        }
+                        .disabled(running)
+                    }
+
+                    Text(action.warningNote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !overrides.contains(action) {
+                        Button {
+                            onOneTapRetry(action)
+                        } label: {
+                            Label(action.buttonTitle, systemImage: "scissors")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(running)
+                    }
+                }
+                .padding(8)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    private func binding(for action: SigningOverrideAction) -> Binding<Bool> {
+        Binding(
+            get: { overrides.contains(action) },
+            set: { enabled in
+                switch action {
+                case .stripAppExtensions: overrides.stripAppExtensions = enabled
+                case .stripWatchApp: overrides.stripWatchApp = enabled
+                case .stripAppGroups: overrides.stripAppGroups = enabled
+                }
+            }
+        )
+    }
+
+    private func auditValueRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .font(.caption.monospaced())
+                .lineLimit(1)
+        }
+    }
+
+    private func checkPillRow(title: String, ok: Bool) -> some View {
+        HStack {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            StatusPill(
+                title: ok ? "Matched" : "Mismatch",
+                systemImage: ok ? "checkmark" : "xmark",
+                tint: ok ? .positive : .critical
+            )
+        }
+    }
+
+    private func nestedRow(title: String,
+                           items: [String],
+                           stripped: Bool,
+                           isMissingWarning: Bool = true) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if items.isEmpty {
+                    StatusPill(title: "None", systemImage: "checkmark", tint: .positive)
+                } else if stripped {
+                    StatusPill(title: "Strip (\(items.count))", systemImage: "scissors", tint: .warning)
+                } else if isMissingWarning {
+                    StatusPill(
+                        title: "\(items.count) found",
+                        systemImage: "exclamationmark.triangle",
+                        tint: .warning
+                    )
+                } else {
+                    StatusPill(title: "\(items.count) granted", systemImage: "checkmark", tint: .positive)
+                }
+            }
+            if !items.isEmpty {
+                Text(items.joined(separator: ", "))
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    private var effectiveOverallStatus: PreflightStatus {
+        if report.encryption.isEncrypted { return .blocker }
+        if !deviceRoute { return .pass }
+        let compatStatus = effectiveCompatibilityStatus(report.certificateCompatibility)
+        if compatStatus == .blocker { return .blocker }
+        let hasUnstrippedExtensions = report.nestedTargets.hasAppExtensions && !overrides.stripAppExtensions
+        let hasUnstrippedWatch = report.nestedTargets.hasWatchApps && !overrides.stripWatchApp
+        if hasUnstrippedExtensions || hasUnstrippedWatch || compatStatus == .warning {
+            return .warning
+        }
+        return .pass
+    }
+
+    private func effectiveCompatibilityStatus(_ compat: CertificateCompatibilityReport) -> PreflightStatus {
+        guard compat.hasSelectedCertificate else { return .warning }
+        if compat.isExpired || !compat.bundleIDMatches || !compat.deviceUDIDIncluded {
+            return .blocker
+        }
+        if !compat.missingAppGroups.isEmpty && !overrides.stripAppGroups {
+            return .warning
+        }
+        return .pass
+    }
+
+    private var overallLabel: String {
+        switch effectiveOverallStatus {
+        case .pass: return "Ready"
+        case .warning: return "Review"
+        case .blocker: return "Blocked"
+        }
+    }
+
+    private var overallSymbol: String {
+        switch effectiveOverallStatus {
+        case .pass: return "checkmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .blocker: return "xmark.octagon.fill"
+        }
+    }
+
+    private func compatibilityLabel(_ compat: CertificateCompatibilityReport) -> String {
+        if !compat.hasSelectedCertificate { return "None selected" }
+        switch effectiveCompatibilityStatus(compat) {
+        case .pass: return "Compatible"
+        case .warning: return "Needs override"
+        case .blocker: return "Incompatible"
+        }
+    }
+
+    private func compatibilitySymbol(_ compat: CertificateCompatibilityReport) -> String {
+        switch effectiveCompatibilityStatus(compat) {
+        case .pass: return "checkmark.seal.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .blocker: return "xmark.seal.fill"
+        }
+    }
+
+    private func tint(for status: PreflightStatus) -> SemanticColor {
+        switch status {
+        case .pass: return .positive
+        case .warning: return .warning
+        case .blocker: return .critical
+        }
+    }
+}

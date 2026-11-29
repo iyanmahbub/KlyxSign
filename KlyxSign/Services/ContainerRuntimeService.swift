@@ -108,7 +108,15 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         let tree = work.appendingPathComponent("guest", isDirectory: true)
         let appBundle = try await Task.detached(priority: .userInitiated) {
             _ = try ArchiveSnapshot.extract(input.url, into: tree, expected: input.sha256)
-            return try SmartInstallRouter.rootApp(in: tree)
+            let app = try SmartInstallRouter.rootApp(in: tree)
+            let preflight = try IPAPreflightService.inspectAppBundle(app, packageSizeBytes: 0, selection: nil)
+            if preflight.encryption.isEncrypted {
+                throw SigningRecoveryError.encryptedBinary(
+                    executableName: preflight.encryption.executableName,
+                    cryptIDs: preflight.encryption.cryptIDs
+                )
+            }
+            return app
         }.value
         try Task.checkCancellation()
         return try register(appBundle: appBundle)

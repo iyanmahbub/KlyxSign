@@ -741,7 +741,153 @@ final class GSAuth {'''),
                 throw SayoError(L("Apple accepted the submitted code but returned another \\(channel) challenge. Request a fresh code; if this repeats, wait for the current challenge to expire before signing in again."))
             }'''),
     ]
+    anisette_source_changes = [
+        ("AppState.swift",
+         '''    private var loading = false
+
+    init() { load() }''',
+         '''    private var loading = false
+
+    /// Narrow host adapter seam for configurable Anisette source selection and fallback.
+    /// DependencyContainer installs it at composition time.
+    var anisetteSourcePort: AnisetteSourcePort?
+
+    init() { load() }'''),
+        ("AppleID.swift",
+         '''    static func fetch(_ server: String) async throws -> Anisette {
+        guard URL(string: server.isEmpty ? defaultServer : server) != nil else { throw SayoError(L("Invalid anisette server")) }
+        let a = Anisette(server: server.isEmpty ? defaultServer : server)
+        try await a.detect()
+        try await a.loadBag()
+        try await a.refresh()
+        return a
+    }''',
+         '''    static func fetch(_ server: String) async throws -> Anisette {
+        let explicit = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved = await MainActor.run { () -> (candidates: [AnisetteEndpointCandidate], settingsURL: String, onDeviceSupported: Bool) in
+            let settingsURL = AppState.shared.settings.anisetteURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let port = AppState.shared.anisetteSourcePort else {
+                return ([], settingsURL, false)
+            }
+            return (port.fallbackChain(for: port.currentSource), settingsURL, port.isOnDeviceSupported)
+        }
+
+        var ordered: [AnisetteEndpointCandidate] = []
+        if !explicit.isEmpty, explicit != resolved.settingsURL,
+           let pinned = AnisetteSourceService.normalizeCommunityURL(explicit) {
+            ordered.append(.communityServer(pinned))
+        }
+        for candidate in resolved.candidates where !ordered.contains(candidate) {
+            ordered.append(candidate)
+        }
+        if ordered.isEmpty {
+            let fallback = explicit.isEmpty ? defaultServer : explicit
+            guard let url = AnisetteSourceService.normalizeCommunityURL(fallback) else {
+                throw SayoError(L("Invalid anisette server"))
+            }
+            ordered.append(.communityServer(url))
+        }
+
+        var lastError: Error?
+        for candidate in ordered {
+            switch candidate {
+            case .communityServer(let url), .localAltServer(let url):
+                do {
+                    let instance = Anisette(server: url.absoluteString)
+                    try await instance.detect()
+                    try await instance.loadBag()
+                    try await instance.refresh()
+                    return instance
+                } catch {
+                    lastError = error
+                }
+            case .onDevice:
+                if !resolved.onDeviceSupported {
+                    lastError = lastError ?? SayoError(L("On-device anisette data is not supported on stock iOS builds. Choose Automatic, a Community Server, or Local AltServer."))
+                }
+            }
+        }
+        throw lastError ?? SayoError(L("Invalid anisette server"))
+    }'''),
+        ("AppleID.swift",
+         '''    func detect() async throws {
+        if let o = try? await getJSON("/v3/client_info", timeout: 12),
+           let ci = o["client_info"] as? String, let ua = o["user_agent"] as? String {
+            version = "v3"
+            clientInfo = ci
+            userAgent = ua
+            return
+        }
+        let o = try await getJSON("/")
+        guard o["X-Apple-I-MD"] != nil, o["X-Apple-I-MD-M"] != nil else {
+            throw SayoError(L("The anisette server response is missing machine data"))
+        }
+        version = "v1"
+        clientInfo = (o["X-MMe-Client-Info"] as? String) ?? "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        userAgent = "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0"
+    }
+
+    // MARK: Apple
+
+    func applyBase(_ r: inout URLRequest, json: Bool = false) {
+        let ct = json ? "application/json" : "text/x-xml-plist"
+        r.setValue(ct, forHTTPHeaderField: "Content-Type")
+        r.setValue(ct, forHTTPHeaderField: "Accept")
+        r.setValue(clientInfo, forHTTPHeaderField: "X-Mme-Client-Info")
+        r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        r.setValue(Anisette.xcodeVersion, forHTTPHeaderField: "X-Xcode-Version")
+        r.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
+    }''',
+         '''    func detect() async throws {
+        if let url = URL(string: server + "/v3/client_info") {
+            var request = URLRequest(url: url, timeoutInterval: 12)
+            request.setValue(AnisetteClientInfo.defaultUserAgent, forHTTPHeaderField: "User-Agent")
+            if let (data, resp) = try? await URLSession.shared.data(for: request),
+               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+               let parsed = AnisetteSourceService.parseClientInfo(from: data) {
+                let aligned = AnisetteSourceService.alignedHeaders(from: parsed)
+                version = parsed.protocolVersion.isEmpty ? "v3" : parsed.protocolVersion
+                clientInfo = aligned.clientInfo
+                userAgent = aligned.userAgent
+                return
+            }
+        }
+        let o = try await getJSON("/")
+        guard o["X-Apple-I-MD"] != nil, o["X-Apple-I-MD-M"] != nil else {
+            throw SayoError(L("The anisette server response is missing machine data"))
+        }
+        version = "v1"
+        let rawClientInfo = (o["X-MMe-Client-Info"] as? String) ?? AnisetteClientInfo.defaultClientInfo
+        let aligned = AnisetteSourceService.alignedHeaders(from: AnisetteClientInfo(
+            protocolVersion: "v1",
+            clientInfo: rawClientInfo,
+            userAgent: ""
+        ))
+        clientInfo = aligned.clientInfo
+        userAgent = aligned.userAgent
+    }
+
+    // MARK: Apple
+
+    func applyBase(_ r: inout URLRequest, json: Bool = false) {
+        let ct = json ? "application/json" : "text/x-xml-plist"
+        let aligned = AnisetteSourceService.alignedHeaders(
+            from: clientInfo.isEmpty ? nil : AnisetteClientInfo(
+                protocolVersion: version,
+                clientInfo: clientInfo,
+                userAgent: userAgent
+            )
+        )
+        r.setValue(ct, forHTTPHeaderField: "Content-Type")
+        r.setValue(ct, forHTTPHeaderField: "Accept")
+        r.setValue(aligned.clientInfo, forHTTPHeaderField: "X-Mme-Client-Info")
+        r.setValue(aligned.userAgent, forHTTPHeaderField: "User-Agent")
+        r.setValue(Anisette.xcodeVersion, forHTTPHeaderField: "X-Xcode-Version")
+        r.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
+    }'''),
+    ]
     changes.extend(two_factor_ui_changes)
+    changes.extend(anisette_source_changes)
     return [(name + " credential lifecycle", replace("Engines/KlyxSignerUI/Sources/" + name,
                                                      old, new, "credential lifecycle"))
             for name, old, new in changes]

@@ -127,6 +127,7 @@
 	<array>
 		<string>_http._tcp</string>
 		<string>_remotepairing-pairable-host._tcp</string>
+		<string>_altserver._tcp</string>
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>

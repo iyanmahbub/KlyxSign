@@ -39,6 +39,12 @@ final class DependencyContainer: ObservableObject {
     /// so previews and tests can bind their own without touching the engines.
     let lens: IPAInspecting
 
+    /// Structured pre-flight IPA audit (Mach-O encryption, nested targets, profile compatibility).
+    let ipaPreflight: IPAPreflightPort
+
+    /// Configurable Anisette source selection, fallback resolution, and health probe.
+    let anisetteSource: AnisetteSourcePort
+
     /// On-device pairing, LocalDevVPN readiness and Developer Mode guidance.
     let devicePairing: DevicePairingPort
 
@@ -73,6 +79,8 @@ final class DependencyContainer: ObservableObject {
          library: LibraryPort? = nil,
          screens: ScreenFactoryPort? = nil,
          lens: IPAInspecting? = nil,
+         ipaPreflight: IPAPreflightPort? = nil,
+         anisetteSource: AnisetteSourcePort? = nil,
          devicePairing: DevicePairingPort? = nil,
          deviceInstall: DeviceInstallPort? = nil,
          deliveryRecovery: DeliveryRecoveryPort? = nil,
@@ -90,11 +98,15 @@ final class DependencyContainer: ObservableObject {
         let resolvedAppleAccount = appleAccount ?? AppleAccountEnrollmentService()
         self.appleAccount = resolvedAppleAccount
         self.credentialHandoff = credentialHandoff ?? CredentialHandoffService()
-        // The vendored Apple ID screen receives only this narrow Shared/Ports seam.
+        // The vendored Apple ID screen receives only these narrow Shared/Ports seams.
         AppState.shared.appleAccountPort = resolvedAppleAccount
         self.library = library ?? LibraryService()
         self.screens = screens ?? ScreenFactory()
         self.lens = lens ?? ProfileLensService()
+        self.ipaPreflight = ipaPreflight ?? IPAPreflightService()
+        let resolvedAnisette = anisetteSource ?? AnisetteSourceService()
+        self.anisetteSource = resolvedAnisette
+        AppState.shared.anisetteSourcePort = resolvedAnisette
         let resolvedDevicePairing = devicePairing ?? DevicePairingService(
             address: { AppState.shared.settings.tunnelAddress }
         )

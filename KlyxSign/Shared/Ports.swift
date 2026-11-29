@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 //
 //  Ports.swift
 //  KlyxSign
@@ -306,6 +307,7 @@ struct RouteDecision: Identifiable, Hashable {
     var hasPush: Bool
     var hasExtensions: Bool
     var reasons: [String]
+    var preflight: IPAPreflightReport?
 
     var summary: String {
         switch mode {
@@ -313,6 +315,328 @@ struct RouteDecision: Identifiable, Hashable {
         case .springboard: return "Installs to the home screen: " + reasons.joined(separator: ", ")
         }
     }
+}
+
+// MARK: - Pre-Flight IPA Audit & Signing Overrides
+
+enum PreflightStatus: String, CaseIterable, Codable, Hashable {
+    case pass
+    case warning
+    case blocker
+}
+
+struct BinaryEncryptionSummary: Hashable {
+    var isEncrypted: Bool
+    var cryptIDs: [UInt32]
+    var executableName: String
+
+    var status: PreflightStatus { isEncrypted ? .blocker : .pass }
+
+    var detail: String {
+        if isEncrypted {
+            let values = cryptIDs.map(String.init).joined(separator: ", ")
+            return "FairPlay-encrypted binary (cryptid \(values)). Cannot be re-signed or launched on stock iOS devices."
+        }
+        return "Decrypted Mach-O binary (cryptid 0)."
+    }
+}
+
+struct NestedTargetsInventory: Hashable {
+    var appExtensions: [String]
+    var watchApps: [String]
+    var appGroups: [String]
+
+    var hasAppExtensions: Bool { !appExtensions.isEmpty }
+    var hasWatchApps: Bool { !watchApps.isEmpty }
+    var hasAppGroups: Bool { !appGroups.isEmpty }
+    var isEmpty: Bool { appExtensions.isEmpty && watchApps.isEmpty && appGroups.isEmpty }
+}
+
+struct CertificateCompatibilityReport: Hashable {
+    var hasSelectedCertificate: Bool
+    var certificateNickname: String?
+    var profileName: String?
+    var bundleIDMatches: Bool
+    var deviceUDIDIncluded: Bool
+    var isExpired: Bool
+    var expiresAt: Date?
+    var grantedAppGroups: [String]
+    var missingAppGroups: [String]
+    var issues: [String]
+
+    func expiryCountdown(now: Date = Date()) -> String? {
+        guard let expiresAt else { return nil }
+        return Self.countdownString(until: expiresAt, now: now)
+    }
+
+    static func countdownString(until date: Date, now: Date = Date()) -> String {
+        let remaining = date.timeIntervalSince(now)
+        guard remaining > 0 else { return "Expired" }
+        let totalMinutes = Int(remaining / 60)
+        let days = totalMinutes / (24 * 60)
+        let hours = (totalMinutes % (24 * 60)) / 60
+        let minutes = totalMinutes % 60
+        if days > 0 { return "\(days)d \(hours)h left" }
+        if hours > 0 { return "\(hours)h \(minutes)m left" }
+        return "\(max(1, minutes))m left"
+    }
+
+    var status: PreflightStatus {
+        guard hasSelectedCertificate else { return .warning }
+        if isExpired || !bundleIDMatches || !deviceUDIDIncluded { return .blocker }
+        if !missingAppGroups.isEmpty || !issues.isEmpty { return .warning }
+        return .pass
+    }
+}
+
+struct IPAPreflightReport: Hashable {
+    var displayName: String
+    var bundleID: String
+    var version: String
+    var minimumOS: String
+    var packageSizeBytes: Int64
+    var architectures: [String]
+    var encryption: BinaryEncryptionSummary
+    var nestedTargets: NestedTargetsInventory
+    var certificateCompatibility: CertificateCompatibilityReport
+
+    var isSignable: Bool { !encryption.isEncrypted }
+
+    var overallStatus: PreflightStatus {
+        if encryption.isEncrypted || certificateCompatibility.status == .blocker {
+            return .blocker
+        }
+        if nestedTargets.hasAppExtensions || nestedTargets.hasWatchApps
+            || !certificateCompatibility.missingAppGroups.isEmpty
+            || certificateCompatibility.status == .warning {
+            return .warning
+        }
+        return .pass
+    }
+
+    var formattedPackageSize: String {
+        ByteCountFormatter.string(fromByteCount: packageSizeBytes, countStyle: .file)
+    }
+
+    var suggestedOverrides: [SigningOverrideAction] {
+        var actions: [SigningOverrideAction] = []
+        if nestedTargets.hasAppExtensions { actions.append(.stripAppExtensions) }
+        if nestedTargets.hasWatchApps { actions.append(.stripWatchApp) }
+        if !certificateCompatibility.missingAppGroups.isEmpty
+            || (nestedTargets.hasAppGroups && !certificateCompatibility.hasSelectedCertificate) {
+            actions.append(.stripAppGroups)
+        }
+        return actions
+    }
+}
+
+/// Per-attempt component stripping options applied only to the temporary working copy.
+struct SigningOverrides: Codable, Equatable, Hashable {
+    var stripAppExtensions = false
+    var stripWatchApp = false
+    var stripAppGroups = false
+
+    static let none = SigningOverrides()
+
+    var isEmpty: Bool {
+        !stripAppExtensions && !stripWatchApp && !stripAppGroups
+    }
+
+    mutating func enable(_ action: SigningOverrideAction) {
+        switch action {
+        case .stripAppExtensions: stripAppExtensions = true
+        case .stripWatchApp: stripWatchApp = true
+        case .stripAppGroups: stripAppGroups = true
+        }
+    }
+
+    func enabling(_ action: SigningOverrideAction) -> SigningOverrides {
+        var copy = self
+        copy.enable(action)
+        return copy
+    }
+
+    func contains(_ action: SigningOverrideAction) -> Bool {
+        switch action {
+        case .stripAppExtensions: return stripAppExtensions
+        case .stripWatchApp: return stripWatchApp
+        case .stripAppGroups: return stripAppGroups
+        }
+    }
+}
+
+enum SigningOverrideAction: String, CaseIterable, Codable, Hashable, Identifiable {
+    case stripAppExtensions
+    case stripWatchApp
+    case stripAppGroups
+
+    var id: String { rawValue }
+
+    var buttonTitle: String {
+        switch self {
+        case .stripAppExtensions: return "Sign Without App Extensions"
+        case .stripWatchApp: return "Sign Without Watch App"
+        case .stripAppGroups: return "Sign Without App Groups"
+        }
+    }
+
+    var warningNote: String {
+        switch self {
+        case .stripAppExtensions:
+            return "Removes PlugIns/*.appex from the working copy. Widgets and extensions will not be installed."
+        case .stripWatchApp:
+            return "Removes Watch/*.app from the working copy. The Watch companion app will not be installed."
+        case .stripAppGroups:
+            return "Strips com.apple.security.application-groups from working entitlements. Shared container data will not sync."
+        }
+    }
+}
+
+enum SigningRecoveryError: Error, LocalizedError, Equatable {
+    case encryptedBinary(executableName: String, cryptIDs: [UInt32])
+    case unsupportedAppExtensions([String])
+    case unsupportedWatchApps([String])
+    case missingAppGroups([String])
+
+    var recoveryAction: SigningOverrideAction? {
+        switch self {
+        case .encryptedBinary: return nil
+        case .unsupportedAppExtensions: return .stripAppExtensions
+        case .unsupportedWatchApps: return .stripWatchApp
+        case .missingAppGroups: return .stripAppGroups
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .encryptedBinary(let executableName, let cryptIDs):
+            let ids = cryptIDs.map(String.init).joined(separator: ", ")
+            return "\(executableName) is FairPlay-encrypted (cryptid \(ids)) and cannot be re-signed or launched on stock iOS devices."
+        case .unsupportedAppExtensions(let items):
+            return "This IPA embeds app extensions (\(items.joined(separator: ", "))) that cannot be provisioned with one profile. Use Sign Without App Extensions to strip them from the working copy."
+        case .unsupportedWatchApps(let items):
+            return "This IPA embeds a Watch app (\(items.joined(separator: ", "))) that cannot be provisioned with one profile. Use Sign Without Watch App to strip it from the working copy."
+        case .missingAppGroups(let groups):
+            return "The active profile does not grant App Groups (\(groups.joined(separator: ", "))). Use Sign Without App Groups (shared container data will not sync)."
+        }
+    }
+}
+
+// MARK: - Anisette Source Models
+
+struct AnisettePreset: Codable, Hashable, Identifiable {
+    var name: String
+    var url: String
+
+    var id: String { url }
+
+    static let curated: [AnisettePreset] = [
+        AnisettePreset(name: "iloader (Mac)", url: "https://ani.iloader.app"),
+        AnisettePreset(name: "jkcoxson (Mac)", url: "https://mac-ani.jkcoxson.com"),
+        AnisettePreset(name: "SideStore (new)", url: "https://new.ani.sidestore.io")
+    ]
+
+    static let defaultURL = "https://ani.iloader.app"
+}
+
+enum AnisetteSourceMode: String, CaseIterable, Codable, Hashable, Identifiable {
+    case automatic
+    case communityServer
+    case localAltServer
+    case onDevice
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .automatic: return "Automatic"
+        case .communityServer: return "Community Server"
+        case .localAltServer: return "Local AltServer"
+        case .onDevice: return "On-Device"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .automatic:
+            return "Fallback chain: configured community server, then LAN AltServer, then on-device fallback."
+        case .communityServer:
+            return "Uses a curated Mac-based community server or a custom HTTPS/HTTP URL."
+        case .localAltServer:
+            return "Connects to AltServer over LAN discovery or a custom host:6969 address."
+        case .onDevice:
+            return "Uses local device anisette data when supported by this build."
+        }
+    }
+}
+
+enum AnisetteSource: Codable, Equatable, Hashable {
+    case automatic(communityURL: String = AnisettePreset.defaultURL, localHost: String = "")
+    case communityServer(url: String)
+    case localAltServer(host: String)
+    case onDevice
+
+    var mode: AnisetteSourceMode {
+        switch self {
+        case .automatic: return .automatic
+        case .communityServer: return .communityServer
+        case .localAltServer: return .localAltServer
+        case .onDevice: return .onDevice
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .automatic:
+            return "Automatic"
+        case .communityServer(let url):
+            return AnisettePreset.curated.first(where: { $0.url == url })?.name ?? url
+        case .localAltServer(let host):
+            let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Local AltServer (LAN)" : trimmed
+        case .onDevice:
+            return "On-Device"
+        }
+    }
+}
+
+enum AnisetteEndpointCandidate: Equatable, Hashable, Sendable {
+    case communityServer(URL)
+    case localAltServer(URL)
+    case onDevice
+
+    var label: String {
+        switch self {
+        case .communityServer(let url): return url.absoluteString
+        case .localAltServer(let url): return url.absoluteString
+        case .onDevice: return "On-Device"
+        }
+    }
+}
+
+struct AnisetteClientInfo: Equatable, Hashable, Sendable {
+    var protocolVersion: String
+    var clientInfo: String
+    var userAgent: String
+
+    static let defaultClientInfo = "<MacBookPro16,1> <Mac OS X;14.5;23F79> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    static let defaultUserAgent = "akd/1.0 CFNetwork/1496.0.7 Darwin/23.5.0"
+
+    var isMacClient: Bool {
+        clientInfo.contains("Mac OS X") || clientInfo.contains("macOS")
+    }
+}
+
+struct AnisetteHealthReport: Equatable, Hashable {
+    var source: AnisetteSource
+    var isReachable: Bool
+    var resolvedEndpoint: String
+    var latencyMilliseconds: Int?
+    var clientInfo: AnisetteClientInfo?
+    var detail: String
+    var checkedAt: Date
+
+    var statusLabel: String { isReachable ? "Reachable" : "Unreachable" }
 }
 
 // MARK: - Capability ports
@@ -329,6 +653,17 @@ struct ArchiveSignRequest {
     let input: ReviewedIPA
     let expectedBundleID: String
     let certificateID: UUID
+    var overrides: SigningOverrides
+
+    init(input: ReviewedIPA,
+         expectedBundleID: String,
+         certificateID: UUID,
+         overrides: SigningOverrides = .none) {
+        self.input = input
+        self.expectedBundleID = expectedBundleID
+        self.certificateID = certificateID
+        self.overrides = overrides
+    }
 }
 
 struct SignedIPAArtifact {
@@ -633,6 +968,25 @@ protocol IPAInspecting: AnyObject {
     func summary(fromInfoPlist data: Data) -> IPAMetadataSummary?
     /// Summarises a .mobileprovision blob; nil when no plist can be peeled out.
     func summary(fromProvisioning blob: Data) -> ProvisioningSummary?
+}
+
+/// Structured pre-flight IPA audit combining Mach-O encryption inspection, nested
+/// target inventory, and certificate/profile compatibility without exposing disk
+/// or engine APIs to Features/.
+@MainActor
+protocol IPAPreflightPort: AnyObject {
+    func audit(ipa: ReviewedIPA) async throws -> IPAPreflightReport
+}
+
+/// Configurable Anisette source selection, fallback resolution, and health probes.
+@MainActor
+protocol AnisetteSourcePort: AnyObject {
+    var currentSource: AnisetteSource { get }
+    var presets: [AnisettePreset] { get }
+    var isOnDeviceSupported: Bool { get }
+    func setSource(_ source: AnisetteSource)
+    func fallbackChain(for source: AnisetteSource) -> [AnisetteEndpointCandidate]
+    func testSource(_ source: AnisetteSource) async -> AnisetteHealthReport
 }
 
 /// Safe Mode: launch bookkeeping plus the user-facing override. Implemented by
