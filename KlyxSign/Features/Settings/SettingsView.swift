@@ -10,6 +10,8 @@
 //
 
 import SwiftUI
+import KlyxDesignSystem
+import KlyxShared
 import AppIntents
 #if canImport(AppIntentsUI)
 import AppIntentsUI

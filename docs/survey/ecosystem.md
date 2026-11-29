@@ -19,7 +19,7 @@ raw fetches are scratch, not repo content). Verdicts:
 ## What we merged
 
 Three capabilities, small and Foundation-only, each behind the existing port
-discipline (`Shared/Ports.swift` DTOs, `Services/` adapter, tests with fixture
+discipline (`KlyxShared` DTOs in `Packages/KlyxShared/Sources/KlyxShared/Ports.swift`, `Services/` adapter, tests with fixture
 bytes):
 
 | Capability | From | Where it landed |

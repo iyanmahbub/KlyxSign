@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import KlyxShared
 
 /// Bind review and use to the same bytes. This is a local receipt, not a
 /// publisher checksum. Only the private snapshot, never the mutable source,

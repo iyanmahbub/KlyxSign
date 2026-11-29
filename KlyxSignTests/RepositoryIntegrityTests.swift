@@ -9,6 +9,7 @@
 //  Point KLYX_SRCROOT at the checkout, or they fall back to the test bundle's ancestors.
 //
 
+import KlyxShared
 import XCTest
 
 @MainActor
@@ -290,20 +291,20 @@ final class RepositoryIntegrityTests: XCTestCase {
         XCTAssertTrue(plist.contains("com.klyxsign.renewal"),
                       "BGTaskSchedulerPermittedIdentifiers must list the identifier the code registers")
         XCTAssertTrue(renewal.contains("Klyx.renewalTaskID"))
-        let klyxEnv = try read("KlyxSign/Shared/KlyxEnvironment.swift")
+        let klyxEnv = try read("Packages/KlyxShared/Sources/KlyxShared/KlyxEnvironment.swift")
         XCTAssertTrue(klyxEnv.contains("\"com.klyxsign.renewal\""))
     }
 
     func testURLSchemeMatchesInfoPlist() throws {
         let plist = try read("Config/Info.plist")
         XCTAssertTrue(plist.contains("<string>klyxsign</string>"))
-        let klyxEnv = try read("KlyxSign/Shared/KlyxEnvironment.swift")
+        let klyxEnv = try read("Packages/KlyxShared/Sources/KlyxShared/KlyxEnvironment.swift")
         XCTAssertTrue(klyxEnv.contains("urlScheme = \"klyxsign\""))
     }
 
     func testAppGroupIsConsistent() throws {
         let entitlements = try read("Config/KlyxSign.entitlements")
-        let env = try read("KlyxSign/Shared/KlyxEnvironment.swift")
+        let env = try read("Packages/KlyxShared/Sources/KlyxShared/KlyxEnvironment.swift")
         let sync = try read("KlyxSign/Services/CertificateSyncService.swift")
         XCTAssertTrue(entitlements.contains("group.com.klyxsign.app"))
         XCTAssertTrue(env.contains("\"group.com.klyxsign.app\""))

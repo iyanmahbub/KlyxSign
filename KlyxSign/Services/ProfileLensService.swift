@@ -21,6 +21,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 /// Implements the lens ports for the router and, later, the feature layer.
 final class ProfileLensService: IPAInspecting {

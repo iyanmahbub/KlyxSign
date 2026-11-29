@@ -1,3 +1,4 @@
+import KlyxShared
 import SwiftUI
 
 // MARK: - Apple ID sign-in

@@ -10,6 +10,7 @@
 //  no engine or service imports at all.
 //
 
+import KlyxShared
 import SwiftUI
 
 struct SettingsTab: View {

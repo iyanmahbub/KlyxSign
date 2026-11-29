@@ -1,4 +1,5 @@
 import Foundation
+import KlyxShared
 import Network
 
 /// Probes the known RPPairing TCP endpoint without sending credentials or protocol data.

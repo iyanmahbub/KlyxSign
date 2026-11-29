@@ -7,6 +7,8 @@
 //
 
 import Foundation
+import KlyxDesignSystem
+import KlyxShared
 import SwiftUI
 
 struct KeptOriginalsSettingsView: View {

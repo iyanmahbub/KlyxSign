@@ -13,6 +13,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 @MainActor
 final class TweakCrashGuardService: TweakCrashGuardPort, ObservableObject {

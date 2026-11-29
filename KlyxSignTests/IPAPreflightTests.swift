@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import KlyxShared
 import XCTest
 @testable import KlyxSign
 

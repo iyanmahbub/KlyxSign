@@ -9,6 +9,7 @@
 
 import CryptoKit
 import Foundation
+import KlyxShared
 
 @MainActor
 final class KeptOriginalsStore: KeptOriginalsPort, ObservableObject {

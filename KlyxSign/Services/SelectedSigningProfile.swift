@@ -1,4 +1,5 @@
 import Foundation
+import KlyxShared
 import Security
 
 /// What this single-profile signer will actually use. The sandbox compatibility

@@ -13,6 +13,7 @@
 //
 
 import ActivityKit
+import KlyxDesignSystem
 import SwiftUI
 import WidgetKit
 
@@ -37,7 +38,7 @@ struct KlyxSignLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     Image(systemName: icon(for: context.attributes.kind))
                         .font(.title3)
-                        .foregroundStyle(.pink)
+                        .foregroundStyle(KlyxTokens.Brand.accent)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -67,19 +68,19 @@ struct KlyxSignLiveActivity: Widget {
                                 .font(.caption2.monospacedDigit())
                         }
                         ProgressView(value: context.state.progress ?? 0)
-                            .tint(.pink)
+                            .tint(KlyxTokens.Brand.accent)
                     }
                 }
             } compactLeading: {
                 Image(systemName: icon(for: context.attributes.kind))
-                    .foregroundStyle(.pink)
+                    .foregroundStyle(KlyxTokens.Brand.accent)
             } compactTrailing: {
                 Text(context.state.pairingCode ?? percentText(context.state.progress))
                     .font(.caption2.monospacedDigit())
                     .accessibilityLabel(context.state.pairingCode.map { "Pairing code \($0)" } ?? "Progress \(percentText(context.state.progress))")
             } minimal: {
                 Image(systemName: icon(for: context.attributes.kind))
-                    .foregroundStyle(.pink)
+                    .foregroundStyle(KlyxTokens.Brand.accent)
             }
         }
     }
@@ -108,7 +109,7 @@ private struct LockScreenView: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
                 Image(systemName: icon(for: context.attributes.kind))
-                    .foregroundStyle(.pink)
+                    .foregroundStyle(KlyxTokens.Brand.accent)
                 Text(context.attributes.kind.label)
                     .font(.subheadline.weight(.semibold))
                 Spacer()
@@ -138,9 +139,9 @@ private struct LockScreenView: View {
             }
 
             if let progress = context.state.progress {
-                ProgressView(value: progress).tint(.pink)
+                ProgressView(value: progress).tint(KlyxTokens.Brand.accent)
             } else {
-                ProgressView().tint(.pink)
+                ProgressView().tint(KlyxTokens.Brand.accent)
             }
 
             Text(context.state.status)

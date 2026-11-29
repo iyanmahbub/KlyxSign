@@ -128,9 +128,10 @@ Static, offline, and it uploads nothing:
 
 ### 🧱 Engineering
 
-- **Hexagonal split** enforced by `Tools/klyx-arch-check.py` *and* by
-  `KlyxSignTests` — `Features/` and `DesignSystem/` may import Foundation and
-  SwiftUI only, and may name nothing from `Engines/`
+- **Hexagonal split** enforced at compile time via local Swift packages
+  (`Packages/KlyxShared`, `Packages/KlyxDesignSystem`) and checked by
+  `Tools/klyx-arch-check.py` *and* `KlyxSignTests` — `Features/` and
+  `KlyxDesignSystem` are physically isolated from `Engines/` and `Services/`
 - **Native and script tests** cover repository integrity, vault vectors, routing, pairing/tunnel readiness, Apple ID 2FA diagnostics, shell syntax and URL validation
 - **Deterministic prepare pipeline** — `Tools/klyx-prepare.sh` is idempotent and
   leaves 0 dirty files from a clean clone
@@ -142,14 +143,14 @@ Static, offline, and it uploads nothing:
 
 ## 🏗️ Architecture
 
-Six host layers, one dependency arrow, enforced in two places:
+Six host layers, one dependency arrow, enforced at module boundaries and in static/unit checks:
 
 ```
-Features/ · DesignSystem/    SwiftUI only — no engine symbol, no FileManager
-        │                    Shared/Ports.swift — capability ports + DTO/state contracts
-App/                         DependencyContainer · ScreenFactory · SafeModeGuard
-Services/ · Storage/         adapters — the only layer touching engines & disk
-Engines/                     vendored upstream, verbatim
+Features/ · Packages/KlyxDesignSystem   SwiftUI + KlyxShared only — no engine symbol, no FileManager
+        │                               Packages/KlyxShared (Ports.swift + KlyxEnvironment.swift)
+App/                                    DependencyContainer · ScreenFactory · SafeModeGuard
+Services/ · Storage/                    adapters + isolated Swift actors — the only layer touching engines & disk
+Engines/                                vendored upstream, verbatim
 ```
 
 **4 targets:** the app, the Live Activity extension, the test bundle, and

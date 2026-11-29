@@ -1,4 +1,5 @@
 import Foundation
+import KlyxShared
 import SwiftUI
 
 struct OnDeviceSetupView: View {

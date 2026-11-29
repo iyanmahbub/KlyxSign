@@ -8,6 +8,8 @@
 //
 
 import Foundation
+import KlyxDesignSystem
+import KlyxShared
 import SwiftUI
 
 struct IPAPreflightAuditCard: View {

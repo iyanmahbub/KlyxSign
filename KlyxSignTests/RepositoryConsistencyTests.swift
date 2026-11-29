@@ -260,12 +260,13 @@ final class RepositoryConsistencyTests: XCTestCase {
 
     /// Mirrors Tools/klyx-arch-check.py. The Python script runs in CI on Linux too; these
     /// cases make the same failure visible in Xcode, next to the code it protects.
-    private static let strictLayers = ["KlyxSign/Features", "KlyxSign/DesignSystem"]
+    private static let strictLayers = ["KlyxSign/Features", "Packages/KlyxDesignSystem/Sources"]
 
     private static let allowedImports: Set<String> = [
         "SwiftUI", "Foundation", "Combine", "CoreGraphics", "Charts",
         "UniformTypeIdentifiers", "AppIntents", "AppIntentsUI", "WidgetKit",
-        "CoreTransferable", "Observation", "PhotosUI"
+        "CoreTransferable", "Observation", "PhotosUI",
+        "KlyxShared", "KlyxDesignSystem"
     ]
 
     private static let forbiddenSymbols = [
@@ -368,14 +369,17 @@ final class RepositoryConsistencyTests: XCTestCase {
     }
 
     func testEveryPortHasExactlyOneImplementation() throws {
-        let ports = try read("KlyxSign/Shared/Ports.swift")
+        let ports = try [
+            read("Packages/KlyxShared/Sources/KlyxShared/Ports.swift"),
+            read("Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/ScreenFactoryPort.swift")
+        ].joined(separator: "\n")
         let declared = stringLiterals(in: "")
             + ports.components(separatedBy: "protocol ")
                 .dropFirst()
                 .map { $0.prefix { $0.isLetter || $0.isNumber || $0 == "_" } }
                 .map(String.init)
                 .filter { !$0.isEmpty }
-        XCTAssertGreaterThanOrEqual(declared.count, 8, "Shared/Ports.swift should declare the full port set")
+        XCTAssertGreaterThanOrEqual(declared.count, 8, "Ports.swift should declare the full port set")
 
         let hostFiles = fileListRecursive("KlyxSign").filter {
             !$0.hasPrefix("KlyxSign/Features") && !$0.hasPrefix("KlyxSign/Shared")
@@ -393,7 +397,10 @@ final class RepositoryConsistencyTests: XCTestCase {
     }
 
     func testDependencyContainerWiresEveryPort() throws {
-        let ports = try read("KlyxSign/Shared/Ports.swift")
+        let ports = try [
+            read("Packages/KlyxShared/Sources/KlyxShared/Ports.swift"),
+            read("Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/ScreenFactoryPort.swift")
+        ].joined(separator: "\n")
         let container = try read("KlyxSign/App/DependencyContainer.swift")
         for piece in ports.components(separatedBy: "protocol ").dropFirst() {
             let name = String(piece.prefix { $0.isLetter || $0.isNumber || $0 == "_" })
@@ -446,13 +453,13 @@ final class RepositoryConsistencyTests: XCTestCase {
         XCTAssertTrue(try read("project.yml").contains("PRODUCT_BUNDLE_IDENTIFIER: \(bundle)"))
         XCTAssertTrue(try read("Config/KlyxSign.entitlements").contains(group))
         XCTAssertTrue(try read("Config/Info.plist").contains(bundle))
-        XCTAssertTrue(try read("KlyxSign/Shared/KlyxEnvironment.swift").contains("\"\(bundle)\""))
-        XCTAssertTrue(try read("KlyxSign/Shared/KlyxEnvironment.swift").contains("\"\(group)\""))
+        XCTAssertTrue(try read("Packages/KlyxShared/Sources/KlyxShared/KlyxEnvironment.swift").contains("\"\(bundle)\""))
+        XCTAssertTrue(try read("Packages/KlyxShared/Sources/KlyxShared/KlyxEnvironment.swift").contains("\"\(group)\""))
     }
 
     func testBrandIsNeverTransposed() throws {
         // The typo class this repo hit for real: kylxsign instead of klyxsign.
-        var files = fileListRecursive("KlyxSign") + fileListRecursive("Platform")
+        var files = fileListRecursive("KlyxSign") + fileListRecursive("Packages") + fileListRecursive("Platform")
         files += ["project.yml", "Config/Info.plist", "Config/KlyxSign.entitlements"]
         for file in files {
             let source = (try? read(file)) ?? ""

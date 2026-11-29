@@ -7,6 +7,30 @@ refuses an unexpected upstream shape rather than partly applying semantics.
 
 def apply(replace):
     changes = [
+        ("AppState.swift",
+         '''import UserNotifications
+import Foundation
+import Security''',
+         '''import UserNotifications
+import Foundation
+import KlyxShared
+import Security'''),
+        ("AppleID.swift",
+         '''import Foundation
+import Security
+import SwiftUI''',
+         '''import Foundation
+import KlyxShared
+import Security
+import SwiftUI'''),
+        ("AppleIDViews.swift",
+         '''import SwiftUI
+
+// MARK: - Apple ID sign-in''',
+         '''import KlyxShared
+import SwiftUI
+
+// MARK: - Apple ID sign-in'''),
         ("Services.swift",
          '''    static func set(_ value: String, for key: String) {''',
          '''    @discardableResult

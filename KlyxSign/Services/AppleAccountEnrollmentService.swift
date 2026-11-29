@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 @MainActor
 final class AppleAccountEnrollmentService: AppleAccountPort {

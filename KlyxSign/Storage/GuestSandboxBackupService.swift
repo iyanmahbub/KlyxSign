@@ -16,6 +16,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 @MainActor
 final class GuestSandboxBackupService: GuestContainerPort, ObservableObject {
@@ -82,7 +83,7 @@ final class GuestSandboxBackupService: GuestContainerPort, ObservableObject {
                              toGuestID guestID: String) async throws -> GuestSandboxRestoreReport {
         let target = try targetResolver(guestID)
         let workRoot = workDirectory
-        let stagedArchive = try SecurityScopedInboxCopy.copy(from: archiveURL, into: workRoot)
+        let stagedArchive = try await SecurityScopedInboxCopy.copyAsync(from: archiveURL, into: workRoot)
         defer { try? FileManager.default.removeItem(at: stagedArchive) }
 
         isWorking = true

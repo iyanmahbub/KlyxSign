@@ -24,6 +24,7 @@
 //  record the legacy SpringBoard path writes.
 
 import Foundation
+import KlyxShared
 import UIKit
 
 @MainActor

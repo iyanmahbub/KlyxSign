@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 @MainActor
 final class AppRefreshService: AppRefreshPort, ObservableObject {
@@ -124,7 +125,7 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
         }
 
         let recipe = resolvedRecipe(for: existingApp)
-        let stagedOriginal = try prepareOriginalSource(
+        let stagedOriginal = try await prepareOriginalSource(
             existingApp: existingApp,
             recipe: recipe,
             suppliedIPA: suppliedIPA
@@ -245,10 +246,10 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
         existingApp: SignedApp,
         recipe: SavedAppSigningRecipe,
         suppliedIPA: URL?
-    ) throws -> StagedOriginal {
+    ) async throws -> StagedOriginal {
         if let suppliedIPA {
             let tempDir = KlyxPaths.work.appendingPathComponent("supplied-\(UUID().uuidString)", isDirectory: true)
-            let localCopy = try SecurityScopedInboxCopy.copy(from: suppliedIPA, into: tempDir)
+            let localCopy = try await SecurityScopedInboxCopy.copyAsync(from: suppliedIPA, into: tempDir)
             return StagedOriginal(url: localCopy, suppliedCopy: localCopy, temporaryDirectory: tempDir)
         }
 

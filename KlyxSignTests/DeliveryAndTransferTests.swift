@@ -6,6 +6,7 @@
 //  RFC 7233 Range streaming, manifest generation, and the token-protected
 //  multi-file LAN/WebDAV transfer server.
 
+import KlyxShared
 import XCTest
 @testable import KlyxSign
 

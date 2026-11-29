@@ -24,6 +24,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 /// Deep-link routing. Lives in `App/` because it is composition: it decides which tab or
 /// job a URL maps to. It used to sit in `Shared/`, the one folder the ports are supposed
