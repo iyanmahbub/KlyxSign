@@ -531,8 +531,8 @@ enum Installer {
         server.clearLog()
         server.note(service != nil ? "Manifest from \(service!.host ?? "service"), IPA over \(server.httpBase)" : "Manifest from local HTTPS server")
         let enc = manifest.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=?"))) ?? manifest
-        guard let u = URL(string: "itms-services://?action=download-manifest&url=\(enc)") else { return false }
-        await UIApplication.shared.open(u)
+        guard let u = URL(string: "itms-services://?action=download-manifest&url=\(enc)") else { throw SayoError("Cannot construct the install URL") }
+        guard await UIApplication.shared.open(u) else { throw SayoError("iOS refused the install request") }
         return false
     }
 

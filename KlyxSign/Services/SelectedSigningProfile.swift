@@ -8,6 +8,7 @@ struct ArchiveSigningContext {
     let identity: Identity
     let profile: Data
     let bundleID: String
+    let localProvision: Bool
     let compression: Int32
 }
 
@@ -18,6 +19,11 @@ struct ProfileTarget {
     let needsPush: Bool
 
     func validate(profile: [String: Any], leaf: Data, team: String, now: Date = Date()) throws {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
+        guard !bundleID.isEmpty, bundleID.utf8.count <= 255,
+              bundleID.components(separatedBy: ".").allSatisfy({ !$0.isEmpty && allowed.isSuperset(of: CharacterSet(charactersIn: $0)) }) else {
+            throw SayoError("Invalid application bundle identifier.")
+        }
         guard let created = profile["CreationDate"] as? Date, created <= now,
               let expires = profile["ExpirationDate"] as? Date, now < expires else {
             throw SayoError("The provisioning profile is not currently valid.")
@@ -91,8 +97,8 @@ struct SelectedSigningProfile {
         guard let plist = SayoCore.profilePlist(profile) else { throw SayoError("Cannot read the selected provisioning profile.") }
         let target = ProfileTarget(bundleID: bundleID, udid: settings.udid.trimmingCharacters(in: .whitespacesAndNewlines), needsPush: app.hasPush)
         try target.validate(profile: plist, leaf: identity.certificate, team: identity.details.team)
-        guard bundleID != Bundle.main.bundleIdentifier, bundleID.utf8.count < 400 else { throw SayoError("Unsupported target bundle identifier.") }
+        guard bundleID.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "") != .orderedSame else { throw SayoError("Unsupported target bundle identifier.") }
         return ArchiveSigningContext(certificate: cert, identity: identity, profile: profile, bundleID: bundleID,
-                                     compression: Int32(settings.compressionLevel))
+                                     localProvision: plist["LocalProvision"] as? Bool == true, compression: Int32(settings.compressionLevel))
     }
 }

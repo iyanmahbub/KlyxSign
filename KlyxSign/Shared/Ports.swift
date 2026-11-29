@@ -222,6 +222,7 @@ struct SignedIPAArtifact {
     let certificateID: UUID
     let certificateName: String
     let viaAppleID: Bool
+    let localProvision: Bool
 }
 
 @MainActor

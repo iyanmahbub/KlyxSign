@@ -109,12 +109,7 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         defer { try? FileManager.default.removeItem(at: work) }
         try SayoCore.unzip(ipa, to: work)
 
-        let payload = work.appendingPathComponent("Payload", isDirectory: true)
-        guard let appBundle = (try? FileManager.default.contentsOfDirectory(at: payload,
-                                                                          includingPropertiesForKeys: nil))?
-            .first(where: { $0.pathExtension == "app" }) else {
-            throw ContainerError.importFailed("The IPA has no Payload/*.app inside it.")
-        }
+        let appBundle = try SmartInstallRouter.rootApp(in: work)
         return try register(appBundle: appBundle)
     }
 

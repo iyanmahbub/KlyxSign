@@ -35,6 +35,8 @@ jobs:
   release:
     name: Build & publish
     runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,7 +75,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install verification dependencies
-        run: python3 -m pip install pillow cryptography
+        run: python3 -m pip install pillow numpy cryptography
 
       - name: Verify repository
         run: make verify

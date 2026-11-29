@@ -50,8 +50,11 @@ struct RoutedArchive {
             throw SayoError("Missing or invalid executable name in \(bundle.lastPathComponent).")
         }
         let binary = bundle.appendingPathComponent(exe)
-        guard try binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true,
-              !AppState.isEncrypted(binary) else { throw SayoError("Missing or encrypted application code is not supported.") }
+        guard try binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw SayoError("Expected an executable file in \(bundle.lastPathComponent).")
+        }
+        // Encryption/load-command checks belong to macho_sign; don't call the
+        // library UI's best-effort recursive fat-header preview on untrusted input.
     }
 
     /// Re-open the packed output, not the mutable sign directory. A structural

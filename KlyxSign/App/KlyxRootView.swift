@@ -23,26 +23,36 @@ final class KlyxWorkspace: ObservableObject {
     @Published var routerError: String?
     /// Live text shown in the transfer panel.
     @Published var transferURL: URL?
+    private var inspecting = false
     private init() {}
 
     /// Runs the router on an IPA and surfaces the result as a sheet.
     func evaluate(_ ipa: URL, requireTunnel: Bool = false) {
-        routerError = nil
-        decision = nil
-        do {
-            let plan = try SmartInstallRouter.plan(for: ipa)
-            decision = RouteDecision(mode: plan.mode == .container ? .container : .springboard,
-                                     ipa: ipa,
-                                     requireTunnel: requireTunnel,
-                                     displayName: plan.displayName,
-                                     bundleID: plan.bundleID,
-                                     version: plan.version,
-                                     hasPush: plan.hasPush,
-                                     hasExtensions: plan.hasExtensions,
-                                     reasons: plan.reasons)
-            tab = plan.mode == .container ? .containers : .library
-        } catch {
-            routerError = error.localizedDescription
+        guard !inspecting, decision == nil else {
+            routerError = "Finish reviewing the current IPA before opening another."
+            return
+        }
+        inspecting = true
+        Task {
+            defer { inspecting = false }
+            routerError = nil
+            do {
+                let plan = try await Task.detached(priority: .userInitiated) {
+                        try SmartInstallRouter.plan(for: ipa)
+                    }.value
+                decision = RouteDecision(mode: plan.mode == .container ? .container : .springboard,
+                                         ipa: ipa,
+                                         requireTunnel: requireTunnel,
+                                         displayName: plan.displayName,
+                                         bundleID: plan.bundleID,
+                                         version: plan.version,
+                                         hasPush: plan.hasPush,
+                                         hasExtensions: plan.hasExtensions,
+                                         reasons: plan.reasons)
+                tab = plan.mode == .container ? .containers : .library
+            } catch {
+                routerError = error.localizedDescription
+            }
         }
     }
 }

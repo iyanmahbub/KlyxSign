@@ -78,6 +78,7 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         case unsupportedKDF(UInt8)
         case truncated
         case wrongPasswordOrCorrupt
+        case randomUnavailable
         case outsideLimits
         case emptyPassword
         case nothingToExport
@@ -94,6 +95,8 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
                 return "The archive is incomplete. It was probably cut off while copying."
             case .wrongPasswordOrCorrupt:
                 return "Wrong password, or the archive has been modified since it was written."
+            case .randomUnavailable:
+                return "Secure randomness is unavailable; no backup was written."
             case .outsideLimits:
                 return "The backup exceeds this reader’s size, version or work limits."
             case .emptyPassword:
@@ -357,7 +360,7 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
     static func randomBytes(_ count: Int) throws -> Data {
         var bytes = [UInt8](repeating: 0, count: count)
         let status = SecRandomCopyBytes(kSecRandomDefault, count, &bytes)
-        guard status == errSecSuccess else { throw SayoError("Cannot obtain secure randomness for the backup.") }
+        guard status == errSecSuccess else { throw VaultError.randomUnavailable }
         return Data(bytes)
     }
 

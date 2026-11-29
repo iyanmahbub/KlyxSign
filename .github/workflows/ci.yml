@@ -19,6 +19,24 @@ concurrency:
 
 jobs:
 
+  signer-output:
+    name: Sign and verify app + framework (host only)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install fixture toolchain
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y clang lld zlib1g-dev
+          python3 -m pip install cryptography
+      - name: Verify generated ARM64 IPA, including negative control
+        run: |
+          set -o pipefail
+          if ! python3 Tools/test-signing-core.py 2>&1 | tee "$RUNNER_TEMP/signer.log"; then
+            tail -24 "$RUNNER_TEMP/signer.log" | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+      - run: python3 Tools/klyx-vault-vector.py
+
   transport-abi:
     name: Rust transport ABI (host only)
     runs-on: ubuntu-latest
@@ -535,12 +553,6 @@ jobs:
               raise SystemExit(1)
           print(f'{len(claimed)} Swift files are all claimed by a target')
           PY
-
-      - name: Exercise real C signing and verify the synthetic IPA independently
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y clang lld zlib1g-dev
-          python3 Tools/test-signing-core.py
-          python3 Tools/klyx-vault-vector.py
 
       - name: SwiftLint
         run: |

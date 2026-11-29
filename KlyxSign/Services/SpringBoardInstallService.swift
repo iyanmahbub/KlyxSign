@@ -54,10 +54,6 @@ final class SpringBoardInstallService {
                                size: size,
                                tweaks: [],
                                viaAppleID: viaAppleID)
-        let requiresPairingTunnel = requireTunnel || Installer.usesPairing(record, state: state)
-        guard !requiresPairingTunnel || device?.isTunnelAvailable == true else {
-            throw DeviceInstallError.unavailable
-        }
         state.signed.insert(record, at: 0)
         state.save()
 
@@ -67,7 +63,10 @@ final class SpringBoardInstallService {
             AppState.remindBeforeExpiry(record)
         }
 
-        if requiresPairingTunnel {
+        // Profile type, not the enrollment method: an imported P12 can also
+        // have a free (LocalProvision) profile. Never silently try OTA for it.
+        let requiresPairing = requireTunnel || artifact.localProvision || Installer.usesPairing(record, state: state)
+        if requiresPairing {
             guard let device else { throw DeviceInstallError.unavailable }
             try await device.install(signedIPA: ipa, progress: progress)
             return "The device installation service reported completion. Check the Home Screen and launch the app."

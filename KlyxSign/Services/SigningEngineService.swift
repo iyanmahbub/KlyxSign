@@ -74,6 +74,7 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
         let url = KlyxPaths.signed.appendingPathComponent(job.uuidString + ".ipa")
         try fm.moveItem(at: staged, to: url)
         return SignedIPAArtifact(url: url, metadata: metadata, certificateID: context.certificate.id,
-                                 certificateName: context.certificate.nickname, viaAppleID: context.certificate.fromAppleID)
+                                 certificateName: context.certificate.nickname, viaAppleID: context.certificate.fromAppleID,
+                                 localProvision: context.localProvision)
     }
 }

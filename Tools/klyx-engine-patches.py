@@ -1189,6 +1189,13 @@ def main() -> int:
                  SAYO_H_OLD, SAYO_H_NEW,
                  "declare sayo_sign_macho_file")]))
 
+    # UIApplication.open returns a Bool. A false result is not an OTA request.
+    installer = "Engines/KlyxSignerUI/Sources/Installer.swift"
+    actions.append(("report refused OTA requests", replace(installer,
+        'else { return false }\n        await UIApplication.shared.open(u)\n        return false',
+        'else { throw SayoError("Cannot construct the install URL") }\n        guard await UIApplication.shared.open(u) else { throw SayoError("iOS refused the install request") }\n        return false',
+        "distinguish OTA dispatch failure from user confirmation")))
+
     actions.append(("LCUtils.m loadStore",) + tuple(
         [replace("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.m",
                  LCUTILS_LOAD_OLD, LCUTILS_LOAD_NEW,
