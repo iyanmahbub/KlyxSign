@@ -45,12 +45,6 @@ disabled_rules:
 # ---------------------------------------------------------------------------
 # Thresholds
 # ---------------------------------------------------------------------------
-line_length:
-  warning: 140
-  error: 200
-  ignores_comments: true
-  ignores_urls: true
-
 file_length:
   warning: 500
   error: 900
