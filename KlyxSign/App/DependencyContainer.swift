@@ -37,9 +37,9 @@ final class DependencyContainer: ObservableObject {
     /// so previews and tests can bind their own without touching the engines.
     let lens: IPAInspecting
 
-    /// On-device install through the pairing tunnel (`klyxsign://install?...&tunnel=1`).
-    /// Optional because it needs a pairing file to be useful and the tunnel is an
-    /// engine facility: a preview or a test builds the container without one.
+    /// Optional pairing-tunnel adapter for `klyxsign://install?...&tunnel=1`.
+    /// Availability is separately reported by the port; a preview or test may omit it,
+    /// and the default production build includes only failure stubs for the tunnel API.
     let deviceInstall: DeviceInstallPort?
 
     /// Concrete, because `ContainerRuntimeService` needs the launch-bookkeeping half that

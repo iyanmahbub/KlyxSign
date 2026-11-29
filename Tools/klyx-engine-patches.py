@@ -40,6 +40,16 @@ Patches (all verified against the pinned tree):
                LiveContainerSwiftUI.framework is absent: KlyxSign compiles the UI
                into the main binary, so control returns to the host entry point.
 
+  zip.c          Rejects unsafe, duplicate and ASCII case-alias paths, symlinks and
+               special files; bounds archive, central-directory, entry-count and
+               expanded-size budgets; verifies
+               local/central names, actual deflate output and CRC before accepting
+               extracted files. The regular ZIP reader remains the implementation.
+
+  unarchive.m    Restricts the separate LiveContainer picker to ZIP; preflights paths,
+               entry types/count/size, repeats checks during extraction, applies
+               libarchive's secure path flags and propagates write/copy failures.
+
 Run from klyx-prepare.sh; also runnable directly (`python3 Tools/klyx-engine-patches.py`).
 """
 
@@ -65,6 +75,9 @@ def replace(rel: str, old: str, new: str, why: str) -> str:
     path = os.path.join(ROOT, rel)
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
+    # Upstream contains whitespace-only spacer lines; normalize them before matching
+    # so generated source stays diff-clean and anchors are stable across vendoring.
+    text = "\n".join(line.rstrip() for line in text.splitlines()) + "\n"
     if new in text:
         return "ok"
     if old in text:
@@ -330,6 +343,780 @@ LCBOOT_TAIL_NEW = """\
     NSCAssert(LiveContainerSwiftUIHandle, @"%s", dlerror());
 """
 
+# ---------------------------------------------------------------------------
+# zip.c — bound hostile IPA extraction and forbid filesystem symlinks
+# ---------------------------------------------------------------------------
+
+ZIP_LIMITS_OLD = "#define CHUNK 262144\n"
+ZIP_LIMITS_NEW = """\
+#define CHUNK 262144
+/* KlyxSign accepts untrusted IPA files. Keep expansion and metadata bounded. */
+#define KLYX_MAX_ARCHIVE_BYTES (2ULL * 1024 * 1024 * 1024)
+#define KLYX_MAX_CENTRAL_DIRECTORY_BYTES (64ULL * 1024 * 1024)
+#define KLYX_MAX_ZIP_ENTRIES 100000ULL
+#define KLYX_MAX_ENTRY_BYTES (512ULL * 1024 * 1024)
+#define KLYX_MAX_TOTAL_BYTES (1024ULL * 1024 * 1024)
+"""
+
+ZIP_SAFE_NAME_OLD = """\
+static int safe_name(const char *n) {
+    if (!*n || n[0] == '/') return 0;
+    const char *p = n;
+    while (*p) {
+        const char *s = strchr(p, '/');
+        size_t len = s ? (size_t)(s - p) : strlen(p);
+        if (len == 2 && p[0] == '.' && p[1] == '.') return 0;
+        if (!s) break;
+        p = s + 1;
+    }
+    return 1;
+}
+"""
+
+ZIP_SAFE_NAME_NEW = """\
+static int safe_name(const char *n) {
+    if (!*n || n[0] == '/' || n[0] == '\\\\' || strchr(n, '\\\\')) return 0;
+    const char *p = n;
+    while (*p) {
+        const char *s = strchr(p, '/');
+        size_t len = s ? (size_t)(s - p) : strlen(p);
+        /* Permit one final empty component for directory names ending in '/'. */
+        if (!len && s) return 0;
+        if ((len == 1 && p[0] == '.') || (len == 2 && p[0] == '.' && p[1] == '.')) return 0;
+        if (!s) break;
+        p = s + 1;
+    }
+    return 1;
+}
+"""
+
+ZIP_FSIZE_OLD = """\
+    fseeko(f, 0, SEEK_END);
+    off_t fsize = ftello(f);
+    size_t tail = fsize < 65557 + 20 ? (size_t)fsize : 65557 + 20;
+"""
+ZIP_FSIZE_NEW = """\
+    if (fseeko(f, 0, SEEK_END)) { fclose(f); sayo_set_error("cannot seek archive"); return -1; }
+    off_t fsize = ftello(f);
+    if (fsize < 22 || (uint64_t)fsize > KLYX_MAX_ARCHIVE_BYTES) {
+        fclose(f); sayo_set_error("archive size is invalid or exceeds the 2 GiB limit"); return -1;
+    }
+    size_t tail = fsize < 65557 + 20 ? (size_t)fsize : 65557 + 20;
+"""
+
+ZIP_TAIL_ALLOC_OLD = "uint8_t *t = malloc(tail);\n"
+ZIP_TAIL_ALLOC_NEW = "uint8_t *t = malloc(tail);\n    if (!t) { fclose(f); sayo_set_error(\"out of memory reading zip tail\"); return -1; }\n"
+
+ZIP_EOCD_OLD = """\
+    if (eocd < 0) { free(t); fclose(f); sayo_set_error("not a zip file"); return -1; }
+"""
+ZIP_EOCD_NEW = """\
+    if (eocd < 0) { free(t); fclose(f); sayo_set_error("not a zip file"); return -1; }
+    if ((size_t)eocd + 22 > tail
+        || r16(t + eocd + 20) != tail - ((size_t)eocd + 22)
+        || r16(t + eocd + 4) != 0 || r16(t + eocd + 6) != 0
+        || r16(t + eocd + 8) != r16(t + eocd + 10)) {
+        free(t); fclose(f); sayo_set_error("multi-disk or malformed zip archive"); return -1;
+    }
+"""
+
+ZIP_BOUNDS_OLD = """\
+    free(t);
+    if (cd_off + cd_size > (uint64_t)fsize) { fclose(f); sayo_set_error("corrupt zip directory"); return -1; }
+    uint8_t *cd = malloc(cd_size + 1);
+"""
+ZIP_BOUNDS_NEW = """\
+    free(t);
+    if (entries > KLYX_MAX_ZIP_ENTRIES || cd_size > KLYX_MAX_CENTRAL_DIRECTORY_BYTES
+        || cd_size > SIZE_MAX - 1 || cd_off > (uint64_t)fsize
+        || cd_size > (uint64_t)fsize - cd_off) {
+        fclose(f); sayo_set_error("zip directory exceeds safety limits or is corrupt"); return -1;
+    }
+    uint8_t *cd = malloc((size_t)cd_size + 1);
+    if (!cd) { fclose(f); sayo_set_error("out of memory reading zip directory"); return -1; }
+"""
+
+ZIP_OUTPUT_ALLOC_OLD = """\
+    mkdirs(dest_dir);
+    uint8_t *in = malloc(CHUNK), *out = malloc(CHUNK);
+    size_t pos = 0;
+"""
+ZIP_OUTPUT_ALLOC_NEW = """\
+    if (mkdirs(dest_dir)) { free(cd); fclose(f); return -1; }
+    uint8_t *in = malloc(CHUNK), *out = malloc(CHUNK);
+    if (!in || !out) {
+        free(in); free(out); free(cd); fclose(f);
+        sayo_set_error("out of memory preparing archive extraction"); return -1;
+    }
+    size_t pos = 0;
+"""
+
+ZIP_COUNTERS_OLD = """\
+    size_t pos = 0;
+    int rc = 0;
+    for (uint64_t e = 0; e < entries && rc == 0; e++) {
+"""
+ZIP_COUNTERS_NEW = """\
+    size_t pos = 0;
+    uint64_t total_declared = 0;
+    uint64_t total_written = 0;
+    int rc = 0;
+    size_t path_capacity = 2;
+    while (path_capacity < entries * 2) path_capacity <<= 1;
+    char **seen_paths = calloc(path_capacity, sizeof *seen_paths);
+    if (!seen_paths) {
+        free(in); free(out); free(cd); fclose(f);
+        sayo_set_error("out of memory tracking archive paths"); return -1;
+    }
+    for (uint64_t e = 0; e < entries && rc == 0; e++) {
+"""
+
+ZIP_NAME_SIZE_OLD = """\
+        char name[4096];
+        size_t nl = nlen < sizeof name - 1 ? nlen : sizeof name - 1;
+        memcpy(name, h + 46, nl);
+        name[nl] = 0;
+"""
+ZIP_NAME_SIZE_NEW = """\
+        char name[4096];
+        if (!nlen || nlen >= sizeof name || memchr(h + 46, 0, nlen)) {
+            rc = -1; sayo_set_error("invalid or overlong zip path"); break;
+        }
+        size_t nl = nlen;
+        memcpy(name, h + 46, nl);
+        name[nl] = 0;
+"""
+
+ZIP_EXTRA_OLD = """\
+        while (x + 4 <= xe) {
+            uint16_t id = r16(x), sz = r16(x + 2);
+            if (id == 1) {
+                uint8_t *q = x + 4;
+                if (usize == 0xffffffff && q + 8 <= x + 4 + sz) { usize = r64(q); q += 8; }
+                if (csize == 0xffffffff && q + 8 <= x + 4 + sz) { csize = r64(q); q += 8; }
+                if (loff == 0xffffffff && q + 8 <= x + 4 + sz) { loff = r64(q); q += 8; }
+            }
+            x += 4 + sz;
+        }
+"""
+ZIP_EXTRA_NEW = """\
+        while (x + 4 <= xe) {
+            uint16_t id = r16(x), sz = r16(x + 2);
+            if ((size_t)(xe - (x + 4)) < sz) { rc = -1; sayo_set_error("corrupt zip extra field"); break; }
+            if (id == 1) {
+                uint8_t *q = x + 4;
+                uint8_t *extra_end = q + sz;
+                if (usize == 0xffffffff) {
+                    if ((size_t)(extra_end - q) < 8) { rc = -1; break; }
+                    usize = r64(q); q += 8;
+                }
+                if (csize == 0xffffffff) {
+                    if ((size_t)(extra_end - q) < 8) { rc = -1; break; }
+                    csize = r64(q); q += 8;
+                }
+                if (loff == 0xffffffff) {
+                    if ((size_t)(extra_end - q) < 8) { rc = -1; break; }
+                    loff = r64(q);
+                }
+            }
+            x += 4 + sz;
+        }
+        if (rc) break;
+"""
+
+ZIP_ENTRY_GUARDS_OLD = """\
+        pos += 46 + nlen + xlen + clen;
+        if (progress && (e % 32 == 0)) progress(ctx, (double)e / (double)entries, "unzip");
+        if (!strncmp(name, "__MACOSX/", 9)) continue;
+        if (!safe_name(name)) continue;
+"""
+ZIP_ENTRY_GUARDS_NEW = """\
+        pos += 46 + nlen + xlen + clen;
+        if (progress && (e % 32 == 0)) progress(ctx, (double)e / (double)entries, "unzip");
+        uint32_t mode = ext >> 16;
+        uint32_t file_type = mode & 0170000;
+        if (!safe_name(name)) { rc = -1; sayo_set_error("unsafe zip path"); break; }
+        int path_status = klyx_remember_zip_path(seen_paths, path_capacity, name,
+            file_type == 0040000 || (nl && name[nl - 1] == '/'));
+        if (path_status <= 0) {
+            rc = -1;
+            sayo_set_error(path_status == 0 ? "duplicate or case-colliding zip path" : "could not track zip paths");
+            break;
+        }
+        if (file_type == 0120000) { rc = -1; sayo_set_error("zip symlink entries are not allowed"); break; }
+        if (file_type && file_type != 0100000 && file_type != 0040000) {
+            rc = -1; sayo_set_error("special filesystem entries are not allowed"); break;
+        }
+        if (usize > KLYX_MAX_ENTRY_BYTES || usize > KLYX_MAX_TOTAL_BYTES - total_declared) {
+            rc = -1; sayo_set_error("archive expanded size exceeds safety limits"); break;
+        }
+        total_declared += usize;
+        if (!strncmp(name, "__MACOSX/", 9)) continue;
+"""
+
+ZIP_DIR_GUARD_OLD = """\
+        if (nl && name[nl - 1] == '/') { mkdirs(full); continue; }
+        uint8_t lh[30];
+"""
+ZIP_DIR_GUARD_NEW = """\
+        if (nl && name[nl - 1] == '/') {
+            if (usize || csize || mkdirs(full)) { rc = -1; sayo_set_error("invalid zip directory entry"); }
+            continue;
+        }
+        if (method == 0 && csize != usize) { rc = -1; sayo_set_error("stored zip entry has inconsistent sizes"); break; }
+        uint64_t entry_written = 0;
+        uLong entry_crc = crc32(0L, Z_NULL, 0);
+        uint8_t lh[30];
+        if (loff > (uint64_t)fsize || (uint64_t)fsize - loff < 30
+            || fseeko(f, (off_t)loff, SEEK_SET)
+            || fread(lh, 1, 30, f) != 30 || r32(lh) != 0x04034b50) {
+            rc = -1; sayo_set_error("bad local header for %s", name); break;
+        }
+        uint16_t local_name_len = r16(lh + 26), local_extra_len = r16(lh + 28);
+        uint64_t data_off = loff + 30 + (uint64_t)local_name_len + local_extra_len;
+        char local_name[4096];
+        if (local_name_len != nlen || data_off > (uint64_t)fsize
+            || csize > (uint64_t)fsize - data_off || data_off + csize > cd_off
+            || r16(lh + 6) != r16(h + 8) || r16(lh + 8) != method || (r16(h + 8) & 0x41)
+            || fread(local_name, 1, local_name_len, f) != local_name_len
+            || memcmp(local_name, h + 46, nlen) || fseeko(f, (off_t)data_off, SEEK_SET)) {
+            rc = -1; sayo_set_error("local and central zip headers disagree for %s", name); break;
+        }
+"""
+
+ZIP_LINK_SETUP_OLD = """\
+        parent_dirs(full);
+        uint32_t mode = ext >> 16;
+        bool link = (mode & 0170000) == 0120000;
+        sayo_buf linkbuf;
+        sayo_buf_init(&linkbuf);
+        FILE *o = NULL;
+        if (!link) {
+            unlink(full);
+            o = fopen(full, "wb");
+            if (!o) { rc = -1; sayo_set_error("cannot create %s", full); break; }
+        }
+"""
+ZIP_LINK_SETUP_NEW = """\
+        if (parent_dirs(full)) { rc = -1; break; }
+        unlink(full);
+        FILE *o = fopen(full, "wb");
+        if (!o) { rc = -1; sayo_set_error("cannot create %s", full); break; }
+"""
+
+ZIP_STORED_OLD = """\
+                if (fread(in, 1, n, f) != n) { rc = -1; sayo_set_error("truncated zip"); break; }
+                if (link) sayo_buf_append(&linkbuf, in, n);
+                else if (fwrite(in, 1, n, o) != n) { rc = -1; sayo_set_error("write failed (disk full?)"); break; }
+                left -= n;
+"""
+ZIP_STORED_NEW = """\
+                if (fread(in, 1, n, f) != n) { rc = -1; sayo_set_error("truncated zip"); break; }
+                if ((uint64_t)n > usize - entry_written || (uint64_t)n > KLYX_MAX_TOTAL_BYTES - total_written) {
+                    rc = -1; sayo_set_error("zip entry expands beyond declared or allowed size"); break;
+                }
+                if (fwrite(in, 1, n, o) != n) { rc = -1; sayo_set_error("write failed (disk full?)"); break; }
+                entry_crc = crc32(entry_crc, in, (uInt)n);
+                entry_written += n;
+                total_written += n;
+                left -= n;
+"""
+
+ZIP_INFLATE_INIT_OLD = """\
+            memset(&zs, 0, sizeof zs);
+            inflateInit2(&zs, -MAX_WBITS);
+            int zr = Z_OK;
+"""
+ZIP_INFLATE_INIT_NEW = """\
+            memset(&zs, 0, sizeof zs);
+            if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) {
+                rc = -1; sayo_set_error("cannot initialize zip decompressor"); break;
+            }
+            int zr = Z_OK;
+"""
+
+ZIP_DEFLATE_OLD = """\
+                size_t got = CHUNK - zs.avail_out;
+                if (link) sayo_buf_append(&linkbuf, out, got);
+                else if (got && fwrite(out, 1, got, o) != got) { rc = -1; sayo_set_error("write failed (disk full?)"); break; }
+            }
+            inflateEnd(&zs);
+"""
+ZIP_DEFLATE_NEW = """\
+                uInt avail_before = zs.avail_in;
+                zr = inflate(&zs, Z_NO_FLUSH);
+                if (zr != Z_OK && zr != Z_STREAM_END && zr != Z_BUF_ERROR) { rc = -1; sayo_set_error("inflate error in %s", name); break; }
+                size_t got = CHUNK - zs.avail_out;
+                if (zr == Z_BUF_ERROR && got == 0 && zs.avail_in == avail_before) {
+                    rc = -1; sayo_set_error("deflate stream made no progress in %s", name); break;
+                }
+                if ((uint64_t)got > usize - entry_written || (uint64_t)got > KLYX_MAX_TOTAL_BYTES - total_written) {
+                    rc = -1; sayo_set_error("zip entry expands beyond declared or allowed size"); break;
+                }
+                if (got && fwrite(out, 1, got, o) != got) { rc = -1; sayo_set_error("write failed (disk full?)"); break; }
+                entry_crc = crc32(entry_crc, out, (uInt)got);
+                entry_written += got;
+                total_written += got;
+            }
+            if (zr == Z_STREAM_END && (left || zs.avail_in)) { rc = -1; sayo_set_error("trailing compressed data in zip entry"); }
+            inflateEnd(&zs);
+"""
+
+ZIP_LINK_FINISH_OLD = """\
+        (void)usize;
+        if (o) fclose(o);
+        if (link && rc == 0) {
+            sayo_buf_byte(&linkbuf, 0);
+            unlink(full);
+            if (symlink((char *)linkbuf.data, full)) { rc = -1; sayo_set_error("symlink failed %s", full); }
+        } else if (rc == 0 && mode) {
+            chmod(full, (mode & 0777) | 0600);
+        }
+        sayo_buf_free(&linkbuf);
+"""
+ZIP_LINK_FINISH_NEW = """\
+        if (o && fclose(o) && rc == 0) { rc = -1; sayo_set_error("could not close extracted file"); }
+        if (rc == 0 && (entry_written != usize || (uint32_t)entry_crc != r32(h + 16))) {
+            rc = -1; sayo_set_error("zip size or CRC validation failed for %s", name);
+        }
+        if (rc == 0 && mode) chmod(full, (mode & 0777) | 0600);
+"""
+
+
+
+# ---------------------------------------------------------------------------
+# LiveContainer unarchive.m — validate paths/links/limits before libarchive writes
+# ---------------------------------------------------------------------------
+
+UNARCHIVE_HELPER_OLD = """\
+#include "archive_entry.h"
+"""
+UNARCHIVE_HELPER_NEW = """\
+#include "archive_entry.h"
+#include <stdint.h>
+#include <string.h>
+
+#define KLYX_UNARCHIVE_MAX_ENTRIES 100000ULL
+#define KLYX_UNARCHIVE_MAX_ENTRY_BYTES (512ULL * 1024 * 1024)
+#define KLYX_UNARCHIVE_MAX_TOTAL_BYTES (1024ULL * 1024 * 1024)
+#define KLYX_UNARCHIVE_MAX_PATH_BYTES (32ULL * 1024 * 1024)
+
+static int klyx_safe_archive_path(const char *path)
+{
+    if (!path || !*path || path[0] == '/' || strchr(path, '\\\\')) return 0;
+    if (strlen(path) > 4096) return 0;
+    const char *part = path;
+    while (*part) {
+        const char *slash = strchr(part, '/');
+        size_t length = slash ? (size_t)(slash - part) : strlen(part);
+        if ((!length && slash) || (length == 1 && part[0] == '.')
+            || (length == 2 && part[0] == '.' && part[1] == '.')) return 0;
+        if (!slash) break;
+        part = slash + 1;
+    }
+    return 1;
+}
+"""
+
+UNARCHIVE_FORMAT_OLD = "archive_read_support_format_all(a);"
+UNARCHIVE_FORMAT_NEW = "archive_read_support_format_zip(a);"
+UNARCHIVE_FILTER_OLD = "archive_read_support_filter_all(a);"
+UNARCHIVE_FILTER_NEW = "archive_read_support_filter_none(a);"
+
+UNARCHIVE_FLAGS_OLD = """\
+    flags |= ARCHIVE_EXTRACT_FFLAGS;
+"""
+UNARCHIVE_FLAGS_NEW = """\
+    flags |= ARCHIVE_EXTRACT_FFLAGS;
+    flags |= ARCHIVE_EXTRACT_SECURE_SYMLINKS;
+    flags |= ARCHIVE_EXTRACT_SECURE_NODOTDOT;
+    flags |= ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS;
+    flags |= ARCHIVE_EXTRACT_SAFE_WRITES;
+"""
+
+UNARCHIVE_FIRST_PASS_OLD = """\
+    while ((r = archive_read_next_header(a, &entry)) != ARCHIVE_EOF) {
+        if (r < ARCHIVE_OK)
+            fprintf(stderr, "%s\\n", archive_error_string(a));
+        if (r < ARCHIVE_WARN) {
+            archive_read_close(a);
+            archive_read_free(a);
+            return 1;
+        }
+        progress.totalUnitCount += archive_entry_size(entry);
+    }
+"""
+UNARCHIVE_FIRST_PASS_NEW = """\
+    uint64_t entries = 0;
+    uint64_t expanded = 0;
+    NSMutableSet<NSString *> *seenPaths = [NSMutableSet set];
+    uint64_t tracked_path_bytes = 0;
+    while ((r = archive_read_next_header(a, &entry)) != ARCHIVE_EOF) {
+        if (r < ARCHIVE_OK)
+            fprintf(stderr, "%s\\n", archive_error_string(a));
+        if (r < ARCHIVE_WARN) {
+            archive_read_close(a);
+            archive_read_free(a);
+            return 1;
+        }
+        const char *entry_path = archive_entry_pathname(entry);
+        la_int64_t entry_size = archive_entry_size(entry);
+        mode_t file_type = archive_entry_filetype(entry);
+        if (++entries > KLYX_UNARCHIVE_MAX_ENTRIES
+            || !klyx_safe_archive_path(entry_path)
+            || archive_entry_symlink(entry) || archive_entry_hardlink(entry)
+            || (file_type != AE_IFREG && file_type != AE_IFDIR)
+            || entry_size < 0 || (uint64_t)entry_size > KLYX_UNARCHIVE_MAX_ENTRY_BYTES
+            || (uint64_t)entry_size > KLYX_UNARCHIVE_MAX_TOTAL_BYTES - expanded) {
+            archive_read_close(a);
+            archive_read_free(a);
+            return 1;
+        }
+        size_t path_length = strlen(entry_path);
+        if (path_length > KLYX_UNARCHIVE_MAX_PATH_BYTES - tracked_path_bytes) {
+            archive_read_close(a);
+            archive_read_free(a);
+            return 1;
+        }
+        tracked_path_bytes += path_length;
+        NSString *normalizedPath = [[NSString stringWithUTF8String:entry_path] lowercaseString];
+        if (!normalizedPath) {
+            archive_read_close(a);
+            archive_read_free(a);
+            return 1;
+        }
+        if ([normalizedPath hasSuffix:@"/"])
+            normalizedPath = [normalizedPath substringToIndex:normalizedPath.length - 1];
+        if ([seenPaths containsObject:normalizedPath]) {
+            archive_read_close(a);
+            archive_read_free(a);
+            return 1;
+        }
+        [seenPaths addObject:normalizedPath];
+        expanded += (uint64_t)entry_size;
+        progress.totalUnitCount += entry_size;
+    }
+"""
+
+UNARCHIVE_COPY_OLD = """\
+static int
+copy_data(struct archive *ar, struct archive *aw, NSProgress *progress)
+{
+  int r;
+  const void *buff;
+  size_t size;
+  la_int64_t offset;
+"""
+UNARCHIVE_COPY_NEW = """\
+static int
+copy_data(struct archive *ar, struct archive *aw, NSProgress *progress,
+          uint64_t entry_limit, uint64_t *entry_written, uint64_t *total_written)
+{
+  int r;
+  const void *buff;
+  size_t size;
+  la_int64_t offset;
+"""
+
+UNARCHIVE_COPY_BLOCK_OLD = """\
+    if (r < ARCHIVE_OK)
+      return (r);
+    r = archive_write_data_block(aw, buff, size, offset);
+"""
+UNARCHIVE_COPY_BLOCK_NEW = """\
+    if (r < ARCHIVE_OK)
+      return (r);
+    if (offset < 0 || (uint64_t)offset > entry_limit
+        || (uint64_t)size > entry_limit - (uint64_t)offset
+        || (uint64_t)size > KLYX_UNARCHIVE_MAX_ENTRY_BYTES - *entry_written
+        || (uint64_t)size > KLYX_UNARCHIVE_MAX_TOTAL_BYTES - *total_written) {
+      archive_set_error(aw, 0, "archive expansion limit exceeded");
+      return (ARCHIVE_FATAL);
+    }
+    *entry_written += (uint64_t)size;
+    *total_written += (uint64_t)size;
+    r = archive_write_data_block(aw, buff, size, offset);
+"""
+
+UNARCHIVE_SECOND_PASS_OLD = """\
+    while ((r = archive_read_next_header(a, &entry)) != ARCHIVE_EOF) {
+        if (r == ARCHIVE_EOF)
+            break;
+        if (r < ARCHIVE_OK)
+            fprintf(stderr, "%s\\n", archive_error_string(a));
+        if (r < ARCHIVE_WARN)
+            break;
+
+        NSString* currentFile = [NSString stringWithUTF8String:archive_entry_pathname(entry)];
+"""
+UNARCHIVE_SECOND_PASS_NEW = """\
+    uint64_t total_written = 0;
+    int extraction_failed = 0;
+    NSMutableSet<NSString *> *extractedPaths = [NSMutableSet set];
+    uint64_t extracted_path_bytes = 0;
+    while ((r = archive_read_next_header(a, &entry)) != ARCHIVE_EOF) {
+        if (r == ARCHIVE_EOF)
+            break;
+        if (r < ARCHIVE_OK)
+            fprintf(stderr, "%s\\n", archive_error_string(a));
+        if (r < ARCHIVE_WARN) {
+            extraction_failed = 1;
+            break;
+        }
+        const char *entry_path = archive_entry_pathname(entry);
+        la_int64_t entry_size = archive_entry_size(entry);
+        mode_t file_type = archive_entry_filetype(entry);
+        if (!klyx_safe_archive_path(entry_path) || archive_entry_symlink(entry)
+            || archive_entry_hardlink(entry) || (file_type != AE_IFREG && file_type != AE_IFDIR)
+            || entry_size < 0 || (uint64_t)entry_size > KLYX_UNARCHIVE_MAX_ENTRY_BYTES) {
+            r = ARCHIVE_FATAL;
+            extraction_failed = 1;
+            break;
+        }
+
+        size_t path_length = strlen(entry_path);
+        if (path_length > KLYX_UNARCHIVE_MAX_PATH_BYTES - extracted_path_bytes) {
+            extraction_failed = 1; r = ARCHIVE_FATAL; break;
+        }
+        extracted_path_bytes += path_length;
+        NSString *normalizedPath = [[NSString stringWithUTF8String:entry_path] lowercaseString];
+        if (!normalizedPath) { extraction_failed = 1; r = ARCHIVE_FATAL; break; }
+        if ([normalizedPath hasSuffix:@"/"])
+            normalizedPath = [normalizedPath substringToIndex:normalizedPath.length - 1];
+        if ([extractedPaths containsObject:normalizedPath]) { extraction_failed = 1; r = ARCHIVE_FATAL; break; }
+        [extractedPaths addObject:normalizedPath];
+                NSString* currentFile = [NSString stringWithUTF8String:entry_path];
+        if (!currentFile) { extraction_failed = 1; r = ARCHIVE_FATAL; break; }
+"""
+
+UNARCHIVE_EXTRACT_BLOCK_OLD = """\
+        else if (archive_entry_size(entry) > 0) {
+            r = copy_data(a, ext, progress);
+"""
+UNARCHIVE_EXTRACT_BLOCK_NEW = """\
+        else if (archive_entry_size(entry) > 0) {
+            uint64_t entry_written = 0;
+            r = copy_data(a, ext, progress, (uint64_t)archive_entry_size(entry),
+                          &entry_written, &total_written);
+"""
+
+UNARCHIVE_WRITE_OLD = """\
+        r = archive_write_header(ext, entry);
+        if (r < ARCHIVE_OK)
+            fprintf(stderr, "%s\\n", archive_error_string(ext));
+        else if (archive_entry_size(entry) > 0) {
+            r = copy_data(a, ext, progress);
+            if (r < ARCHIVE_OK)
+                fprintf(stderr, "%s\\n", archive_error_string(ext));
+            if (r < ARCHIVE_WARN)
+                break;
+        }
+        r = archive_write_finish_entry(ext);
+        if (r < ARCHIVE_OK)
+            fprintf(stderr, "%s\\n", archive_error_string(ext));
+        if (r < ARCHIVE_WARN)
+            break;
+"""
+UNARCHIVE_WRITE_NEW = """\
+        r = archive_write_header(ext, entry);
+        if (r < ARCHIVE_OK) {
+            fprintf(stderr, "%s\\n", archive_error_string(ext));
+            extraction_failed = 1;
+            break;
+        }
+        if (archive_entry_size(entry) > 0) {
+            uint64_t entry_written = 0;
+            r = copy_data(a, ext, progress, (uint64_t)archive_entry_size(entry),
+                          &entry_written, &total_written);
+            if (r < ARCHIVE_OK) {
+                fprintf(stderr, "%s\\n", archive_error_string(ext));
+                extraction_failed = 1;
+                break;
+            }
+        }
+        r = archive_write_finish_entry(ext);
+        if (r < ARCHIVE_WARN) {
+            fprintf(stderr, "%s\\n", archive_error_string(ext));
+            extraction_failed = 1;
+            break;
+        }
+"""
+
+UNARCHIVE_LIMIT_ERROR_OLD = """\
+    if (offset < 0 || (uint64_t)offset > entry_limit
+        || (uint64_t)size > entry_limit - (uint64_t)offset
+        || (uint64_t)size > KLYX_UNARCHIVE_MAX_ENTRY_BYTES - *entry_written
+        || (uint64_t)size > KLYX_UNARCHIVE_MAX_TOTAL_BYTES - *total_written)
+      return (ARCHIVE_FATAL);
+"""
+UNARCHIVE_LIMIT_ERROR_NEW = """\
+    if (offset < 0 || (uint64_t)offset > entry_limit
+        || (uint64_t)size > entry_limit - (uint64_t)offset
+        || (uint64_t)size > KLYX_UNARCHIVE_MAX_ENTRY_BYTES - *entry_written
+        || (uint64_t)size > KLYX_UNARCHIVE_MAX_TOTAL_BYTES - *total_written) {
+      archive_set_error(aw, 0, "archive expansion limit exceeded");
+      return (ARCHIVE_FATAL);
+    }
+"""
+
+UNARCHIVE_STRING_PATH_OLD = "NSString* currentFile = [NSString stringWithUTF8String:entry_path];"
+UNARCHIVE_STRING_PATH_NEW = """\
+        NSString* currentFile = [NSString stringWithUTF8String:entry_path];
+        if (!currentFile) { extraction_failed = 1; r = ARCHIVE_FATAL; break; }
+"""
+
+UNARCHIVE_FAILURE_RETURN_OLD = """\
+    archive_write_close(ext);
+    archive_write_free(ext);
+
+    return 0;
+"""
+UNARCHIVE_FAILURE_RETURN_NEW = """\
+    int result = extraction_failed || r != ARCHIVE_EOF ? 1 : 0;
+    if (archive_write_close(ext) < ARCHIVE_WARN) result = 1;
+    archive_write_free(ext);
+
+    return result;
+"""
+
+
+def apply_archive_collision_patches() -> list[tuple[str, str]]:
+    """Add bounded duplicate-path tracking to both native ZIP extractors."""
+    rows: list[tuple[str, str]] = []
+    zip_rel = "Engines/KlyxCoreC/src/zip.c"
+    old = "static int parent_dirs(const char *path) {"
+    new = '''static uint64_t klyx_path_hash(const char *name, size_t length)
+{
+    uint64_t hash = 1469598103934665603ULL;
+    for (size_t i = 0; i < length; i++) {
+        unsigned char ch = (unsigned char)name[i];
+        if (ch >= 'A' && ch <= 'Z') ch = (unsigned char)(ch + ('a' - 'A'));
+        hash = (hash ^ ch) * 1099511628211ULL;
+    }
+    return hash;
+}
+
+static int klyx_remember_zip_path(char **slots, size_t capacity, const char *name, int is_dir)
+{
+    size_t length = strlen(name);
+    if (is_dir && length && name[length - 1] == '/') length--;
+    if (!length || !capacity) return -1;
+    uint64_t hash = klyx_path_hash(name, length);
+    size_t slot = (size_t)hash & (capacity - 1);
+    for (size_t probe = 0; probe < capacity; probe++, slot = (slot + 1) & (capacity - 1)) {
+        if (!slots[slot]) {
+            char *copy = malloc(length + 1);
+            if (!copy) return -1;
+            for (size_t i = 0; i < length; i++) {
+                unsigned char ch = (unsigned char)name[i];
+                copy[i] = (char)(ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch);
+            }
+            copy[length] = 0;
+            slots[slot] = copy;
+            return 1;
+        }
+        size_t existing_length = strlen(slots[slot]);
+        if (existing_length == length && klyx_path_hash(slots[slot], existing_length) == hash) {
+            int equal_folded = 1;
+            for (size_t i = 0; i < length; i++) {
+                unsigned char ch = (unsigned char)name[i];
+                if (ch >= 'A' && ch <= 'Z') ch = (unsigned char)(ch + ('a' - 'A'));
+                if ((unsigned char)slots[slot][i] != ch) { equal_folded = 0; break; }
+            }
+            if (equal_folded) return 0;
+        }
+    }
+    return -1;
+}
+
+static int parent_dirs(const char *path) {'''
+    rows.append((zip_rel, replace(zip_rel, old, new, "track case-folded ZIP paths")))
+
+    old = '''    int rc = 0;
+    for (uint64_t e = 0; e < entries && rc == 0; e++) {'''
+    new = '''    int rc = 0;
+    size_t path_capacity = 2;
+    while (path_capacity < entries * 2) path_capacity <<= 1;
+    char **seen_paths = calloc(path_capacity, sizeof *seen_paths);
+    if (!seen_paths) {
+        free(in); free(out); free(cd); fclose(f);
+        sayo_set_error("out of memory tracking archive paths"); return -1;
+    }
+    for (uint64_t e = 0; e < entries && rc == 0; e++) {'''
+    rows.append((zip_rel, replace(zip_rel, old, new, "allocate bounded ZIP path table")))
+
+    old = '''        if (!safe_name(name)) { rc = -1; sayo_set_error("unsafe zip path"); break; }
+'''
+    new = '''        if (!safe_name(name)) { rc = -1; sayo_set_error("unsafe zip path"); break; }
+        int path_status = klyx_remember_zip_path(seen_paths, path_capacity, name,
+            file_type == 0040000 || (nl && name[nl - 1] == '/'));
+        if (path_status <= 0) {
+            rc = -1;
+            sayo_set_error(path_status == 0 ? "duplicate or case-colliding zip path" : "could not track zip paths");
+            break;
+        }
+'''
+    rows.append((zip_rel, replace(zip_rel, old, new, "reject duplicate ZIP paths")))
+
+    old = '''    free(in);
+    free(out);
+    free(cd);
+    fclose(f);'''
+    new = '''    for (size_t i = 0; i < path_capacity; i++) free(seen_paths[i]);
+    free(seen_paths);
+    free(in);
+    free(out);
+    free(cd);
+    fclose(f);'''
+    rows.append((zip_rel, replace(zip_rel, old, new, "release ZIP path table")))
+
+    rel = "Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/unarchive.m"
+    old = '''    uint64_t entries = 0;
+    uint64_t expanded = 0;'''
+    new = '''    uint64_t entries = 0;
+    uint64_t expanded = 0;
+    NSMutableSet<NSString *> *seenPaths = [NSMutableSet set];'''
+    rows.append((rel, replace(rel, old, new, "track LiveContainer paths in preflight")))
+
+    old = '''        expanded += (uint64_t)entry_size;
+        progress.totalUnitCount += entry_size;'''
+    new = '''        NSString *normalizedPath = [[NSString stringWithUTF8String:entry_path] lowercaseString];
+        if (!normalizedPath) {
+            archive_read_close(a);
+            archive_read_free(a);
+            return 1;
+        }
+        if ([normalizedPath hasSuffix:@"/"])
+            normalizedPath = [normalizedPath substringToIndex:normalizedPath.length - 1];
+        if ([seenPaths containsObject:normalizedPath]) {
+            archive_read_close(a);
+            archive_read_free(a);
+            return 1;
+        }
+        [seenPaths addObject:normalizedPath];
+        expanded += (uint64_t)entry_size;
+        progress.totalUnitCount += entry_size;'''
+    rows.append((rel, replace(rel, old, new, "reject duplicate LiveContainer preflight paths")))
+
+    old = '''    uint64_t total_written = 0;
+    int extraction_failed = 0;'''
+    new = '''    uint64_t total_written = 0;
+    int extraction_failed = 0;
+    NSMutableSet<NSString *> *extractedPaths = [NSMutableSet set];'''
+    rows.append((rel, replace(rel, old, new, "track LiveContainer extraction paths")))
+
+    old = '''                NSString* currentFile = [NSString stringWithUTF8String:entry_path];
+        if (!currentFile) { extraction_failed = 1; r = ARCHIVE_FATAL; break; }'''
+    new = '''        NSString *normalizedPath = [[NSString stringWithUTF8String:entry_path] lowercaseString];
+        if (!normalizedPath) { extraction_failed = 1; r = ARCHIVE_FATAL; break; }
+        if ([normalizedPath hasSuffix:@"/"])
+            normalizedPath = [normalizedPath substringToIndex:normalizedPath.length - 1];
+        if ([extractedPaths containsObject:normalizedPath]) { extraction_failed = 1; r = ARCHIVE_FATAL; break; }
+        [extractedPaths addObject:normalizedPath];
+                NSString* currentFile = [NSString stringWithUTF8String:entry_path];
+        if (!currentFile) { extraction_failed = 1; r = ARCHIVE_FATAL; break; }'''
+    rows.append((rel, replace(rel, old, new, "revalidate LiveContainer path uniqueness")))
+    return rows
 
 def main() -> int:
     actions = []
@@ -400,6 +1187,63 @@ def main() -> int:
         [replace("Engines/KlyxSandbox/LiveContainer/LCBootstrap.m",
                  LCBOOT_TAIL_OLD, LCBOOT_TAIL_NEW,
                  "LiveContainerMain returns to the host when no UI framework exists")]))
+
+    for old, new, why in [
+        (ZIP_LIMITS_OLD, ZIP_LIMITS_NEW, "define bounded IPA extraction limits"),
+        (ZIP_SAFE_NAME_OLD, ZIP_SAFE_NAME_NEW, "reject unsafe ZIP path components"),
+        (ZIP_FSIZE_OLD, ZIP_FSIZE_NEW, "bound ZIP input file size"),
+        (ZIP_TAIL_ALLOC_OLD, ZIP_TAIL_ALLOC_NEW, "handle ZIP tail allocation failure"),
+        (ZIP_EOCD_OLD, ZIP_EOCD_NEW, "reject malformed and multi-disk ZIP records"),
+        (ZIP_BOUNDS_OLD, ZIP_BOUNDS_NEW, "bound ZIP central-directory allocation"),
+        (ZIP_OUTPUT_ALLOC_OLD, ZIP_OUTPUT_ALLOC_NEW, "check extraction directory and buffer allocation"),
+        (ZIP_COUNTERS_OLD, ZIP_COUNTERS_NEW, "track expanded ZIP byte totals"),
+        (ZIP_NAME_SIZE_OLD, ZIP_NAME_SIZE_NEW, "reject invalid or truncated ZIP paths"),
+        (ZIP_EXTRA_OLD, ZIP_EXTRA_NEW, "bounds-check ZIP64 extra fields"),
+        (ZIP_ENTRY_GUARDS_OLD, ZIP_ENTRY_GUARDS_NEW, "reject unsafe entries and expansion bombs"),
+        (ZIP_DIR_GUARD_OLD, ZIP_DIR_GUARD_NEW, "validate directory entries and initialize checksums"),
+        (ZIP_LINK_SETUP_OLD, ZIP_LINK_SETUP_NEW, "remove symlink extraction support"),
+        (ZIP_STORED_OLD, ZIP_STORED_NEW, "bound stored ZIP output and verify CRC inputs"),
+        (ZIP_INFLATE_INIT_OLD, ZIP_INFLATE_INIT_NEW, "check deflate initialization"),
+        (ZIP_DEFLATE_OLD, ZIP_DEFLATE_NEW, "bound deflate output and reject trailing data"),
+        (ZIP_LINK_FINISH_OLD, ZIP_LINK_FINISH_NEW, "verify actual ZIP sizes and CRCs"),
+    ]:
+        actions.append(("zip.c IPA safety", replace(
+            "Engines/KlyxCoreC/src/zip.c", old, new, why)))
+
+    for old, new, why in [
+        (UNARCHIVE_HELPER_OLD, UNARCHIVE_HELPER_NEW, "add bounded path validation for libarchive imports"),
+        (UNARCHIVE_FLAGS_OLD, UNARCHIVE_FLAGS_NEW, "enable libarchive secure extraction flags"),
+        (UNARCHIVE_FIRST_PASS_OLD, UNARCHIVE_FIRST_PASS_NEW, "preflight libarchive entry types and total size"),
+        (UNARCHIVE_COPY_OLD, UNARCHIVE_COPY_NEW, "track libarchive extraction byte limits"),
+        (UNARCHIVE_COPY_BLOCK_OLD, UNARCHIVE_COPY_BLOCK_NEW, "bound actual libarchive block offsets and sizes"),
+        (UNARCHIVE_SECOND_PASS_OLD, UNARCHIVE_SECOND_PASS_NEW, "revalidate entries during libarchive extraction"),
+        (UNARCHIVE_WRITE_OLD, UNARCHIVE_WRITE_NEW, "propagate libarchive write and copy failures"),
+        (UNARCHIVE_LIMIT_ERROR_OLD, UNARCHIVE_LIMIT_ERROR_NEW, "record libarchive output-limit diagnostic"),
+        (UNARCHIVE_STRING_PATH_OLD, UNARCHIVE_STRING_PATH_NEW, "reject invalid UTF-8 archive paths"),
+        (UNARCHIVE_FAILURE_RETURN_OLD, UNARCHIVE_FAILURE_RETURN_NEW, "return libarchive extraction failures to callers"),
+    ]:
+        actions.append(("unarchive.m IPA safety", replace(
+            "Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/unarchive.m", old, new, why)))
+
+    for rel, result in apply_archive_collision_patches():
+        actions.append(("archive path uniqueness", result))
+
+    unarchive_path = os.path.join(ROOT, "Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/unarchive.m")
+    with open(unarchive_path, encoding="utf-8") as fh:
+        unarchive_text = fh.read()
+    for old_api, new_api in [
+        (UNARCHIVE_FORMAT_OLD, UNARCHIVE_FORMAT_NEW),
+        (UNARCHIVE_FILTER_OLD, UNARCHIVE_FILTER_NEW),
+    ]:
+        old_count = unarchive_text.count(old_api)
+        new_count = unarchive_text.count(new_api)
+        if old_count == 2:
+            unarchive_text = unarchive_text.replace(old_api, new_api)
+        elif old_count != 0 or new_count != 2:
+            raise PatchFailure(f"unarchive.m: expected two {old_api} call sites")
+    with open(unarchive_path, "w", encoding="utf-8") as fh:
+        fh.write(unarchive_text)
+    actions.append(("unarchive.m format", "zip-only; no outer filters"))
 
     for row in actions:
         print(f"{row[1]:<10} {row[0]}")

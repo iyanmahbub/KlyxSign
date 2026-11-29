@@ -30,11 +30,9 @@ const KLYX = {
     { id: 'livecontainer', name: 'LiveContainer', scheme: 'livecontainer://source?url=' },
   ],
 
-  /* KlyxSign's own scheme takes an .ipa, not a feed: `klyxsign://install?url=<ipa>`.
-     It is handled by KlyxDeepLink and performed by DeviceLink's pairing tunnel, so
-     no other app is involved. From iOS 27 the phone pairs with itself, which is what
-     makes the route computer-free; earlier versions need one pairing file made on a
-     desktop, which is why the page says so rather than presenting it as universal. */
+  /* KlyxSign recognizes an install URI (`klyxsign://install?url=<ipa>`), but the
+     default app build links explicit failure stubs for its pairing tunnel. The portal
+     intentionally does not advertise this as a working no-computer install path. */
   installScheme: { id: 'klyxsign', name: 'KlyxSign', scheme: 'klyxsign://install?url=' },
 };
 
@@ -298,9 +296,9 @@ function sourceMarkdown(storeName, scheme) {
   return `[Add to ${storeName}](${sourceDeepLink(scheme)})`;
 }
 
-/* `klyxsign://install?url=…` for the newest release's .ipa. Returns null when
-   there is no release yet, so the button can be hidden rather than pointing at
-   nothing -- the same rule source.json follows when it has no versions. */
+/* Builds the recognized `klyxsign://install?url=…` URI for integrations that need
+   it. This does not imply that the receiving build has a working pairing tunnel; the
+   portal deliberately has no button that launches it. */
 function klyxInstallLink(source) {
   const latest = source && source.latest;
   if (!latest || !latest.url) return null;

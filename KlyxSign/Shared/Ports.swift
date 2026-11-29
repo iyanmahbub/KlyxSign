@@ -251,6 +251,9 @@ enum TunnelInstallOutcome {
 /// reading: the deep-link handler should say *what* it wants done, and one adapter
 /// should be the only place that knows how.
 protocol DeviceInstallPort: AnyObject {
+    /// True only when the real tunnel static library is included in this build.
+    /// This is a build capability, not a promise that a device is reachable.
+    var isTunnelAvailable: Bool { get }
     /// True when an RPPairing file has been imported.
     var isPaired: Bool { get }
     /// Runs the tunnel handshake and reports what it found, without installing.

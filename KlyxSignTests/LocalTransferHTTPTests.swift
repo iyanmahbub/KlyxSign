@@ -120,6 +120,16 @@ final class LocalTransferHTTPTests: XCTestCase {
         XCTAssertEqual(request?.multipartFileData, content)
     }
 
+    // MARK: - Session token
+
+    func testSessionTokenUsesCryptographicRandomBytesAndExpectedEncoding() throws {
+        let first = try LocalTransferService.makeToken()
+        let second = try LocalTransferService.makeToken()
+        XCTAssertEqual(first.count, 32)
+        XCTAssertTrue(first.allSatisfy { "0123456789abcdef".contains($0) })
+        XCTAssertNotEqual(first, second)
+    }
+
     // MARK: - Filename sanitisation
 
     func testSanitiseKeepsOrdinaryNames() {

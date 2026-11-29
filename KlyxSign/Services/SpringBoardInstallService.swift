@@ -8,9 +8,10 @@
 //  --------------------------------------------------------------
 //  The vendored signer already owns this decision for its own Signed-apps screen
 //  (`Installer.usesPairing` / `Installer.install`, Engines/KlyxSignerUI): a free
-//  Apple ID profile cannot install over the air, so it goes through the pairing
-//  tunnel (DeviceLink); everything else goes over the air via the local HTTPS
-//  manifest service (InstallServer + itms-services). This service reuses both
+//  Apple ID profile may require the pairing tunnel; everything else can use the
+//  local HTTPS manifest service (InstallServer + itms-services) when compatible.
+//  The default build has no tunnel library, so tunnel-required routes are rejected.
+//  This service reuses the engine decisions rather than reimplementing them, and
 //  rather than reimplementing either, and registers the artifact in the signed
 //  library first so the vendored screen can re-install or remove it later.
 //
@@ -53,6 +54,10 @@ final class SpringBoardInstallService {
                                size: size,
                                tweaks: [],
                                viaAppleID: viaAppleID)
+        let requiresPairingTunnel = Installer.usesPairing(record, state: state)
+        guard !requiresPairingTunnel || DeviceInstallService.pairingTunnelAvailableInThisBuild else {
+            throw DeviceInstallError.tunnelUnavailableInBuild
+        }
         state.signed.insert(record, at: 0)
         state.save()
 
@@ -62,7 +67,7 @@ final class SpringBoardInstallService {
             AppState.remindBeforeExpiry(record)
         }
 
-        if Installer.usesPairing(record, state: state) {
+        if requiresPairingTunnel {
             try await DeviceLink.install(ipa: ipa,
                                          address: state.settings.tunnelAddress,
                                          port: 49152) { percent, stage in

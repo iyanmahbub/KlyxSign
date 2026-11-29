@@ -50,13 +50,13 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | Project | Verdict | Notes |
 |---|---|---|
 | [altstoreio/AltStore](https://github.com/altstoreio/AltStore) | present | The original: personal-certificate sideloading + periodic background refresh. KlyxSign's `BackgroundRenewalService` + `CertificatePort.refresh()` are the refresh story. |
-| [SideStore/SideStore](https://github.com/SideStore/SideStore) | present | Untethered AltStore fork: on-device re-signing + VPN trick + refresh. Same capability shape; the pairing-tunnel install route (`DeviceInstallPort`) is the no-computer counterpart. |
+| [SideStore/SideStore](https://github.com/SideStore/SideStore) | present | Untethered AltStore fork: on-device re-signing + VPN trick + refresh. KlyxSign has a pairing-tunnel port, but its default build uses explicit failure stubs; do not count it as an available no-computer install route. |
 | [NexSideloading/NexStore](https://github.com/NexSideloading/NexStore) | present | Feather-style store ("install and manage applications in a single app"). |
 | [Lolendor/LBox](https://github.com/Lolendor/LBox) | present | Repository manager + downloader with LiveContainer integration. `RepositoryCatalogPort.apps(from:)` + the container bridge cover this. |
 | [barismd/BariStore](https://github.com/barismd/BariStore) | present | Install/refresh/update sideloaded apps with a free Apple ID. |
 | [Sami-Wali/ryP0](https://github.com/Sami-Wali/ryP0) | present | Discover, download, and auto-update supported iOS apps. `RepositoryCatalogPort.checkForUpdates()` + `UpdateReport` are the update half. |
 | [lmsld/ipa-catalog](https://github.com/lmsld/ipa-catalog) | out of scope | Self-hosted *web* app publishing AltStore-compatible JSON. Useful as a source, not as app code. |
-| [FrizzleM/SideInstaller](https://github.com/FrizzleM/SideInstaller), [NexSideloading/NexSideloader](https://github.com/NexSideloading/NexSideloader), [mirazbakis/AltLoad](https://github.com/mirazbakis/AltLoad) | present | Bootstrap installers ("install SideStore/LiveContainer from your iPhone"). KlyxSign does the same job for its own engines via the tunnel install route. |
+| [FrizzleM/SideInstaller](https://github.com/FrizzleM/SideInstaller), [NexSideloading/NexSideloader](https://github.com/NexSideloading/NexSideloader), [mirazbakis/AltLoad](https://github.com/mirazbakis/AltLoad) | present | Bootstrap installers ("install SideStore/LiveContainer from your iPhone"). KlyxSign's analogous tunnel route is not operational in the default build because the Rust static library is not linked. |
 | [username252510/Purple-Installer](https://github.com/username252510/Purple-Installer) | out of scope | A *web* tool that signs+installs Feather/Ksign with a certificate. The in-app flow supersedes it. |
 
 ## Guest execution and injection
@@ -72,7 +72,7 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | Project | Verdict | Notes |
 |---|---|---|
 | [StikDebug/StikJIT](https://github.com/StikDebug/StikJIT) | present | JIT for another process over the device's RSD tunnel. KlyxSign's guest launches arm the debugger entitlement through `GuestLaunchGate`/the sandbox's JIT handling. |
-| [StikDebug/StikPair](https://github.com/StikDebug/StikPair) | present | On-device pairing-file creation (iOS 27+). The pairing import + `DeviceInstallPort.isPaired` are KlyxSign's version. |
+| [StikDebug/StikPair](https://github.com/StikDebug/StikPair) | present | On-device pairing-file creation (iOS 27+). KlyxSign has pairing-file import/source UI, but the default build's tunnel calls are stubbed; no end-to-end pairing/install behavior is claimed. |
 | [StikDebug/StikDebug](https://github.com/StikDebug/StikDebug) | present | The successor app combining the above. |
 | [StikDebug/altdirect](https://github.com/StikDebug/altdirect) | **merged** | The `?url=` AltSource launch hand-off: now `klyxsign://source?url=`. |
 | [illixion/Apparition](https://github.com/illixion/Apparition) | present | Keeps free-Apple-ID sideloads alive past 7 days + JIT, multi-platform (Vision/TV). The refresh + JIT roles map to `BackgroundRenewalService` + guest JIT. |
@@ -81,7 +81,7 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 
 | Project | Verdict | Notes |
 |---|---|---|
-| [libimobiledevice/libimobiledevice](https://github.com/libimobiledevice/libimobiledevice), [libplist](https://github.com/libimobiledevice/libplist), [libimobiledevice-glue](https://github.com/libimobiledevice/libimobiledevice-glue), [usbmuxd](https://github.com/libimobiledevice/usbmuxd) | vendored/underneath | The classic C stack for lockdown/usbmux protocols. The vendored engines already build on these ideas; KlyxSign talks to devices through `DeviceTransportPort`/`DeviceInstallPort`, not these APIs directly. |
+| [libimobiledevice/libimobiledevice](https://github.com/libimobiledevice/libimobiledevice), [libplist](https://github.com/libimobiledevice/libplist), [libimobiledevice-glue](https://github.com/libimobiledevice/libimobiledevice-glue), [usbmuxd](https://github.com/libimobiledevice/usbmuxd) | vendored/underneath | The classic C stack for lockdown/usbmux protocols. KlyxSign's `DeviceTransportPort` is a LAN uploader; `DeviceInstallPort` is a separate tunnel adapter whose default build is explicitly unavailable. |
 | [doronz88/pymobiledevice3](https://github.com/doronz88/pymobiledevice3) | out of scope | Python device tooling. Reference for protocol behaviour; wrong runtime for an iOS app. |
 | [ios-control/ios-deploy](https://github.com/ios-control/ios-deploy) | out of scope | macOS command-line install/debug (pre-iOS 17). |
 | [NyaMisty/AltServer-Linux](https://github.com/NyaMisty/AltServer-Linux) | out of scope | AltServer CLI for Linux hosts. |

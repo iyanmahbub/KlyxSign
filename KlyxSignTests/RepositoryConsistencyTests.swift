@@ -238,11 +238,22 @@ final class RepositoryConsistencyTests: XCTestCase {
     func testCertificateStorageKeysMatchSandbox() throws {
         // CertificateSyncService writes the keys the vendored LCUtils.m reads.
         let lcUtils = try read("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.m")
+        let shim = try read("KlyxSign/Services/KlyxSignerShim.m")
         let sync = try read("KlyxSign/Services/CertificateSyncService.swift")
         for key in ["LCCertificateData", "LCCertificatePassword"] {
             XCTAssertTrue(lcUtils.contains(key), "Sandbox no longer reads \(key)")
             XCTAssertTrue(sync.contains(key), "CertificateSyncService must write \(key)")
         }
+        for key in ["LCCertificateDER", "LCCertificateKeyTag"] {
+            XCTAssertTrue(shim.contains(key), "Signer shim no longer reads Apple ID material \(key)")
+            XCTAssertTrue(sync.contains(key), "CertificateSyncService must mirror Apple ID material \(key)")
+        }
+        XCTAssertTrue(sync.contains("material = .p12(data: files.p12, password: files.password)"))
+        XCTAssertTrue(sync.contains("defaults.set(data, forKey: Self.dataKey)"))
+        XCTAssertFalse(sync.contains("UserDefaults.standard.set(files.p12"),
+                       "New .p12 mirrors must not duplicate private material in standard defaults")
+        XCTAssertFalse(sync.contains("UserDefaults.standard.set(files.password"),
+                       "New passwords must not be duplicated in standard defaults")
     }
 
     // MARK: - Architectural boundary (hexagonal)

@@ -11,10 +11,9 @@
 //
 //    * "Add to Containers" unpacks the IPA and registers the .app as a guest
 //      that runs inside KlyxSign (no SpringBoard install, no profile expiry).
-//    * "Sign & Install" signs the IPA with the mirrored certificate and installs
-//      it to the home screen — over the pairing tunnel for free Apple ID
-//      profiles, over the air otherwise (the same split the Signed library
-//      makes; see Services/SpringBoardInstallService).
+//    * "Sign & Install" signs the IPA with the mirrored certificate and asks the
+//      existing installer to route it. Compatible profiles may use OTA; routes that
+//      require the pairing tunnel fail clearly in the default build (see the warning).
 //
 
 import SwiftUI
@@ -100,6 +99,16 @@ struct InstallRoutingSheet: View {
                 Section("Detected capabilities") {
                     CapabilityRow(title: "Push notifications", present: plan.hasPush)
                     CapabilityRow(title: "App extensions / widgets", present: plan.hasExtensions)
+                }
+
+                if plan.mode == .springboard && deps.deviceInstall?.isTunnelAvailable != true {
+                    Section("Install route availability") {
+                        Label("Pairing tunnel unavailable in this build", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(SemanticColor.warning.color)
+                        Text("Over-the-air installation may still work with a compatible profile and install-method setting. Free Apple ID profiles or forced tunnel routes may fail.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 if let progress {

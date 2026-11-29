@@ -51,9 +51,83 @@
 import Foundation
 
 @MainActor
+protocol SigningEngineClient: AnyObject {
+    func checkCertificate(_ certificate: Data?, password: String) -> Int
+    func signApp(at path: String,
+                 bundleID: String,
+                 certificate: Data?,
+                 password: String,
+                 completion: @escaping (Bool, NSError?) -> Void) -> Progress
+    func signIPA(at path: String,
+                 outputPath: String,
+                 workDirectory: String,
+                 bundleID: String?,
+                 certificate: Data?,
+                 password: String,
+                 completion: @escaping (Bool, NSError?) -> Void) -> Progress
+}
+
+struct SigningEngineDirectories {
+    var work: URL
+    var signed: URL
+
+    static var application: SigningEngineDirectories {
+        SigningEngineDirectories(work: KlyxPaths.work, signed: KlyxPaths.signed)
+    }
+}
+
+@MainActor
+private final class ZSignerEngineClient: SigningEngineClient {
+    func checkCertificate(_ certificate: Data?, password: String) -> Int {
+        ZSigner.checkCert(certificate, pass: password, completionHandler: nil)
+    }
+
+    func signApp(at path: String,
+                 bundleID: String,
+                 certificate: Data?,
+                 password: String,
+                 completion: @escaping (Bool, NSError?) -> Void) -> Progress {
+        ZSigner.sign(withAppPath: path,
+                     bundleId: bundleID,
+                     cert: certificate,
+                     pass: password,
+                     completionHandler: completion)
+    }
+
+    func signIPA(at path: String,
+                 outputPath: String,
+                 workDirectory: String,
+                 bundleID: String?,
+                 certificate: Data?,
+                 password: String,
+                 completion: @escaping (Bool, NSError?) -> Void) -> Progress {
+        ZSigner.signIPA(atPath: path,
+                        outputPath: outputPath,
+                        workDir: workDirectory,
+                        bundleId: bundleID,
+                        cert: certificate,
+                        pass: password,
+                        completionHandler: completion)
+    }
+}
+
+@MainActor
 final class SigningEngineService: ObservableObject, SigningEnginePort {
 
     @Published private(set) var state: SigningState = .idle
+
+    private let engine: SigningEngineClient
+    private let materialProvider: (() -> CertificateMaterial?)?
+    private let injectedDirectories: SigningEngineDirectories?
+    private var directories: SigningEngineDirectories { injectedDirectories ?? .application }
+
+    init(engine: SigningEngineClient? = nil,
+         materialProvider: (() -> CertificateMaterial?)? = nil,
+         directories: SigningEngineDirectories? = nil) {
+        self.engine = engine ?? ZSignerEngineClient()
+        self.materialProvider = materialProvider
+        self.injectedDirectories = directories
+    }
 
     /// True when a usable certificate is reachable. Asked of the engine, not assumed.
     var isReady: Bool { certificateStatus().isUsable }
@@ -69,43 +143,51 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
     var onProgress: ((Double) -> Void)?
 
     func sign(ipa: URL) async throws -> URL {
-        let status = certificateStatus()
-        guard status.isUsable else {
-            throw SigningUnavailable.noCertificate(status.reason)
-        }
-        guard let material = certificateMaterial() else {
-            throw SigningUnavailable.noCertificate(status.reason)
+        if case .running = state {
+            throw SigningUnavailable.alreadySigning
         }
 
         state = .running(progress: 0)
+        do {
+            let status = certificateStatus()
+            guard status.isUsable else {
+                throw SigningUnavailable.noCertificate(status.reason)
+            }
+            guard let material = certificateMaterial() else {
+                throw SigningUnavailable.noCertificate(status.reason)
+            }
 
-        let fm = FileManager.default
-        var isDirectory: ObjCBool = false
-        let exists = fm.fileExists(atPath: ipa.path, isDirectory: &isDirectory)
-        guard exists else {
-            throw SigningUnavailable.engineFailed("The file to sign no longer exists.")
+            let fm = FileManager.default
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: ipa.path, isDirectory: &isDirectory) else {
+                throw SigningUnavailable.engineFailed("The file to sign no longer exists.")
+            }
+
+            let output: URL
+            if isDirectory.boolValue {
+                // An unpacked .app: the shim signs it in place (the LCUtils.m contract).
+                output = try await signInPlace(app: ipa, material: material)
+            } else {
+                output = try await signArchive(archive: ipa, material: material)
+            }
+
+            state = .finished(output: output)
+            return output
+        } catch {
+            progressObservation = nil
+            state = .failed(reason: error.localizedDescription)
+            throw error
         }
-
-        let output: URL
-        if isDirectory.boolValue {
-            // An unpacked .app: the shim signs it in place (the LCUtils.m contract).
-            output = try await signInPlace(app: ipa, material: material)
-        } else {
-            output = try await signArchive(archive: ipa, material: material)
-        }
-
-        state = .finished(output: output)
-        return output
     }
 
     private func signInPlace(app: URL, material: CertificateMaterial) async throws -> URL {
         let outcome: (Bool, (any Error)?) = await withCheckedContinuation { continuation in
             // Empty bundle id: the engine keeps the bundle's own CFBundleIdentifier,
             // which is what a re-sign must do (the shim maps "" to opts.bundle_id = NULL).
-            let progress = ZSigner.sign(withAppPath: app.path,
-                                        bundleId: "",
-                                        cert: material.p12,
-                                        pass: material.password) { success, error in
+            let progress = engine.signApp(at: app.path,
+                                          bundleID: "",
+                                          certificate: material.p12,
+                                          password: material.password) { success, error in
                 continuation.resume(returning: (success, error))
             }
             observe(progress)
@@ -118,27 +200,35 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
 
     private func signArchive(archive: URL, material: CertificateMaterial) async throws -> URL {
         let fm = FileManager.default
-        let work = KlyxPaths.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try? fm.createDirectory(at: work, withIntermediateDirectories: true)
+        let work = directories.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
 
         // Re-pack under the original file name into the Signed library, never over
         // the input (which may live in the same folder when re-signing).
-        var output = KlyxPaths.signed.appendingPathComponent(archive.lastPathComponent)
+        let fileExtension = archive.pathExtension.isEmpty ? "ipa" : archive.pathExtension
+        let baseName = archive.deletingPathExtension().lastPathComponent
+        var output = directories.signed.appendingPathComponent(archive.lastPathComponent)
         if output.standardizedFileURL == archive.standardizedFileURL {
-            output = KlyxPaths.signed
-                .appendingPathComponent(archive.deletingPathExtension().lastPathComponent + "-signed")
-                .appendingPathExtension(archive.pathExtension.isEmpty ? "ipa" : archive.pathExtension)
+            output = directories.signed
+                .appendingPathComponent(baseName + "-signed")
+                .appendingPathExtension(fileExtension)
         }
-        try? fm.removeItem(at: output)
+        // Never destroy an earlier successful artifact when signing the same input
+        // again. Pick a fresh destination instead of deleting a collision.
+        if fm.fileExists(atPath: output.path) {
+            output = directories.signed
+                .appendingPathComponent(baseName + "-signed-" + UUID().uuidString)
+                .appendingPathExtension(fileExtension)
+        }
 
         let outcome: (Bool, (any Error)?) = await withCheckedContinuation { continuation in
-            let progress = ZSigner.signIPA(atPath: archive.path,
-                                           outputPath: output.path,
-                                           workDir: work.path,
-                                           bundleId: nil,
-                                           cert: material.p12,
-                                           pass: material.password) { success, error in
+            let progress = engine.signIPA(at: archive.path,
+                                          outputPath: output.path,
+                                          workDirectory: work.path,
+                                          bundleID: nil,
+                                          certificate: material.p12,
+                                          password: material.password) { success, error in
                 continuation.resume(returning: (success, error))
             }
             observe(progress)
@@ -151,8 +241,18 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
             }
             return output
         }
+        // A failed engine run can leave a partial IPA behind. Remove it, and report
+        // explicitly if cleanup fails rather than silently presenting a clean failure.
         let reason = outcome.1?.localizedDescription
             ?? "The signing engine reported failure without an error."
+        if fm.fileExists(atPath: output.path) {
+            do {
+                try fm.removeItem(at: output)
+            } catch {
+                throw SigningUnavailable.engineFailed(
+                    "\(reason) A partial output named \(output.lastPathComponent) could not be removed: \(error.localizedDescription)")
+            }
+        }
         throw SigningUnavailable.engineFailed(reason)
     }
 
@@ -196,6 +296,7 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
 
     /// The certificate material the signer reads. Nil when nothing is configured.
     private func certificateMaterial() -> CertificateMaterial? {
+        if let materialProvider { return materialProvider() }
         if let data: Data = Self.engineValue("LCCertificateData", as: Data.self), !data.isEmpty {
             let password: String = Self.engineValue("LCCertificatePassword", as: String.self) ?? ""
             return CertificateMaterial(p12: data, password: password)
@@ -223,7 +324,7 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
         }
         // nil cert/pass on the Apple ID path: the shim falls back to the DER +
         // keychain key tag, exactly as it does during signing.
-        let code = ZSigner.checkCert(material.p12, pass: material.password, completionHandler: nil)
+        let code = engine.checkCertificate(material.p12, password: material.password)
         if code == 0 {
             return CertificateStatus(isUsable: true, reason: "Certificate unlocked.")
         }
@@ -236,6 +337,8 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
 }
 
 enum SigningUnavailable: LocalizedError {
+    /// A sign request arrived while the single engine instance was occupied.
+    case alreadySigning
     /// The engine is linked but there is no unlocked certificate.
     case noCertificate(String)
     /// The engine ran and failed; the message comes from the C core.
@@ -243,6 +346,8 @@ enum SigningUnavailable: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .alreadySigning:
+            return "A signing job is already running. Wait for it to finish before starting another."
         case .noCertificate(let reason):
             return reason
         case .engineFailed(let reason):

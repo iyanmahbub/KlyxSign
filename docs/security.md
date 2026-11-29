@@ -7,10 +7,14 @@ claim of audit; it is a map.
 
 ## Signing certificates (`.p12`) — stored, not sealed
 
-Imported certificates and their passwords are kept in `UserDefaults` under the
-engine's `LCCertificateData` / `LCCertificatePassword` keys (the LiveContainer /
-KlyxIdev contract). They are **not** in the iOS Keychain and **not** encrypted at
-rest by KlyxSign.
+Imported `.p12` certificates and their passwords are mirrored into the app-group
+`UserDefaults` suite under the engine's `LCCertificateData` /
+`LCCertificatePassword` keys (the LiveContainer / KlyxIdev contract). Apple ID
+certificates use a DER certificate and a Keychain key tag in that suite; the private
+key itself stays in Keychain. These mirrored `.p12` bytes and passwords are **not**
+encrypted at rest by KlyxSign. The sandbox shim can still read legacy values from
+standard defaults, but new syncs do not write secret material there and clear stale
+legacy copies.
 
 This is deliberate, not an oversight: the signing engine reads the credentials from
 that contract, and a Keychain-only path would mean KlyxSign alone could hold keys the

@@ -101,6 +101,15 @@ git clone --depth 1 https://github.com/murk-sus/SayoSign /tmp/sayo_src
   file (the permission string is merged into the sandbox's copy, which becomes sole owner;
   `RepositoryIntegrityTests` keeps the two in sync).
 
+- **Security-critical archive patches** (`Tools/klyx-engine-patches.py`):
+  `KlyxCoreC/src/zip.c` now rejects symlink/special-file/path and duplicate/case-alias entries, applies hard caps
+  to archive and expanded data, verifies local/central names plus actual decompressed
+  size and CRC, and fails closed on malformed metadata. The separate LiveContainer
+  `Utilities/unarchive.m` route is constrained to ZIP, validates entry paths/types/sizes,
+  enables libarchive secure-extraction flags and propagates write failures. These are
+  deterministic source transformations, not hand edits; `Tools/test-archive-safety.py`
+  exercises the C ZIP reader with real fixtures and checks the libarchive contract.
+
 Everything above is applied by script and is reproducible: restoring these directories and
 running `klyx-prepare.sh` must reproduce the committed tree byte for byte. CI enforces it.
 

@@ -9,16 +9,14 @@
 //  entry point). We only add the host-side routes the brief asks for — installing an IPA
 //  through the router, and opening a tab — then delegate anything else to AppState.
 //
-//  Supported:
+//  Recognized routes:
 //    klyxsign://install?url=<https url>     download then route through SmartInstallRouter
 //    klyxsign://install?path=<file path>    route a local IPA
 //    klyxsign://install?url=<https url>&tunnel=1
-//                                          route through SmartInstallRouter, then sign
-//                                          and install over the pairing tunnel (the
-//                                          no-computer route: KlyxSign pairs with
-//                                          itself on iOS 27) when the plan needs
-//                                          SpringBoard. Container apps open the normal
-//                                          routing sheet instead of being force-installed
+//                                          tunnel-only route; explicitly rejected before
+//                                          download unless the Rust static library was
+//                                          linked with KLYX_IDEV. No iOS pairing behavior
+//                                          is claimed for the default build.
 //    klyxsign://tab/<containers|discover|library|certificates|settings>
 //    klyxsign://transfer                    start the local uploader
 //    klyxsign://source?url=<https url>      subscribe an AltStore-style source
@@ -125,9 +123,9 @@ enum KlyxDeepLink {
         return url.absoluteString
     }
 
-    /// Downloads, routes, and installs over the pairing tunnel when the router says
-    /// the app needs the home screen. Container candidates fall back to the ordinary
-    /// routing sheet ("Add to Containers") rather than being force-installed.
+    /// In a tunnel-enabled build, downloads and routes before attempting a pairing
+    /// install. The default build rejects this route before downloading; container
+    /// candidates in an enabled build fall back to the ordinary routing sheet.
     ///
     /// Goes through the port rather than naming `DeviceLink` here: `App/` is composition
     /// and no rule forbids it, but the routing file should not carry engine detail, and a
@@ -140,6 +138,11 @@ enum KlyxDeepLink {
         do {
             guard let device = deps.deviceInstall else {
                 workspace.routerError = "This build has no pairing tunnel wired."
+                deps.report(job: nil, progress: 1, status: "Failed")
+                return
+            }
+            guard device.isTunnelAvailable else {
+                workspace.routerError = "This build does not include the pairing tunnel (libsayoidev). Over-the-air installation may still work with a compatible profile and install method."
                 deps.report(job: nil, progress: 1, status: "Failed")
                 return
             }

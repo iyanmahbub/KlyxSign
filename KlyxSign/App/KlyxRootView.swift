@@ -24,8 +24,8 @@ final class KlyxWorkspace: ObservableObject {
     @Published var routerError: String?
     /// Live text shown in the transfer panel.
     @Published var transferURL: URL?
-    /// (percent, stage) while a `klyxsign://install` job runs over the pairing tunnel.
-    /// The routing sheet reads this; nothing here knows how the install is performed.
+    /// (percent, stage) while a tunnel-enabled `klyxsign://install` job runs. The
+    /// default build rejects tunnel-only jobs; nothing here performs the install.
     @Published var installProgress: (percent: Int, stage: String)?
 
     private init() {}
