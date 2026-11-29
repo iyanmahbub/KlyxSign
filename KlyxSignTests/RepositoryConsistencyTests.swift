@@ -208,7 +208,7 @@ final class RepositoryConsistencyTests: XCTestCase {
         // keeps appearance names, and the App Store schema square is staging's
         // business, not a filename. Superseded names must not come back either.
         let brandFiles = try FileManager.default.contentsOfDirectory(
-            atPath: repoRoot.appendingPathComponent("KlyxSign/Resources/Brand").path)
+            atPath: root.appendingPathComponent("KlyxSign/Resources/Brand").path)
         for name in brandFiles {
             XCTAssertFalse(name.contains("1024"),
                            "brand file \(name) pins a resolution in its name")

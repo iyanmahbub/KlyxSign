@@ -21,6 +21,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -28,8 +29,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Fail with a sentence instead of an artifact-action trace when the site
+      # tree is not on this ref (e.g. a dispatch from a branch without it).
+      - name: Site tree is present
+        run: |
+          if [ ! -f docs/site/index.html ]; then
+            echo "::error::docs/site/index.html is missing on this ref; nothing to deploy."
+            exit 1
+          fi
+
+      # `enablement: true` asks the API to turn Pages on (with GitHub Actions as
+      # the source) when it is not already: a first run on a repo that has never
+      # served Pages would otherwise die in configure-pages on a 404.
       - name: Setup Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload docs/site artifact
         uses: actions/upload-pages-artifact@v3
