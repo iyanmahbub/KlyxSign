@@ -968,8 +968,10 @@ protocol ContainerRuntimePort: AnyObject {
     /// be toggled off cleanly.
     func launchWithoutTweaks(_ id: String) async throws
     func stopAll()
-    /// Copies a picked file into the inbox. The feature layer never sees a
-    /// security-scoped URL or a file system call.
+    /// Synchronously stages a picker/deep-link URL into app-owned Inbox while its
+    /// security scope is live. Call this in the picker callback before starting a Task.
+    func stageIncomingFile(from picked: URL) throws -> URL
+    /// Copies a picked IPA into the inbox. Kept async for existing routing callers.
     func importIPA(from picked: URL) async throws -> URL
     /// Installs an IPA as a container guest: unpacks it and registers the .app
     /// under the guest roots so `launch(_:)` can run it in-process.

@@ -26,9 +26,9 @@ struct HostSettingsView: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)
             } header: {
-                Text("KlyxSign")
+                Text("Header Card")
             } footer: {
-                Text("KlyxSign's source feed and identity are independent of optional external bootstrap apps.")
+                Text("KlyxSign's identity and Stable/Beta release feeds are maintained by Rayn Mahbub.")
             }
 
             Section {
@@ -51,12 +51,6 @@ struct HostSettingsView: View {
                 }
 
                 NavigationLink {
-                    ServicesSettingsView()
-                } label: {
-                    Label("Background & Transfer", systemImage: "arrow.triangle.2.circlepath")
-                }
-
-                NavigationLink {
                     CredentialHandoffView().environmentObject(deps)
                 } label: {
                     Label("Import Existing Signing Credentials", systemImage: "key.horizontal")
@@ -76,10 +70,10 @@ struct HostSettingsView: View {
                     }
                 }
             } header: {
-                Text("Signing")
+                Text("Signing & Accounts")
             }
 
-            Section("Device installation") {
+            Section("Install & Guest Runtime") {
                 NavigationLink {
                     OnDeviceSetupView()
                 } label: {
@@ -108,10 +102,18 @@ struct HostSettingsView: View {
                 Text("Tunnel reachability still requires pairing and a compatible device. Over-the-air installation remains available only when the profile and install-method setting support it.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Updates & Diagnostics") {
+                NavigationLink {
+                    ServicesSettingsView()
+                } label: {
+                    Label("Background & Transfer", systemImage: "arrow.triangle.2.circlepath")
+                }
                 NavigationLink {
                     DeliveryRecoveryView()
                 } label: {
-                    Label("Delivery recovery", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Delivery recovery", systemImage: "checkmark.arrow.trianglehead.counterclockwise")
                 }
             }
 
@@ -123,13 +125,12 @@ struct HostSettingsView: View {
                 }
                 SiriAutomationSection()
             } header: {
-                Text("Data & Automation")
+                Text("Data, Backup & Reset")
             } footer: {
-                Text("KlyxSign builds on LiveContainer (AGPL-3.0) and SayoSign (GPL-3.0). "
-                     + "Attribution is in NOTICE at the repository root.")
+                Text("Open-source component notices, license terms and corresponding source are included in this distribution.")
             }
 
-            Section {
+            Section("About KlyxSign") {
                 NavigationLink {
                     KlyxAboutView()
                 } label: {
@@ -243,7 +244,12 @@ struct VaultBackupView: View {
                       allowedContentTypes: [.data],
                       allowsMultipleSelection: false) { result in
             guard case let .success(urls) = result, let url = urls.first else { return }
-            Task { await restore(url) }
+            do {
+                let stagedURL = try deps.containers.stageIncomingFile(from: url)
+                Task { await restore(stagedURL) }
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
         .alert("Backup error",
                isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {

@@ -55,9 +55,14 @@ struct CredentialHandoffView: View {
                         Text("Files to import")
                             .font(.subheadline.weight(.semibold))
                         deps.screens.credentialFilePicker { urls in
-                            selectedFiles = urls
-                            error = nil
-                            report = nil
+                            do {
+                                selectedFiles = try urls.map { try deps.containers.stageIncomingFile(from: $0) }
+                                error = nil
+                                report = nil
+                            } catch {
+                                selectedFiles = []
+                                self.error = error.localizedDescription
+                            }
                         }
 
                         CredentialHandoffFileRow(title: "Private key", filename: p12URL?.lastPathComponent, required: true)

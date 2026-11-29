@@ -101,16 +101,16 @@ STROKES = [("leg", LEG), ("stem", STEM), ("diag", DIAG)]
 
 APPEARANCES = {
     "light": {
-        "field": ((0x18, 0xB4, 0xFF), (0x0A, 0x66, 0xF5)),
-        "mark": ((0xFF, 0xFF, 0xFF), (0xE8, 0xF1, 0xFF)),
+        "field": ((0x1A, 0xC6, 0xFF), (0x16, 0x68, 0xF7)),
+        "mark": ((0xFF, 0xFF, 0xFF), (0xFF, 0xFF, 0xFF)),
         "rim": (0xFF, 0xFF, 0xFF),
-        "rim_alpha": 0.55,
+        "rim_alpha": 0.0,
         "ao": 0.32,
         "opaque": True,
     },
     "dark": {
-        "field": ((0x13, 0x17, 0x22), (0x0A, 0x0D, 0x14)),
-        "mark": ((0x4C, 0xC9, 0xFF), (0x1D, 0x8C, 0xFF)),
+        "field": ((0x1C, 0x1F, 0x26), (0x0E, 0x10, 0x15)),
+        "mark": ((0x1A, 0xC6, 0xFF), (0x16, 0x68, 0xF7)),
         "rim": (0xDC, 0xF2, 0xFF),
         "rim_alpha": 0.60,
         "ao": 0.38,
@@ -118,7 +118,7 @@ APPEARANCES = {
     },
     "tinted": {
         "field": ((0x14, 0x14, 0x16), (0x14, 0x14, 0x16)),
-        "mark": ((0xF2, 0xF4, 0xF8), (0xD4, 0xD8, 0xE0)),
+        "mark": ((0xFF, 0xFF, 0xFF), (0xFF, 0xFF, 0xFF)),
         "rim": (0xFF, 0xFF, 0xFF),
         "rim_alpha": 0.55,
         "ao": 0.34,
@@ -430,8 +430,27 @@ EMBLEM = os.path.join(BRAND_DIR, "Brandmark.png")
 MASTER_PATH = os.path.join(BRAND_DIR, "Brand.png")
 LOGO = os.path.join(SITE, "logo.png")
 FAVICON = os.path.join(SITE, "favicon.png")
+SITE_LOGO = os.path.join(ROOT, "docs", "site", "klyxsign-logo.png")
 SVG_NAMES = {"light": "icon-light.svg", "dark": "icon-dark.svg",
              "tinted": "icon-tinted.svg", "clear": "icon-clear.svg"}
+
+
+def squircle_mask(size):
+    """Antialiased superellipse mask approximating the iOS app-icon enclosure."""
+    scale = 4
+    canvas = size * scale
+    exponent = 5.0
+    half = (canvas - 1) / 2.0
+    points = []
+    for step in range(2048):
+        angle = 2.0 * np.pi * step / 2048
+        cx, sy = np.cos(angle), np.sin(angle)
+        x = half + half * np.sign(cx) * abs(cx) ** (2.0 / exponent)
+        y = half + half * np.sign(sy) * abs(sy) ** (2.0 / exponent)
+        points.append((x, y))
+    mask = Image.new("L", (canvas, canvas), 0)
+    ImageDraw.Draw(mask).polygon(points, fill=255)
+    return mask.resize((size, size), Image.LANCZOS)
 
 
 def build():
@@ -446,6 +465,10 @@ def build():
         arr = render(mode, SIZE)
         fmt = "RGBA" if arr.shape[2] == 4 else "RGB"
         Image.fromarray(arr, fmt).save(path, optimize=True)
+
+    primary = Image.fromarray(render("light", SIZE), "RGB").resize((512, 512), Image.LANCZOS)
+    primary.putalpha(squircle_mask(512))
+    primary.save(SITE_LOGO, optimize=True)
 
     emblem = render_emblem(MARK_SIZE)
     Image.fromarray(emblem, "RGBA").save(EMBLEM, optimize=True)
@@ -465,9 +488,15 @@ def main():
               "docs/brand/*.svg, site logo+favicon written")
         return 0
     problems = verify(APPEARANCE_FILES)
-    for path in (EMBLEM, MASTER_PATH, LOGO, FAVICON):
+    for path in (EMBLEM, MASTER_PATH, LOGO, FAVICON, SITE_LOGO):
         if not os.path.exists(path):
             problems.append(f"{os.path.relpath(path, ROOT)} is missing")
+    if os.path.exists(SITE_LOGO):
+        logo = Image.open(SITE_LOGO)
+        if logo.size != (512, 512) or logo.mode != "RGBA":
+            problems.append("docs/site/klyxsign-logo.png must be a 512x512 squircle-masked RGBA PNG")
+        elif logo.getpixel((0, 0))[3] != 0:
+            problems.append("docs/site/klyxsign-logo.png must have transparent squircle corners")
     for name in SVG_NAMES.values():
         if not os.path.exists(os.path.join(DOC_BRAND, name)):
             problems.append(f"docs/brand/{name} is missing")

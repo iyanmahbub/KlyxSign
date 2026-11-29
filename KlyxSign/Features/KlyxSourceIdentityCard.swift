@@ -14,16 +14,18 @@ struct KlyxSourceIdentityCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(Klyx.displayName)
                     .font(.headline)
-                Text("Official KlyxSign source feed")
+                Text("By Rayn Mahbub · Stable and Beta release feeds")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Text(Klyx.sourceFeedURL)
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let feedURL = URL(string: Klyx.sourceFeedURL) {
-                    Link(destination: feedURL) {
-                        Label("Open source.json", systemImage: "arrow.up.right.square")
+                if let stableURL = URL(string: Klyx.sourceFeedURL) {
+                    Link(destination: stableURL) {
+                        Label("Stable · source.json", systemImage: "arrow.up.right.square")
+                            .font(.caption.weight(.semibold))
+                    }
+                }
+                if let betaURL = URL(string: Klyx.betaFeedURL) {
+                    Link(destination: betaURL) {
+                        Label("Beta / Nightly · nightly.json", systemImage: "moon.stars")
                             .font(.caption.weight(.semibold))
                     }
                 }

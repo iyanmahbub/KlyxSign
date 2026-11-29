@@ -20,6 +20,9 @@ enum Klyx {
     static let urlScheme = "klyxsign"
     /// The project's own published source feed, independent of any bootstrapper.
     static let sourceFeedURL = "https://raynmahbub.github.io/KlyxSign/source.json"
+    static let betaFeedURL = "https://raynmahbub.github.io/KlyxSign/nightly.json"
+    static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0" }
+    static var userAgent: String { "KlyxSign/\(version) iOS" }
     /// Shared with the KlyxSandbox engines and the LiveProcess extension.
     static let appGroupID = "group.com.klyxsign.app"
 

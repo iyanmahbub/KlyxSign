@@ -17,10 +17,12 @@ struct EngineCertificatesView: View {
 
     var body: some View {
         NavigationStack {
-            deps.screens.certificatesScreen()
-                .navigationTitle("Certificates")
-                .navigationBarTitleDisplayMode(.inline)
-                .safeAreaInset(edge: .top) { statusBar }
+            VStack(spacing: 0) {
+                statusBar
+                deps.screens.certificatesScreen()
+            }
+            .navigationTitle("Certificates")
+            .navigationBarTitleDisplayMode(.inline)
         }
         .task {
             await deps.certificateTrust.refreshIfNeeded()
@@ -49,9 +51,10 @@ struct EngineCertificatesView: View {
                      ? "Container engine has a signing certificate"
                      : "Container engine has no certificate")
                     .font(.caption.weight(.semibold))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 Button {
                     Task {
@@ -61,11 +64,14 @@ struct EngineCertificatesView: View {
                     if deps.certificateTrust.isChecking {
                         ProgressView().controlSize(.small)
                     } else {
-                        Text("Check Revocation Now")
+                        Text("Check OCSP")
+                            .lineLimit(1)
                     }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityLabel("Check Revocation Now")
                 .disabled(deps.certificateTrust.isChecking || certificates.isEmpty)
 
                 Button(syncing ? "…" : "Sync") {
@@ -76,6 +82,8 @@ struct EngineCertificatesView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
+                .lineLimit(1)
                 .disabled(syncing || certificates.isEmpty)
             }
 
@@ -145,6 +153,7 @@ private struct CertificateTrustSummaryCard: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                 }
 
                 HStack(spacing: 5) {

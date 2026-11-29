@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KlyxSign Terminal Setup</title>
-<meta name="description" content="Use KlyxSign's read-only iOS terminal helper to check LocalDevVPN reachability and create a KlyxSign app handoff.">
+<meta name="description" content="Use KlyxSign's read-only iOS terminal helper to check paired-device tunnel reachability and create a KlyxSign app handoff.">
 <meta name="theme-color" content="#0b0b0f">
 <link rel="icon" href="assets/favicon.png" type="image/png">
 <link rel="stylesheet" href="style.css">
@@ -29,7 +29,7 @@
     <img src="assets/logo.png" width="64" height="64" alt="KlyxSign logo">
     <div>
       <h1>On-device terminal setup</h1>
-      <p class="lede">A small KlyxSign-owned shell helper for LocalDevVPN diagnostics and safe app handoffs.</p>
+      <p class="lede">A small KlyxSign-owned shell helper for paired-device tunnel diagnostics and safe app handoffs.</p>
     </div>
   </div>
 
@@ -37,7 +37,7 @@
     <div class="stat-label">Read-only helper</div>
     <div class="stat-value">No credentials. No silent install.</div>
     <p class="muted">
-      The script can test a TCP connection to LocalDevVPN's default endpoint, <code>10.7.0.1:49152</code>,
+      The script can test a TCP connection to the paired-device tunnel endpoint, <code>10.7.0.1:49152</code>,
       or print a KlyxSign link for an HTTPS source feed or IPA. It does not download or execute code,
       change iOS settings, access pairing files, or report an install receipt.
     </p>
@@ -56,7 +56,7 @@
     <pre><code>curl -fsSLo klyx-shell-bootstrap.sh 'https://raynmahbub.github.io/KlyxSign/klyx-shell-bootstrap.sh'
 sh ./klyx-shell-bootstrap.sh --doctor</code></pre>
     <p class="muted">
-      Keep LocalDevVPN connected and allow Local Network access. A successful TCP connection proves
+      Keep the required device tunnel active and allow Local Network access. A successful TCP connection proves
       reachability only; KlyxSign still performs its own pairing preflight. If the terminal lacks a
       network probe utility, open KlyxSign → Settings → Device Setup → Check tunnel readiness.
     </p>
@@ -81,8 +81,7 @@ sh ./klyx-shell-bootstrap.sh --source 'https://example.org/source.json'</code></
       or verification code into a terminal command.
     </p>
     <p class="muted">
-      This is an optional KlyxSign helper, not a BariStore, rootshell, or LocalDevVPN component. It needs no
-      root privilege, and KlyxSign remains usable without any terminal app.
+      This is an optional KlyxSign helper. It needs no root privilege, and KlyxSign remains usable without any terminal app.
     </p>
   </section>
 

@@ -238,7 +238,12 @@ struct GuestAppDetailSheet: View {
             }
 
             deps.screens.sandboxBackupFilePicker { archiveURL in
-                Task { await runRestore(from: archiveURL) }
+                do {
+                    let stagedURL = try deps.containers.stageIncomingFile(from: archiveURL)
+                    Task { await runRestore(from: stagedURL) }
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
             }
             .disabled(deps.guestContainers.isWorking)
 
