@@ -21,6 +21,9 @@
 //                                          routing sheet instead of being force-installed
 //    klyxsign://tab/<containers|discover|library|certificates|settings>
 //    klyxsign://transfer                    start the local uploader
+//    klyxsign://source?url=<https url>      subscribe an AltStore-style source
+//                                          (the altdirect.app hand-off shape) and
+//                                          open Discover
 //    anything else                          AppState.handleOpen(url)
 //
 
@@ -89,9 +92,37 @@ enum KlyxDeepLink {
                 }
             }
 
+        case "source":
+            guard let raw = value("url"), let target = Self.sourceLinkTarget(raw) else {
+                // A silent no-op is the worst answer to a broken link: say so instead.
+                workspace.routerError = "This source link has no usable ?url= parameter (http or https)."
+                return
+            }
+            Task {
+                do {
+                    try await deps.repository.addSource(target)
+                    workspace.tab = .discover
+                } catch {
+                    workspace.routerError = error.localizedDescription
+                }
+            }
+
         default:
             state.handleOpen(url)
         }
+    }
+
+    /// Validates a `?url=` parameter for the source route: absolute http(s) only,
+    /// so a crafted link cannot point the catalog loader at a file URL or a
+    /// custom scheme. Returns the normalised absolute string, or nil.
+    nonisolated static func sourceLinkTarget(_ raw: String) -> String? {
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespaces)),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              url.host() != nil else {
+            return nil
+        }
+        return url.absoluteString
     }
 
     /// Downloads, routes, and installs over the pairing tunnel when the router says

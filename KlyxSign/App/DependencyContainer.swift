@@ -33,6 +33,10 @@ final class DependencyContainer: ObservableObject {
     let library: LibraryPort
     let screens: ScreenFactoryPort
 
+    /// The "look inside" lens on IPAs and provisioning profiles. Pure inspection,
+    /// so previews and tests can bind their own without touching the engines.
+    let lens: IPAInspecting
+
     /// On-device install through the pairing tunnel (`klyxsign://install?...&tunnel=1`).
     /// Optional because it needs a pairing file to be useful and the tunnel is an
     /// engine facility: a preview or a test builds the container without one.
@@ -61,6 +65,7 @@ final class DependencyContainer: ObservableObject {
          certificates: CertificatePort? = nil,
          library: LibraryPort? = nil,
          screens: ScreenFactoryPort? = nil,
+         lens: IPAInspecting? = nil,
          deviceInstall: DeviceInstallPort? = nil,
          safeMode: SafeModeGuard? = nil) {
 
@@ -75,6 +80,7 @@ final class DependencyContainer: ObservableObject {
         self.certificates = certificates ?? CertificateService()
         self.library = library ?? LibraryService()
         self.screens = screens ?? ScreenFactory()
+        self.lens = lens ?? ProfileLensService()
         // Built from the adapters that were just resolved, so the tunnel uses the same
         // download and signing path the deep link already relies on.
         let resolvedTransport = self.transport
