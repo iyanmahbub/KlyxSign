@@ -61,6 +61,10 @@ final class ScreenFactory: ScreenFactoryPort {
     func credentialFilePicker(onPicked: @escaping ([URL]) -> Void) -> AnyView {
         AnyView(CredentialFilePickerButton(onPicked: onPicked))
     }
+
+    func ipaFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView {
+        AnyView(IPAFilePickerButton(onPicked: onPicked))
+    }
 }
 
 private struct CredentialFilePickerButton: View {
@@ -73,5 +77,24 @@ private struct CredentialFilePickerButton: View {
             Label("Choose files from Files", systemImage: "folder")
         }
         .buttonStyle(.bordered)
+    }
+}
+
+private struct IPAFilePickerButton: View {
+    let onPicked: (URL) -> Void
+
+    var body: some View {
+        Button {
+            let ipaTypes = [UTType(filenameExtension: "ipa"), UTType(filenameExtension: "tipa"), .archive]
+                .compactMap { $0 }
+            FilePicker.shared.pick(ipaTypes.isEmpty ? [.item] : ipaTypes, multiple: false) { urls in
+                if let picked = urls.first {
+                    onPicked(picked)
+                }
+            }
+        } label: {
+            Label("Choose Original IPA…", systemImage: "doc.badge.plus")
+        }
+        .buttonStyle(.borderedProminent)
     }
 }

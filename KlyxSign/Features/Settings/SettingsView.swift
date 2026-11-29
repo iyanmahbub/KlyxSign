@@ -61,6 +61,20 @@ struct HostSettingsView: View {
                 } label: {
                     Label("Import Existing Signing Credentials", systemImage: "key.horizontal")
                 }
+
+                NavigationLink {
+                    KeptOriginalsSettingsView()
+                } label: {
+                    let usage = deps.keptOriginals.usageSummary()
+                    LabeledContent {
+                        Text(usage.keepOriginalIPAs
+                             ? "\(usage.formattedUsed) / \(usage.formattedCap)"
+                             : "Off")
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        Label("Kept Originals & Refresh", systemImage: "internaldrive")
+                    }
+                }
             } header: {
                 Text("Signing")
             }

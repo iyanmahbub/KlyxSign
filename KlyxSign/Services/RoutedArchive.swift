@@ -108,8 +108,12 @@ struct RoutedArchive {
 
     /// Re-open the packed output, not the mutable sign directory. A structural
     /// check distinct from macOS codesign verification and the OS install verdict.
-    func checkOutput(against input: RoutedArchive, id: String, profile: Data) throws -> IPAMetadataSummary {
-        guard plan.bundleID == id, frameworks == input.frameworks,
+    func checkOutput(against input: RoutedArchive,
+                     id: String,
+                     profile: Data,
+                     additionalFrameworks: Set<String> = []) throws -> IPAMetadataSummary {
+        let expectedFrameworks = input.frameworks.union(additionalFrameworks)
+        guard plan.bundleID == id, frameworks == expectedFrameworks,
               try Data(contentsOf: app.appendingPathComponent("embedded.mobileprovision")) == profile else {
             throw SayoError("The signed IPA does not match the selected profile, identifier or framework inventory.")
         }

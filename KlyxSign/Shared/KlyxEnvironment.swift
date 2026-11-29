@@ -77,6 +77,9 @@ enum KlyxPaths {
     /// Signed output.
     static var signed: URL { dir("Signed", in: documents) }
 
+    /// Immutable cache of unmodified imported IPAs for 1-tap in-place refresh.
+    static var keptOriginals: URL { dir("keptOriginals") }
+
     /// Scratch space for unpacking before install.
     static var work: URL { dir("Work", in: fm.temporaryDirectory) }
 

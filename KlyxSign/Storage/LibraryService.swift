@@ -2,11 +2,8 @@
 //  LibraryService.swift
 //  KlyxSign/Storage
 //
-//  `LibraryPort` over the signer's signed-app list.
-//
-//  Storage, not Services: it mutates persisted state and returns nothing but value
-//  types. The `signed` array lives in AppState and is written by `save()` to
-//  Paths.stateFile; there is deliberately no second persistence layer here.
+//  `LibraryPort` over the signer's signed-app list, enriched with certificate OCSP
+//  trust status, expiry metadata, and kept-original availability.
 //
 
 import Foundation
@@ -14,28 +11,103 @@ import Foundation
 @MainActor
 final class LibraryService: LibraryPort {
 
-    private var state: AppState { AppState.shared }
+    private let stateProvider: () -> AppState
+    private weak var keptOriginals: KeptOriginalsStore?
+    private weak var trustPort: CertificateTrustPort?
+
+    init(stateProvider: @escaping () -> AppState = { AppState.shared },
+         keptOriginals: KeptOriginalsStore? = nil,
+         trustPort: CertificateTrustPort? = nil) {
+        self.stateProvider = stateProvider
+        self.keptOriginals = keptOriginals
+        self.trustPort = trustPort
+    }
 
     func apps() -> [SignedAppSummary] {
-        state.signed.map {
-            SignedAppSummary(id: $0.id.uuidString,
-                             name: $0.name,
-                             bundleID: $0.bundleID,
-                             version: $0.version,
-                             signedAt: $0.signedAt)
+        let state = stateProvider()
+        return state.signed.map { app in
+            buildSummary(for: app, state: state)
         }
     }
 
     func remove(_ id: String) throws {
+        let state = stateProvider()
         guard let uuid = UUID(uuidString: id),
               let index = state.signed.firstIndex(where: { $0.id == uuid }) else {
             throw LibraryError.notFound(id)
         }
-        // `deleteSigned` owns removal end to end: the .ipa on disk, the container
-        // data and the pending expiry notification all die with the record.
-        // Removing only from `state.signed` (the earlier behaviour) leaked all
-        // three compared to the vendored screen's own remove path.
         state.deleteSigned(state.signed[index])
+        keptOriginals?.removeRecipe(appID: id)
+    }
+
+    private func buildSummary(for app: SignedApp, state: AppState) -> SignedAppSummary {
+        let appID = app.id.uuidString
+        let recipe = keptOriginals?.recipe(forAppID: appID, fallbackBundleID: app.bundleID)
+        let matchingCert = app.certificateID.flatMap { id in
+            state.certificates.first { $0.id == id }
+        } ?? state.certificates.first { $0.nickname == app.certificateName }
+
+        let resolvedExpiresAt = app.validUntil ?? matchingCert?.expires
+        let resolvedTrust = resolveTrustStatus(
+            for: app,
+            certificate: matchingCert,
+            expiresAt: resolvedExpiresAt
+        )
+        let hasOriginal = checkOriginalAvailable(for: app, recipe: recipe, state: state)
+        let tweaks = app.tweaks.isEmpty ? (recipe?.injectedTweaks ?? []) : app.tweaks
+
+        return SignedAppSummary(
+            id: appID,
+            name: app.name,
+            bundleID: app.bundleID,
+            version: app.version,
+            signedAt: app.signedAt,
+            expiresAt: resolvedExpiresAt,
+            certificateID: (app.certificateID ?? matchingCert?.id)?.uuidString,
+            certificateName: app.certificateName,
+            trustStatus: resolvedTrust,
+            isContainerApp: app.container == true || recipe?.targetMode == .guestContainer,
+            hasKeptOriginal: hasOriginal,
+            overrides: recipe?.overrides ?? .none,
+            tweaks: tweaks
+        )
+    }
+
+    private func resolveTrustStatus(for app: SignedApp,
+                                    certificate: StoredCertificate?,
+                                    expiresAt: Date?) -> OCSPCertificateStatus {
+        if let certID = (app.certificateID ?? certificate?.id)?.uuidString,
+           let cached = trustPort?.cachedStatus(for: certID) {
+            if case .revoked = cached { return cached }
+            if let expiresAt, expiresAt <= Date() { return .expired }
+            return cached
+        }
+        if let expiresAt, expiresAt <= Date() {
+            return .expired
+        }
+        if let certificate {
+            if certificate.ocsp == .revoked { return .revoked(reason: certificate.revokedAt) }
+            if certificate.isExpired { return .expired }
+            if certificate.ocsp == .good { return .valid }
+        }
+        return .unknown(diagnostic: "Not checked yet")
+    }
+
+    private func checkOriginalAvailable(for app: SignedApp,
+                                        recipe: SavedAppSigningRecipe?,
+                                        state: AppState) -> Bool {
+        let candidateBundleID = recipe?.originalBundleID ?? app.bundleID
+        if keptOriginals?.hasOriginal(
+            sha256Hex: recipe?.originalSHA256Hex,
+            bundleID: candidateBundleID
+        ) == true {
+            return true
+        }
+        if let libraryID = app.libraryID,
+           let imported = state.library.first(where: { $0.id == libraryID }) {
+            return FileManager.default.fileExists(atPath: state.ipaURL(imported).path)
+        }
+        return false
     }
 }
 

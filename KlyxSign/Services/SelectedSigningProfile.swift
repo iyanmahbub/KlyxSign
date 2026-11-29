@@ -86,18 +86,25 @@ struct SelectedSigningProfile {
         }
         let settings = state.settings
         guard (0...9).contains(settings.compressionLevel) else { throw SayoError("Invalid compression level.") }
+        let requestedBundleID: String = {
+            if let custom = request.customBundleID?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !custom.isEmpty {
+                return custom
+            }
+            return app.bundleID
+        }()
         let profile: Data
         let bundleID: String
         let identity: Identity
         if cert.fromAppleID {
             identity = try state.identity(for: cert)
-            (profile, bundleID) = try await AppleAccount.profile(for: cert, bundleID: app.bundleID,
+            (profile, bundleID) = try await AppleAccount.profile(for: cert, bundleID: requestedBundleID,
                                                                  name: app.displayName, anisetteURL: settings.anisetteURL)
         } else {
             guard let files = state.certificateFiles(cert) else { throw SayoError("The selected certificate, profile or Keychain password is unavailable.") }
             identity = try SayoCore.importP12(files.p12, password: files.password)
             profile = files.profile
-            bundleID = app.bundleID // Never silently change an ID to fit an unrelated explicit profile.
+            bundleID = requestedBundleID // Never silently change an ID to fit an unrelated explicit profile.
         }
         guard selected?.id == cert.id else { throw SayoError("The selected certificate changed during preparation.") }
         guard identity.details.notBefore <= Date(), Date() < identity.details.notAfter else { throw SayoError("The certificate is not currently valid.") }
