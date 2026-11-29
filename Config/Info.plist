@@ -118,14 +118,15 @@
 	     accept inbound connections; without it the local-network prompt never
 	     appears and LocalTransferService's listener silently fails.
 
-	     NSBonjourServices must match the type the listener publishes
-	     (LocalTransferService sets NWListener.Service(type: "_http._tcp")).
+	     NSBonjourServices includes both the local transfer listener's _http._tcp
+	     service and PairingHost's _remotepairing-pairable-host._tcp service.
 	     ============================================================ -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>KlyxSign runs a small file-transfer server on your local network so you can drop IPAs, certificates and profiles from a computer on the same Wi-Fi. A pairing tunnel may also use the local network.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>
+		<string>_remotepairing-pairable-host._tcp</string>
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>

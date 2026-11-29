@@ -40,6 +40,14 @@ Patches (all verified against the pinned tree):
                LiveContainerSwiftUI.framework is absent: KlyxSign compiles the UI
                into the main binary, so control returns to the host entry point.
 
+  AppleID.swift / AppleIDViews.swift / AppState.swift (credential_patches.py)
+               Routes Apple certificate conflicts through a narrow host port. Default
+               behavior reuses a matching local key; otherwise the UI offers import,
+               a secondary Apple ID or explicit certificate revocation with a warning.
+               The Apple ID flow also validates six-digit codes, adds action/status-aware
+               trusted-device and SMS diagnostics, offers bidirectional fallback/resend,
+               and enables SwiftUI one-time-code autofill. All deltas are scripted.
+
   zip.c          Rejects unsafe, duplicate and ASCII case-alias paths, symlinks and
                special files; bounds archive, central-directory, entry-count and
                expanded-size budgets; verifies

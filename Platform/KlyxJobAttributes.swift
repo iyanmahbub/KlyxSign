@@ -8,7 +8,8 @@
 //  not importable from the host).
 //
 //  It therefore has to stay pure: Foundation + ActivityKit only, no engine type, no
-//  bundle lookup, no shared state. Everything it displays arrives in `ContentState`.
+//  bundle lookup, no shared state. Everything it displays arrives in `ContentState`;
+//  the optional six-digit pairing code is populated only for a pairing activity.
 //
 
 import ActivityKit
@@ -20,6 +21,7 @@ enum KlyxJobKind: String, Codable, Hashable {
     case sign
     case install
     case renewal
+    case pairing
 
     var label: String {
         switch self {
@@ -27,6 +29,7 @@ enum KlyxJobKind: String, Codable, Hashable {
         case .sign: return "Signing"
         case .install: return "Installing"
         case .renewal: return "Renewing certificates"
+        case .pairing: return "Pairing"
         }
     }
 }
@@ -42,6 +45,8 @@ struct KlyxJobAttributes: ActivityAttributes {
         var progress: Double?
         /// Short status line, already localised by the app.
         var status: String
+        /// Six-digit RemotePairing PIN, present only while pairing is awaiting approval.
+        var pairingCode: String? = nil
     }
 
     /// Stable per-job identifier, e.g. the bundle id being installed.

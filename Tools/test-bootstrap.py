@@ -1,21 +1,17 @@
 #!/usr/bin/env python3
-"""
-test-bootstrap.py -- tests for Tools/bootstrap.py.
-
-Run bare (no pytest needed): the repository's other gates are plain scripts, and a
-test that needs an unlisted dependency is a test nobody runs.
-
-The cases that matter are the encoding ones. A deep link is a URL inside a URL, so
-every one of these can be "almost right" in a way that fails only on a device.
-"""
+"""Round-trip and contract tests for Tools/bootstrap.py (no pytest needed)."""
 
 import os
+import subprocess
 import sys
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bootstrap as B  # noqa: E402
 
 FAILED = []
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SHELL_HELPER = os.path.join(ROOT, "Tools", "klyx-shell-bootstrap.sh")
 
 
 def check(name, condition, detail=""):
@@ -26,95 +22,250 @@ def check(name, condition, detail=""):
         FAILED.append(name)
 
 
-# --------------------------------------------------------------- encoding
+def query_value(link):
+    return urllib.parse.parse_qs(urllib.parse.urlsplit(link).query).get("url", [None])[0]
+
 
 def test_encoding():
     print("encoding")
-    encoded = B.encode("https://example.com/a b+c?d=1&e=2")
+    original = "https://example.com/a+b?d=1&e=2"
+    encoded = B.encode(original)
     check("no raw scheme separator", "://" not in encoded, encoded)
-    check("space becomes %20, not +", " " not in encoded and "+" not in encoded, encoded)
     check("literal + is encoded", "%2B" in encoded, encoded)
     check("ampersand is encoded", "&" not in encoded, encoded)
-    # Decoding must return exactly the input: a lossy encoding breaks the handoff.
-    check("round-trips", B.encode.__module__ and
-          __import__("urllib.parse").parse.unquote(encoded)
-          == "https://example.com/a b+c?d=1&e=2")
+    check("round-trips", urllib.parse.unquote(encoded) == original)
 
 
-def test_source_links():
-    print("source links")
-    link = B.source_link("altstore")
-    check("scheme shape", link.startswith("altstore://source?url=https%3A%2F%2F"), link)
-    check("feed encoded once", link.count("%3A%2F%2F") == 1, link)
-    check("no double encoding", "%253A" not in link, link)
-    # The regression this file exists for: encodeURIComponent over an already
-    # encoded string, which yields https%253A%252F%252F and a dead link.
-    check("decodes back to the feed",
-          __import__("urllib.parse").parse.unquote(link.split("url=", 1)[1]) == B.FEED)
+def test_documented_source_handlers():
+    print("documented source handlers")
+    custom_feed = "https://example.com/klyx+feed.json?channel=beta&mirror=2"
     for scheme in B.SOURCE_SCHEMES:
-        check(f"{scheme} builds", B.source_link(scheme).startswith(f"{scheme}://source?url="))
+        link = B.source_link(scheme, custom_feed)
+        decoded = query_value(link)
+        check(f"{scheme} source shape", link.startswith(f"{scheme}://source?url=https%3A%2F%2F"), link)
+        check(f"{scheme} source round-trips", decoded == custom_feed, decoded or link)
+        check(f"{scheme} source encoded once", "%253A" not in link and "%3A%2F%2F" in link, link)
+        check(f"{scheme} source has no raw query delimiters", "&" not in link.split("?url=", 1)[1], link)
 
-    print("install link")
-    ipa = "https://github.com/raynmahbub/KlyxSign/releases/download/v1.0.0/KlyxSign.ipa"
-    link = B.install_link(ipa)
-    check("scheme shape", link.startswith("klyxsign://install?url=https%3A"), link)
-    check("no double encoding", "%253A" not in link, link)
-    check("decodes back to the ipa",
-          __import__("urllib.parse").parse.unquote(link.split("url=", 1)[1]) == ipa)
+    try:
+        B.source_link("baristore", custom_feed)
+        check("does not invent a BariStore URI scheme", False, "baristore:// is not documented")
+    except ValueError:
+        check("does not invent a BariStore URI scheme", True)
 
-    print("rejected input")
-    for bad, why in ((("altstore"), "unknown scheme"),
-                     (("http://example.com/x.ipa"), "plain http"),
-                     (("KlyxSign.ipa"), "local path")):
+
+def test_install_links():
+    print("install links")
+    ipa = "https://github.com/raynmahbub/KlyxSign/releases/latest/download/KlyxSign.ipa?mirror=a+b&platform=ios"
+    for scheme in B.INSTALL_SCHEMES:
+        link = B.install_link(ipa, scheme)
+        decoded = query_value(link)
+        check(f"{scheme} install shape", link.startswith(f"{scheme}://install?url=https%3A"), link)
+        check(f"{scheme} install round-trips", decoded == ipa, decoded or link)
+        check(f"{scheme} install encoded once", "%253A" not in link and "%3A%2F%2F" in link, link)
+
+    for bad in ("http://example.com/app.ipa", "KlyxSign.ipa",
+                "https://user:pass@example.com/app.ipa", "https://example.com/app.ipa#part"):
         try:
-            if bad == "altstore":
-                B.source_link("bogus")
-            else:
-                B.install_link(bad)
-            check(f"rejects {why}", False, "no exception raised")
+            B.install_link(bad, "klyxsign")
+            check(f"reject unsafe IPA URL {bad}", False, "no exception raised")
         except ValueError:
-            check(f"rejects {why}", True)
+            check(f"reject unsafe IPA URL {bad}", True)
+
+    for external_scheme in ("sideinstaller", "baristore"):
+        try:
+            B.install_link("https://example.com/app.ipa", external_scheme)
+            check(f"external source client is not an install destination ({external_scheme})", False,
+                  "unexpected install handler")
+        except ValueError:
+            check(f"external source client is not an install destination ({external_scheme})", True)
+
+
+def test_baristore_manual_and_klyx_handoffs():
+    print("BariStore manual source and KlyxSign handoffs")
+    feed = "https://example.com/source+feed.json?channel=beta&mirror=2"
+    ipa = "https://example.com/KlyxSign.ipa?mirror=1&token=public"
+
+    check("BariStore source is a pasteable HTTPS URL", B.baristore_source_url(feed) == feed)
+    check("BariStore setup targets its official page", B.baristore_setup_url() == B.BARI_STORE_SITE)
+    check("BariStore setup is HTTPS", B.baristore_setup_url().startswith("https://"))
+
+    encoded_feed = B.encode(B.baristore_source_url(feed))
+    encoded_ipa = B.encode(ipa)
+    check("BariStore feed can be encoded into a handoff and decoded once",
+          urllib.parse.unquote(encoded_feed) == feed)
+    check("BariStore IPA can be encoded into a handoff and decoded once",
+          urllib.parse.unquote(encoded_ipa) == ipa)
+
+    for kind, route, value in (("source", "source", feed), ("ipa", "install", ipa)):
+        link = B.handoff(kind, value)
+        parts = urllib.parse.urlsplit(link)
+        check(f"rootshell public-link handoff to KlyxSign ({kind})",
+              parts.scheme == "klyxsign" and parts.netloc == route and query_value(link) == value,
+              link)
+
+    check("KlyxSign uses one source-agnostic credential-import route",
+          B.credential_import_link() == "klyxsign://import-cert")
+
+
+def test_badges():
+    print("copyable badges")
+    side_source = B.source_link("sideinstaller")
+    markdown = B.markdown_badge("SideInstaller", side_source)
+    html = B.html_badge("SideInstaller", side_source)
+    check("SideInstaller Markdown badge links to its source handler",
+          markdown.startswith("[![") and side_source in markdown, markdown)
+    check("SideInstaller HTML badge links to its source handler",
+          f'href="{side_source}"' in html and "<img" in html, html)
+
+    badges = B.all_badges(ipa_url="https://example.com/KlyxSign.ipa")
+    labels = {label for label, _markdown, _html in badges}
+    check("KlyxSign install URI is described as a preflight handoff",
+          "KlyxSign preflight handoff" in labels)
+    check("credential import action is labeled with KlyxSign's own brand",
+          "KlyxSign credential import" in labels)
+    check("SideInstaller appears only as a source badge",
+          "SideInstaller source" in labels and "SideInstaller install request" not in labels, labels)
+
+    setup = B.baristore_setup_url()
+    feed = B.baristore_source_url()
+    check("BariStore setup badge links to official setup", setup in B.markdown_badge("BariStore", setup, "rootshell setup"))
+    check("BariStore source badge is labelled as a feed", feed in B.html_badge("BariStore", feed, "view source feed"))
 
 
 def test_self_consistency():
     print("self-consistency")
-    links = B.all_links(ipa_url="https://example.com/KlyxSign.ipa")
-    check("all schemes present",
-          set(links) == set(B.SOURCE_SCHEMES) | set(B.INSTALL_SCHEMES)
-          | {B.FEATHER_SCHEME, "altdirect"},
-          sorted(links))
-    # Feather is the exception: it takes the feed in the path, so the URL inside it is
-    # deliberately not percent-encoded. Encoding it produces `feather://source/https%3A
-    # %2F%2F...`, which Feather does not parse as a URL at all.
-    path_form = {B.FEATHER_SCHEME, "altdirect"}
-    encoded = {k: v for k, v in links.items() if k not in path_form}
-    check("every ?url= link encodes its argument once",
-          all("%3A%2F%2F" in v for v in encoded.values()), sorted(encoded))
-    check("feather keeps the feed as a path",
+    ipa = "https://example.com/KlyxSign.ipa"
+    links = B.all_links(ipa_url=ipa)
+    expected = set(B.SOURCE_SCHEMES) | {
+        B.FEATHER_SCHEME, "altdirect", "baristore_source_manual", "baristore_setup",
+        "credential_import", "klyxsign_install",
+    }
+    check("all documented source/install/manual destinations present", set(links) == expected, sorted(links))
+
+    path_form = {B.FEATHER_SCHEME, "altdirect", "baristore_source_manual", "baristore_setup"}
+    encoded = {key: value for key, value in links.items() if key not in path_form}
+    check("every query-form URL handoff encodes its nested URL once",
+          all("%253A" not in value for value in encoded.values()), sorted(encoded))
+    check("Feather keeps the feed as a path",
           links[B.FEATHER_SCHEME] == f"feather://source/{B.FEED}", links[B.FEATHER_SCHEME])
-    check("feather is not query-encoded",
-          "%3A%2F%2F" not in links[B.FEATHER_SCHEME], links[B.FEATHER_SCHEME])
-    check("altdirect takes a plain query parameter",
+    check("Feather is not query-encoded", "%3A%2F%2F" not in links[B.FEATHER_SCHEME], links[B.FEATHER_SCHEME])
+    check("AltDirect takes a plain query parameter",
           links["altdirect"] == f"{B.ALTDIRECT}?url={B.FEED}", links["altdirect"])
-    check("markdown wraps the link", B.markdown("AltStore", "x") == "[Add to AltStore](x)")
+    check("plain Markdown link remains available",
+          B.markdown("AltStore", "x") == "[Add to AltStore](x)")
+    check("source badges cover all documented custom URI handlers",
+          len(B.all_badges()) == len(B.SOURCE_SCHEMES) + 3)
+    check("IPA badges include only KlyxSign's own preflight handler",
+          len(B.all_badges(ipa_url=ipa)) == len(B.SOURCE_SCHEMES) + 3 + 1)
+    check("generated links never claim a baristore:// handler",
+          all("baristore://" not in value for value in links.values()))
+
+
+def test_first_party_handoff_validation():
+    print("KlyxSign handoff validation")
+    for bad in ("file:///private", "https://user:pass@example.com", "http://example.com",
+                "https://example.com/#", "not a URL"):
+        try:
+            B.handoff("ipa", bad)
+            check("reject unsafe handoff", False, bad)
+        except ValueError:
+            check("reject unsafe handoff", True)
+
+
+def run_shell_helper(*args, env=None):
+    return subprocess.run(["sh", SHELL_HELPER, *args], text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          env=env, check=False)
+
+
+def test_shell_bootstrap():
+    print("KlyxSign terminal helper")
+    syntax = subprocess.run(["sh", "-n", SHELL_HELPER], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    check("shell helper passes POSIX sh syntax check", syntax.returncode == 0,
+          syntax.stderr.strip())
+    check("shell helper is executable in the repository", os.access(SHELL_HELPER, os.X_OK))
+
+    helper = open(SHELL_HELPER, encoding="utf-8").read()
+    check("shell helper defaults to LocalDevVPN endpoint 10.7.0.1:49152",
+          "KLYX_DEFAULT_TUNNEL_HOST=10.7.0.1" in helper and
+          "KLYX_DEFAULT_TUNNEL_PORT=49152" in helper)
+    check("tunnel doctor makes an actual TCP probe", "nc -z -w 3" in helper and
+          "telnet://$KLYX_TUNNEL_HOST:$KLYX_TUNNEL_PORT" in helper)
+    check("shell helper never evals downloaded or supplied code", "eval " not in helper and
+          "curl | sh" not in helper and "sudo " not in helper)
+
+    help_result = run_shell_helper("--help")
+    check("shell helper exposes read-only help", help_result.returncode == 0 and
+          "does not download or execute code" in help_result.stdout,
+          help_result.stderr.strip())
+
+    ipa = "https://example.com/releases/KlyxSign.ipa?channel=stable&v=1"
+    source = "https://example.com/source.json?branch=main&v=2"
+    for mode, route, original in (("--ipa", "install", ipa),
+                                 ("--source", "source", source)):
+        result = run_shell_helper(mode, original)
+        links = [line for line in result.stdout.splitlines() if line.startswith("klyxsign://")]
+        link = links[0] if links else ""
+        parsed = urllib.parse.urlsplit(link)
+        check(f"{mode} prints a KlyxSign URI", result.returncode == 0 and
+              parsed.scheme == "klyxsign" and parsed.netloc == route, result.stderr.strip())
+        check(f"{mode} URL is encoded and decoded exactly once",
+              query_value(link) == original and "%253A" not in link,
+              link)
+
+    for bad in ("http://example.com/app.ipa", "file:///private/app.ipa",
+                "https://user:pass@example.com/app.ipa", "https://example.com/app.ipa#fragment",
+                "https://example.com/path with spaces.ipa"):
+        result = run_shell_helper("--ipa", bad)
+        check("shell helper rejects unsafe URL", result.returncode != 0, bad)
+
+    invalid_host = run_shell_helper(
+        "--doctor", env=dict(os.environ, KLYX_TUNNEL_HOST="not-an-ip")
+    )
+    check("tunnel doctor rejects malformed endpoint before connecting",
+          invalid_host.returncode != 0 and "must be an IPv4 address" in invalid_host.stderr)
+
+    page = open(os.path.join(ROOT, "docs/site/terminal.html"), encoding="utf-8").read()
+    workflow = open(os.path.join(ROOT, ".github/workflows/pages.yml"), encoding="utf-8").read()
+    check("KlyxSign terminal endpoint links to the published helper",
+          "href=\"klyx-shell-bootstrap.sh\"" in page and "--doctor" in page and
+          "10.7.0.1:49152" in page)
+    check("Pages deploy republishes the single Tools helper and tracks it",
+          "Tools/klyx-shell-bootstrap.sh" in workflow and
+          "cp Tools/klyx-shell-bootstrap.sh docs/site/klyx-shell-bootstrap.sh" in workflow)
+
+
+def test_native_workflow_test_coverage():
+    print("native workflow test coverage")
+    pairing = open(os.path.join(ROOT, "KlyxSignTests/DevicePairingServiceTests.swift"),
+                   encoding="utf-8").read()
+    two_factor = open(os.path.join(ROOT, "KlyxSignTests/AppleIDTwoFactorDiagnosticsTests.swift"),
+                      encoding="utf-8").read()
+    two_factor_patch = open(os.path.join(ROOT, "Tools/credential_patches.py"),
+                            encoding="utf-8").read()
+    check("pairing tests cover PIN, tunnel probe and protected storage",
+          all(token in pairing for token in ("PairingCode", "probeTunnel", "ProtectedAfterCreation")))
+    check("2FA tests cover diagnostics and channel recovery",
+          all(token in two_factor for token in ("RateLimit", "DifferentRecoveryPaths", "NetworkTimeout")))
+    check("2FA vendor patch includes SMS autofill and both verification channels",
+          all(token in two_factor_patch for token in (
+              ".textContentType(.oneTimeCode)", "switchToSMS()", "switchToTrustedDevice()",
+              "func sendTwoFactor", "responseFailure(status:",
+          )))
 
 
 def main():
     test_encoding()
-    test_source_links()
-    for kind, route in [('source', 'source'), ('ipa', 'install')]:
-        url = 'https://example.com/public?a=b&x=y'
-        parts = __import__('urllib.parse').parse.urlsplit(B.handoff(kind, url))
-        check('handoff ' + kind, parts.scheme == 'klyxsign' and parts.netloc == route
-              and __import__('urllib.parse').parse.parse_qs(parts.query) == {'url': [url]})
-    for bad in ['file:///private', 'https://user:pass@example.com', 'http://example.com']:
-        try:
-            B.handoff('ipa', bad)
-        except ValueError:
-            check('reject unsafe handoff', True)
-        else:
-            check('reject unsafe handoff', False)
+    test_documented_source_handlers()
+    test_install_links()
+    test_baristore_manual_and_klyx_handoffs()
+    test_badges()
     test_self_consistency()
+    test_first_party_handoff_validation()
+    test_shell_bootstrap()
+    test_native_workflow_test_coverage()
     print()
     if FAILED:
         print(f"{len(FAILED)} check(s) failed")

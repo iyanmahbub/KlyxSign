@@ -1,7 +1,9 @@
 # KlyxSignLiveActivity
 
 A WidgetKit extension that presents KlyxSign's in-flight jobs (download, sign, install,
-7-day renewal) on the Lock Screen and in the Dynamic Island.
+7-day renewal, and on-device pairing) on the Lock Screen and in the Dynamic Island. During
+pairing it shows only the validated six-digit PIN; signing and device delivery show their
+current status and progress, with the terminal install state labeled as transport-reported.
 
 - Bundle id: `com.klyxsign.app.liveactivity`
 - Extension point: `com.apple.widgetkit-extension`
@@ -20,7 +22,8 @@ deliberately pure: ActivityKit + Foundation, no engine type, no bundle lookup.
 ## What it deliberately cannot do
 
 - It never receives certificate material, keychain data or a `.p12`. `ContentState` carries
-  a subject string, an optional 0…1 progress and a status line.
+  a subject string, an optional 0…1 progress, a status line and (only during pairing) a
+  validated six-digit PIN. Pairing completion clears the PIN before ending the activity.
 - It does not read the app group. The entitlement is declared so a future revision can
   share a small job pointer without re-provisioning, but nothing is read today. Sharing
   `group.com.klyxsign.app` is also what keeps the App Group id consistent across

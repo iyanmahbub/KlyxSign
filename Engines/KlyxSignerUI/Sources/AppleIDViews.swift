@@ -22,6 +22,11 @@ struct AppleIDView: View {
     @State private var revokeChoices: [[String: Any]] = []
     @State private var revokeSelected: Set<String> = []
     @State private var pendingTeam: [String: Any]?
+    @State private var conflictPrompt: CertificateConflictPrompt?
+    @State private var conflictTeam: [String: Any]?
+    @State private var conflictPolicy: CertificateConflictPolicy?
+    @State private var showingCredentialImport = false
+    @State private var certificateCountBeforeImport = 0
 
     var body: some View {
         NavigationView {
@@ -49,6 +54,9 @@ struct AppleIDView: View {
         }
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(working)
+        .sheet(isPresented: $showingCredentialImport, onDismiss: resumeAfterCredentialImport) {
+            ImportCertificateView(prefillP12: nil, prefillProfile: nil).environmentObject(state)
+        }
     }
 
     private var topBar: some View {
@@ -146,7 +154,9 @@ struct AppleIDView: View {
 
     @ViewBuilder
     private var content: some View {
-        if step == 0 {
+        if conflictPrompt != nil {
+            certificateConflictStep
+        } else if step == 0 {
             accountStep
         } else if step == 1 {
             codeStep
@@ -250,6 +260,8 @@ struct AppleIDView: View {
                     .font(.system(size: 30, weight: .bold, design: .monospaced))
                     .multilineTextAlignment(.center)
                     .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .accessibilityIdentifier("appleid.twofactor.code")
                     .foregroundColor(Theme.textPrimary)
                     .padding(.vertical, 15)
                     .frame(maxWidth: .infinity)
@@ -258,16 +270,38 @@ struct AppleIDView: View {
                             .fill(Theme.surfaceInset.opacity(0.65))
                             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).stroke(Theme.border, lineWidth: 0.7))
                     )
-                Text(factor == .sms ? L("A code was sent by SMS.") : L("Check your other Apple device for the code."))
+                Text(factor == .sms ? L("A code was sent by SMS. iOS can fill it from Messages.") : L("Check your other Apple device for the code."))
                     .font(SayoType.caption)
                     .foregroundColor(Theme.textSecondary)
                 Button {
                     Haptics.light()
-                    Task { await switchToSMS() }
+                    Task { await resendCode() }
                 } label: {
-                    Label(L("Send SMS instead"), systemImage: "message.fill")
+                    Label(L("Resend code"), systemImage: "arrow.clockwise")
                         .font(SayoType.captionStrong)
                         .foregroundColor(Theme.coral)
+                }
+                .disabled(working)
+                if factor == .trustedDevice {
+                    Button {
+                        Haptics.light()
+                        Task { await switchToSMS() }
+                    } label: {
+                        Label(L("Send SMS instead"), systemImage: "message.fill")
+                            .font(SayoType.captionStrong)
+                            .foregroundColor(Theme.coral)
+                    }
+                    .disabled(working)
+                } else {
+                    Button {
+                        Haptics.light()
+                        Task { await switchToTrustedDevice() }
+                    } label: {
+                        Label(L("Use a trusted device instead"), systemImage: "iphone")
+                            .font(SayoType.captionStrong)
+                            .foregroundColor(Theme.coral)
+                    }
+                    .disabled(working)
                 }
             }
             .padding(16)
@@ -283,8 +317,8 @@ struct AppleIDView: View {
                 }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(working || code.count < 6)
-            .opacity(working || code.count < 6 ? 0.55 : 1)
+            .disabled(working || !TwoFactorDiagnostics.isValidCode(code))
+            .opacity(working || !TwoFactorDiagnostics.isValidCode(code) ? 0.55 : 1)
         }
     }
 
@@ -390,6 +424,76 @@ struct AppleIDView: View {
         }
     }
 
+    @ViewBuilder
+    private var certificateConflictStep: some View {
+        if let prompt = conflictPrompt {
+            VStack(spacing: 13) {
+                SectionLabel(title: prompt.title,
+                             subtitle: "KlyxSign cannot sign with a certificate whose private key is not on this device. No certificate has been revoked.")
+
+                VStack(spacing: 0) {
+                    ForEach(prompt.activeCertificates) { certificate in
+                        HStack(spacing: 11) {
+                            IconBadge(symbol: "key.horizontal.fill", tint: Theme.warning, size: 34)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(certificate.machineName.isEmpty ? L("Development certificate") : certificate.machineName)
+                                    .font(SayoType.bodyStrong)
+                                    .foregroundColor(Theme.textPrimary)
+                                Text(certificate.serialNumber)
+                                    .font(SayoType.monoSmall)
+                                    .foregroundColor(Theme.textTertiary)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 10)
+                        if certificate.id != prompt.activeCertificates.last?.id { DividerSoft() }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 3)
+                .background(panel)
+
+                if prompt.matchingIdentityID != nil {
+                    Button {
+                        useMatchingIdentity()
+                    } label: {
+                        Label("Reuse existing certificate and private key", systemImage: "key.fill")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                }
+
+                Button {
+                    beginCredentialImport()
+                } label: {
+                    Label("Import an existing .p12 from Files", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+
+                Button {
+                    useSecondaryAppleID()
+                } label: {
+                    Label("Use a secondary Apple ID", systemImage: "person.crop.circle.badge.plus")
+                }
+                .buttonStyle(SmallButtonStyle(filled: false))
+
+                Button(role: .destructive) {
+                    reviewCertificatesToRevoke()
+                } label: {
+                    Label("Explicitly revoke & replace…", systemImage: "exclamationmark.triangle")
+                }
+                .buttonStyle(SmallButtonStyle(filled: false))
+
+                Text(prompt.warning)
+                    .font(SayoType.micro)
+                    .foregroundColor(Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(Theme.danger.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
+            }
+        }
+    }
+
     private var logCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(title: L("Progress"))
@@ -419,7 +523,67 @@ struct AppleIDView: View {
         Anisette.presets.first { $0.url == state.settings.anisetteURL }?.name ?? state.settings.anisetteURL
     }
 
-    // MARK: - Logic (unchanged)
+    func certificateExpirationDate(_ raw: Any?) -> Date? {
+        if let date = raw as? Date { return date }
+        if let string = raw as? String {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = formatter.date(from: string) { return date }
+            formatter.formatOptions = [.withInternetDateTime]
+            return formatter.date(from: string)
+        }
+        if let number = raw as? NSNumber {
+            let timestamp = number.doubleValue
+            guard timestamp.isFinite else { return nil }
+            return Date(timeIntervalSince1970: timestamp > 100_000_000_000 ? timestamp / 1_000 : timestamp)
+        }
+        return nil
+    }
+
+    // MARK: - Conflict actions
+
+    func useMatchingIdentity() {
+        guard conflictPrompt?.matchingIdentityID != nil, let team = conflictTeam else { return }
+        conflictPolicy = .reuseExisting
+        Task { await finish(team: team) }
+    }
+
+    func beginCredentialImport() {
+        certificateCountBeforeImport = state.certificates.count
+        showingCredentialImport = true
+    }
+
+    func resumeAfterCredentialImport() {
+        guard state.certificates.count > certificateCountBeforeImport,
+              let team = conflictTeam else { return }
+        conflictPolicy = .reuseExisting
+        Task { await finish(team: team) }
+    }
+
+    func useSecondaryAppleID() {
+        conflictPrompt = nil
+        conflictTeam = nil
+        conflictPolicy = nil
+        session = nil
+        login = nil
+        auth = nil
+        teams = []
+        email = ""
+        password = ""
+        code = ""
+        error = nil
+        step = 0
+    }
+
+    func reviewCertificatesToRevoke() {
+        conflictPrompt = nil
+        conflictPolicy = .revokeAndReplace
+        revokeSelected = []
+        error = nil
+        step = 3
+    }
+
+    // MARK: - Logic
 
     func add(_ s: String) { log.append(s) }
 
@@ -489,13 +653,55 @@ struct AppleIDView: View {
     }
 
     func switchToSMS() async {
-        guard let a = auth, let r = login else { return }
-        factor = .sms
-        do { try await a.requestCode(r, kind: .sms) } catch { self.error = error.localizedDescription }
+        guard let a = auth, let r = login, !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            try await a.requestCode(r, kind: .sms)
+            factor = .sms
+            code = ""
+            add(L("SMS code requested. Check the trusted phone number on your Apple ID."))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func switchToTrustedDevice() async {
+        guard let a = auth, let r = login, !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            try await a.requestCode(r, kind: .trustedDevice)
+            factor = .trustedDevice
+            code = ""
+            add(L("A trusted-device code was requested again"))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func resendCode() async {
+        guard let a = auth, let r = login, !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            try await a.requestCode(r, kind: factor)
+            code = ""
+            add(factor == .sms ? L("A new SMS code was requested") : L("A trusted-device code was requested again"))
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     func verify() async {
         guard let a = auth, let r = login else { return }
+        guard TwoFactorDiagnostics.isValidCode(code) else {
+            error = TwoFactorDiagnostics.invalidCodeMessage(for: factor)
+            return
+        }
         working = true
         error = nil
         defer { working = false }
@@ -503,7 +709,10 @@ struct AppleIDView: View {
             try await a.submitCode(code.trimmingCharacters(in: .whitespaces), r: r, kind: factor)
             add(L("Code accepted"))
             let again = try await a.login()
-            if again.needs2FA != nil { throw SayoError(L("Apple still asks for a code. Try signing in again.")) }
+            if again.needs2FA != nil {
+                let channel = again.needs2FA == .sms ? L("SMS") : L("trusted-device")
+                throw SayoError(L("Apple accepted the submitted code but returned another \(channel) challenge. Request a fresh code; if this repeats, wait for the current challenge to expire before signing in again."))
+            }
             login = again
             try await afterLogin(again)
         } catch {
@@ -536,20 +745,82 @@ struct AppleIDView: View {
             let api = DeveloperAPI(session: s, anisette: ani)
             try await api.ensureDevice(team: teamID, udid: state.settings.udid)
             add(L("Device registered"))
+
+            let existing = try await api.call("listAllDevelopmentCerts", ["teamId": teamID])["certificates"] as? [[String: Any]] ?? []
+            let active = existing.compactMap { item -> AppleDevelopmentCertificateSummary? in
+                guard let serial = item["serialNumber"] as? String, !serial.isEmpty else { return nil }
+                return AppleDevelopmentCertificateSummary(
+                    serialNumber: serial,
+                    machineName: item["machineName"] as? String ?? item["name"] as? String ?? "",
+                    expiresAt: certificateExpirationDate(item["expirationDate"])
+                )
+            }
+            let localIdentities = state.certificates.compactMap { certificate -> LocalSigningIdentitySummary? in
+                guard certificate.profile.teamID == teamID, !certificate.isExpired,
+                      certificate.revokedAt == nil,
+                      let identity = try? state.identity(for: certificate) else { return nil }
+                return LocalSigningIdentitySummary(certificateID: certificate.id,
+                                                   serialNumber: identity.details.serial,
+                                                   expiresAt: min(certificate.expires, identity.details.notAfter),
+                                                   hasPrivateKey: true)
+            }
+            revokeChoices = existing
+            pendingTeam = team
+            let context = CertificateConflictContext(activeCertificates: active, localIdentities: localIdentities)
+            let resolution: CertificateConflictResolution
+            if let port = state.appleAccountPort {
+                resolution = try port.resolveCertificateConflict(context, policy: conflictPolicy)
+            } else if active.isEmpty {
+                resolution = .proceed
+            } else {
+                throw PortError.certificateConflict(CertificateConflictPrompt(activeCertificates: active,
+                                                                               matchingIdentityID: nil))
+            }
+
+            if case .reuseExisting(let certificateID) = resolution {
+                if state.certificates.first(where: { $0.id == certificateID })?.fromAppleID == true {
+                    try? AppleAccount.saveSession(s, for: certificateID)
+                }
+                state.settings.selectedCertificate = certificateID
+                state.settings.appleIDTeam = teamID
+                state.save()
+                state.show(L("Reusing the existing certificate and private key. No certificate was revoked."))
+                conflictPrompt = nil
+                conflictTeam = nil
+                Haptics.success()
+                dismiss()
+                return
+            }
+
             let id = UUID()
             let tag = AppleAccount.accountKeyTag(s.email)
             let key = try LocalCA.key(tag: Data(tag.utf8)) ?? LocalCA.makeKey(tag: Data(tag.utf8))
             let der: Data
             switch try await api.obtainCertificate(team: teamID, key: key) {
-            case .ready(let d):
-                der = d
+            case .ready(let data):
+                der = data
             case .limitReached(let existing):
                 revokeChoices = existing
                 revokeSelected = []
                 pendingTeam = team
-                step = 3
+                if conflictPolicy == .revokeAndReplace {
+                    step = 3
+                } else {
+                    let summaries = existing.compactMap { item -> AppleDevelopmentCertificateSummary? in
+                        guard let serial = item["serialNumber"] as? String, !serial.isEmpty else { return nil }
+                        return AppleDevelopmentCertificateSummary(
+                            serialNumber: serial,
+                            machineName: item["machineName"] as? String ?? item["name"] as? String ?? "",
+                            expiresAt: certificateExpirationDate(item["expirationDate"])
+                        )
+                    }
+                    conflictPrompt = CertificateConflictPrompt(activeCertificates: summaries,
+                                                               matchingIdentityID: nil)
+                    conflictTeam = team
+                }
                 return
             }
+
             // Publish the account record only after its credentials have been read back.
             add(L("Certificate ready"))
             guard let details = SayoCore.certDetails(der) else { throw SayoError(L("Invalid certificate")) }
@@ -578,8 +849,18 @@ struct AppleIDView: View {
             state.settings.appleIDTeam = teamID
             state.save()
             state.show(L("Apple ID certificate is ready"))
+            conflictPrompt = nil
+            conflictTeam = nil
             Haptics.success()
             dismiss()
+        } catch let portError as PortError {
+            if case .certificateConflict(let prompt) = portError {
+                conflictPrompt = prompt
+                conflictTeam = team
+                self.error = nil
+            } else {
+                self.error = portError.localizedDescription
+            }
         } catch {
             self.error = error.localizedDescription
         }

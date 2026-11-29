@@ -48,6 +48,10 @@ final class AppState: ObservableObject {
     @Published var pendingSign: LibraryApp?
     @Published var tab = 0
 
+    /// Narrow host adapter seam for the non-destructive Apple ID certificate policy.
+    /// DependencyContainer installs it at composition time; a missing adapter fails closed.
+    var appleAccountPort: AppleAccountPort?
+
     private var loading = false
 
     init() { load() }

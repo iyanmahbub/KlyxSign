@@ -13,7 +13,8 @@
 [![Changelog](https://img.shields.io/badge/changelog-view-a0a0ad)](CHANGELOG.md)
 
 [**📖 Docs**](docs/getting-started.md) &nbsp;·&nbsp;
-[**🧩 Add as a Source**](#-add-as-a-source) &nbsp;·&nbsp;
+[**🧩 KlyxSign source.json**](https://raynmahbub.github.io/KlyxSign/source.json) &nbsp;·&nbsp;
+[**Bootstrap / compatibility**](#bootstrap-add-as-a-source) &nbsp;·&nbsp;
 [**⚡ Nightly**](https://github.com/raynmahbub/KlyxSign/actions/workflows/ci.yml)
 
 <sub>Nightly builds are CI artifacts — a GitHub sign-in is required to download them.</sub>
@@ -31,7 +32,7 @@
     <img src="https://img.shields.io/badge/Download-.ipa-f43f5e?style=for-the-badge&logo=apple&logoColor=white" alt="Download .ipa" height="52">
   </a>
   &nbsp;
-  <a href="#-add-as-a-source">
+  <a href="#bootstrap-add-as-a-source">
     <img src="https://img.shields.io/badge/Add%20as%20a-Source-14141a?style=for-the-badge&logo=rss&logoColor=f43f5e" alt="Add as a Source" height="52">
   </a>
 </p>
@@ -41,12 +42,12 @@
   &nbsp;·&nbsp;
   <a href="https://raynmahbub.github.io/KlyxSign/"><strong>🌐 Web portal</strong></a>
   &nbsp;·&nbsp;
-  <a href="#-add-as-a-source"><strong>🧩 Add as a Source</strong></a>
+  <a href="#bootstrap-add-as-a-source"><strong>🧩 Add as a Source</strong></a>
 </p>
 
 <sub>The IPA is **unsigned on purpose** — a signed copy would be bound to someone
 else's certificate and die with it. You sign it once with your own identity; see
-[Bootstrap](#-bootstrap--get-klyxsign-onto-the-phone).</sub>
+[Bootstrap](#bootstrap-add-as-a-source).</sub>
 
 ---
 
@@ -65,7 +66,7 @@ Import an IPA with **Containers → +** or open it from Files. The sheet identif
 ### 🔏 Signing identities and profiles
 
 - **Imported identity:** select a `.p12`, its password and a matching `.mobileprovision`. Import alone doesn't establish trust, entitlements or duration.
-- **Apple account:** interactive enrollment creates a certificate/key and requests a profile for the target app. Free and paid profiles have different restrictions; check the actual dates and device list.
+- **Apple account:** interactive enrollment creates a certificate/key and requests a profile for the target app. Trusted-device verification is the default; SMS fallback, resend/recovery diagnostics, six-digit validation and iOS one-time-code autofill are available. Free and paid profiles have different restrictions; check the actual dates and device list.
 - **Signing:** the route checks the selected key, certificate, profile and bundle ID. It works on a private copy, signs supported nested code before the app, and reopens the IPA before publishing it. Profile-derived entitlements may differ from the input app's.
 - **Certificate sync** is for the guest runtime's legacy mirror. The host's routed signer uses the selected identity directly. See [security notes](docs/security.md) before importing sensitive material.
 
@@ -96,18 +97,19 @@ Import an IPA with **Containers → +** or open it from Files. The sheet identif
 - **LAN uploader** on `http://klyxsign.local:8080` with a per-session token in the upload URL
 - **Repository browsing** with real newer-version detection, not just a version string
 - **Remote IPA downloads** — HTTP(S)-only links without embedded credentials; checks final redirect, a 2 GiB size ceiling and ZIP signature before adding the file to Inbox
+- **Device setup & pairing** — on compatible iOS 27+ devices, KlyxSign probes LocalDevVPN's `10.7.0.1:49152` endpoint, starts Apple's on-device pairing flow, and stores the resulting record with complete file protection. Developer Mode can only be enabled by you in iOS Settings; tunnel reachability is not proof of pairing or installation.
 - **Device transport** — device builds require the Rust library; pairing, reachability and actual delivery still require a compatible phone
 
 ### 📺 Live Activities
 
-Download, signing and renewal progress on the **Lock Screen** and **Dynamic
-Island** (iOS 16.1+). Isolated in its own extension target under
+Download, signing, transfer and transport-reported installation progress on the **Lock Screen** and **Dynamic
+Island** (iOS 16.1+); the six-digit PIN appears during pairing. The final state still asks you to verify on the Home Screen and is not an OS installation receipt. Isolated in its own extension target under
 `Platform/`, with an enforced import allowlist.
 
-### 🌐 Repository feed
+### 🌐 KlyxSign source feed
 
-Publish and consume AltStore-format source feeds, so an installed KlyxSign can pick
-up new guest-app builds without handling IPAs by hand.
+KlyxSign publishes its own `docs/site/source.json` feed for optional compatible
+catalogs; the feed is branded and maintained by this project.
 
 ### 🖥️ Web portal — [`docs/site/`](docs/site/)
 
@@ -117,8 +119,9 @@ Static, offline, and it uploads nothing:
   browser with `FileReader` + JSZip; a `.p12` is read as a structure only
 - **OTA generator** — builds the `itms-services://` link and the `manifest.plist`
   iOS needs
-- **One-tap sources** — AltStore, SideStore, LiveContainer
+- **KlyxSign `source.json`** — the project-owned release feed; optional source-client compatibility is documented below
 - **Tunnel install URI support** — requests inspection and foreground confirmation; not advertised as a validated install
+- **Terminal setup endpoint** — [KlyxSign's read-only shell helper](https://raynmahbub.github.io/KlyxSign/terminal.html) checks tunnel reachability and prints HTTPS-only source/IPA handoffs; it never installs silently or handles credentials
 - **QR hand-off** — move a feed or the OTA installer link to the phone without typing
 
 ### 🧱 Engineering
@@ -126,7 +129,7 @@ Static, offline, and it uploads nothing:
 - **Hexagonal split** enforced by `Tools/klyx-arch-check.py` *and* by
   `KlyxSignTests` — `Features/` and `DesignSystem/` may import Foundation and
   SwiftUI only, and may name nothing from `Engines/`
-- **85 unit tests** across repository integrity, the vault format, and routing
+- **Native and script tests** cover repository integrity, vault vectors, routing, pairing/tunnel readiness, Apple ID 2FA diagnostics, shell syntax and URL validation
 - **Deterministic prepare pipeline** — `Tools/klyx-prepare.sh` is idempotent and
   leaves 0 dirty files from a clean clone
 - **Brand artwork is generated** from geometry, with its own assertions — no alpha,
@@ -141,7 +144,7 @@ Six host layers, one dependency arrow, enforced in two places:
 
 ```
 Features/ · DesignSystem/    SwiftUI only — no engine symbol, no FileManager
-        │                    Shared/Ports.swift — 9 protocols + DTOs
+        │                    Shared/Ports.swift — capability ports + DTO/state contracts
 App/                         DependencyContainer · ScreenFactory · SafeModeGuard
 Services/ · Storage/         adapters — the only layer touching engines & disk
 Engines/                     vendored upstream, verbatim
@@ -169,98 +172,65 @@ excluded-file lists in `project.yml` are not optional.
 
 ---
 
-## 🧩 Add as a Source
+<a id="bootstrap-add-as-a-source"></a>
+## 🚀 Bootstrap / Add as a Source
 
-KlyxSign publishes a repository feed, so AltStore, SideStore, Feather and
-LiveContainer pick up new builds without downloading each IPA by hand.
+KlyxSign is the product and publishes its own catalog feed. Compatible source clients are optional ways to discover **KlyxSign**; none is required to use the app or changes its brand, artwork, or release feed.
 
 <p align="center">
   <img src="docs/site/assets/logo.png" width="84" alt="KlyxSign logo">
   <br>
-  <strong>KlyxSign</strong>
+  <strong>KlyxSign · source.json</strong>
   <br>
-  <sub><code>https://raynmahbub.github.io/KlyxSign/source.json</code></sub>
+  <code>https://raynmahbub.github.io/KlyxSign/source.json</code>
 </p>
 
-Pick your sideloader — one tap adds the feed:
+### Optional source compatibility
 
-| Sideloader | One tap |
+| Compatible client | Add KlyxSign |
 |:--|:--|
 | **AltStore** | [`altstore://source?url=…`](altstore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json) |
 | **SideStore** | [`sidestore://source?url=…`](sidestore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json) |
 | **Feather** | [`feather://source/…`](feather://source/https://raynmahbub.github.io/KlyxSign/source.json) |
 | **LiveContainer** | [`livecontainer://source?url=…`](livecontainer://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json) |
-| **Not sure? Use AltDirect** | [`altdirect.app/?url=…`](https://altdirect.app/?url=https://raynmahbub.github.io/KlyxSign/source.json) |
+| **SideInstaller** | [`sideinstaller://source?url=…`](sideinstaller://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json) — optional documented handler |
+| **BariStore (rootshell)** | Paste the KlyxSign HTTPS feed into its source manager; no documented `baristore://` handler |
+| **AltDirect** | [Open the KlyxSign feed](https://altdirect.app/?url=https://raynmahbub.github.io/KlyxSign/source.json) |
 
-**AltDirect** is the catch-all: it is a redirector that shows a button for every
-sideloader you have installed, so you do not have to know in advance which one you
-will use — or add the feed by hand on a machine without any of them.
+The feed above is always KlyxSign's `source.json`. BariStore's current rootshell build uses a manually entered feed and its [official setup guide](https://barismd.github.io/BariStore/); rootshell and LocalDevVPN are optional external requirements for that workflow. Open Minis' frozen instructions are not the current BariStore path.
 
-### Copyable markup
-
-These snippets render the logo and add the feed, for a README, a page, or a chat
-message. The `<feed>` in each one is percent-encoded exactly once:
+Copyable links are generated by `Tools/bootstrap.py`; `Tools/test-bootstrap.py` checks their encoding, including Feather's path-based handler:
 
 ```markdown
-[![Add to AltStore](https://img.shields.io/badge/AltStore-add%20source-f43f5e?logo=apple&logoColor=white)](altstore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
-
-[![Add to SideStore](https://img.shields.io/badge/SideStore-add%20source-f43f5e)](sidestore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
-
-[![Add to Feather](https://img.shields.io/badge/Feather-add%20source-f43f5e)](feather://source/https://raynmahbub.github.io/KlyxSign/source.json)
-
-[![Add to LiveContainer](https://img.shields.io/badge/LiveContainer-add%20source-f43f5e)](livecontainer://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
-
-[![Add via AltDirect](https://img.shields.io/badge/AltDirect-add%20source-14141a)](https://altdirect.app/?url=https://raynmahbub.github.io/KlyxSign/source.json)
+[Add KlyxSign to AltStore](altstore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+[Add KlyxSign to SideStore](sidestore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+[Add KlyxSign to Feather](feather://source/https://raynmahbub.github.io/KlyxSign/source.json)
+[Add KlyxSign to LiveContainer](livecontainer://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+[Add KlyxSign to SideInstaller](sideinstaller://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json)
+[Open the KlyxSign feed for BariStore](https://raynmahbub.github.io/KlyxSign/source.json)
+[Import Existing Signing Credentials with KlyxSign](klyxsign://import-cert)
 ```
 
-The same thing as HTML, if the target page does not render Markdown:
+### First install and credential import
 
-```html
-<a href="altstore://source?url=https%3A%2F%2Fraynmahbub.github.io%2FKlyxSign%2Fsource.json">
-  <img src="docs/site/assets/logo.png" width="20" alt=""> Add KlyxSign to AltStore
-</a>
-```
+KlyxSign cannot sign or install itself. For a first install, use a signing route you already trust; that choice does not change KlyxSign's identity or its `source.json` feed. Source-client links above only add KlyxSign's catalog and are not claims of a device-validated KlyxSign install flow.
 
-Scheme handlers only exist on a device with that app installed. From a desktop
-browser, paste the feed URL into the app's own *add source* field instead.
-
-Every link above comes from `Tools/bootstrap.py`, and `Tools/test-bootstrap.py`
-proves the encoding round-trips — including that Feather takes the feed in the path
-rather than in a `?url=` parameter, which is a different shape and silently fails if
-you encode it like the others.
-
----
-
-## ⚡ Bootstrap — get KlyxSign onto the phone
-
-KlyxSign needs a separately signed and installed host before its own routes can run; a self-installing app would have to be trusted
-before it was trusted. This is architectural, not a missing feature — see
-[signing limits](docs/signing-limits.md#why-klyxsign-cannot-install-itself) for the
-full argument.
+For certificate interoperability, if an external source offers a user-facing export, save an authorized matching `.p12` and `.mobileprovision` to Files and select them in KlyxSign. KlyxSign never reads another app's private container. The neutral `klyxsign://import-cert` route opens the same Files-based importer. Pairing-record import is optional. Apple certificate conflicts reuse a matching local key or present non-destructive options; revocation requires an explicit selection and warning.
 
 ### 🔌 Pairing-tunnel install (requires a compatible device)
 
-The iPhone target now builds the locked Rust transport; only the simulator uses
-unavailable stubs. A linked transport is **not** proof of a valid pairing record,
-reachable device, compatible signed IPA, install or launch. See the [device-validation
-checklist](docs/device-validation.md) and [pinned upstream ledger](docs/audit/upstreams.md)
-before treating any route as validated. Bootstrap KlyxSign with a separate supported
-signer. OTA prompts are not a fallback for profiles requiring paired installation.
+The iPhone target builds the locked Rust transport; only the simulator uses unavailable stubs. A linked transport is **not** proof of a valid pairing record, reachable device, compatible signed IPA, install or launch. See the [device-validation checklist](docs/device-validation.md) and [pinned upstream ledger](docs/audit/upstreams.md) before treating any route as validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are not a fallback for profiles requiring paired installation.
 
 ### 🧰 The classic route
 
-Sideload the unsigned IPA from [Releases](https://github.com/raynmahbub/KlyxSign/releases)
-with **AltStore**, **SideStore**, **ESign** or **Sideloadly** — one time. Those
-tools need a computer for their own first setup; after that, KlyxSign does the
-on-device work only while its own profile, identity and required transport remain usable.
+Sideload the unsigned IPA from [Releases](https://github.com/raynmahbub/KlyxSign/releases) with **AltStore**, **SideStore**, **ESign** or **Sideloadly**. Those tools may require a computer for their own first setup; afterward, KlyxSign performs its on-device work only while its own profile, identity and required transport remain usable.
 
 Either way, finish with:
 
 1. **Add an identity** in *Certificates*. Select the matching certificate/profile or complete Apple-account setup. A successful guest mirror sync isn't profile validation.
 2. **Inspect an owned IPA** from *Containers → +* or Files. Confirm the route. A tunnel report or OTA prompt is not proof of launch; follow the [device checklist](docs/device-validation.md).
 
-A signed copy is never shipped on purpose: it would be tied to someone else's
-certificate and die with it.
+A signed copy is never shipped on purpose: it would be tied to someone else's certificate and die with it.
 
 📘 **[Getting started →](docs/getting-started.md)** &nbsp;·&nbsp;
 🧭 **[Using KlyxSign →](docs/usage.md)** &nbsp;·&nbsp;

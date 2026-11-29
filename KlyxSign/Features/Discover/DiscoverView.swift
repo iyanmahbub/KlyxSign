@@ -45,14 +45,28 @@ struct DiscoverView: View {
         NavigationStack {
             Form {
                 Section {
+                    KlyxSourceIdentityCard()
+                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                        .listRowBackground(Color.clear)
+                    Button {
+                        newSource = Klyx.sourceFeedURL
+                    } label: {
+                        Label("Use KlyxSign source.json", systemImage: "arrow.down.doc")
+                    }
+                } header: {
+                    Text("KlyxSign")
+                }
+
+                Section {
                     TextField("https://example.com/repo.json", text: $newSource)
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                } header: {
+                    Text("Add a source")
                 } footer: {
-                    Text("AltStore, SideStore, Feather and ESign repository JSON are "
-                        + "accepted. The source is fetched once and stored locally.")
+                    Text("Enter a public HTTPS repository JSON URL. The source is fetched once and stored locally.")
                 }
 
                 if !deps.repository.sources().isEmpty {

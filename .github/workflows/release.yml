@@ -123,6 +123,18 @@ jobs:
           rm -rf Payload/KlyxSign.app/_CodeSignature
           rm -f  Payload/KlyxSign.app/embedded.mobileprovision
           zip -qry "$NAME" Payload
+          # Fail closed if packaging ever reintroduces an embedded profile or a code signature.
+          VERIFY_DIR=$(mktemp -d)
+          unzip -q "$NAME" -d "$VERIFY_DIR"
+          IPA_APP="$VERIFY_DIR/Payload/KlyxSign.app"
+          [ -d "$IPA_APP" ] || { echo "::error::IPA does not contain KlyxSign.app"; exit 1; }
+          [ ! -e "$IPA_APP/embedded.mobileprovision" ] || { echo "::error::release IPA must not contain an embedded profile"; exit 1; }
+          [ ! -e "$IPA_APP/_CodeSignature" ] || { echo "::error::release IPA must be unsigned"; exit 1; }
+          if /usr/bin/codesign --display --verbose=2 "$IPA_APP" >/dev/null 2>&1; then
+            echo "::error::release IPA unexpectedly contains a code signature"
+            exit 1
+          fi
+          rm -rf "$VERIFY_DIR"
           # The binary in Payload must be the arm64 executable whose link map passed.
           xcrun lipo "$APP/KlyxSign" -verify_arch arm64
           unzip -p "$NAME" Payload/KlyxSign.app/KlyxSign | cmp - "$APP/KlyxSign"
@@ -287,6 +299,7 @@ jobs:
               "version": version,
               "tag": tag,
               "url": url,
+              "downloadURL": url,
               "sha256": sha,
               "size": size,
               "published": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -311,7 +324,9 @@ jobs:
           # shape and the reader's fallback, not the store schema.
           alt_entry = {
               "version": version,
+              "tag": tag,
               "downloadURL": url,
+              "sha256": sha,
               "size": size,
               "date": entry["published"],
               "minOSVersion": "16.0",
@@ -342,6 +357,45 @@ jobs:
           SHA: ${{ steps.package.outputs.sha256 }}
           SIZE: ${{ steps.package.outputs.size }}
           NAME: ${{ steps.package.outputs.name }}
+
+      - name: Verify release feed metadata
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.package.outputs.sha256 }}
+          NAME: ${{ steps.package.outputs.name }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+
+          with open("docs/site/source.json", encoding="utf-8") as stream:
+              feed = json.load(stream)
+          expected_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['TAG']}/{os.environ['NAME']}"
+          expected = {
+              "version": os.environ["VERSION"],
+              "tag": os.environ["TAG"],
+              "sha256": os.environ["SHA"],
+              "url": expected_url,
+              "downloadURL": expected_url,
+          }
+
+          latest = feed.get("latest")
+          assert isinstance(latest, dict), "latest release entry is missing"
+          for key, value in expected.items():
+              assert latest.get(key) == value, f"latest.{key} does not match release: {latest.get(key)!r}"
+
+          assert feed.get("versions"), "top-level version history is empty"
+          for key, value in expected.items():
+              assert feed["versions"][0].get(key) == value, f"versions[0].{key} is missing or stale"
+
+          apps = feed.get("apps") or []
+          assert apps and apps[0].get("versions"), "AltStore-compatible apps[].versions[] is missing"
+          alt_latest = apps[0]["versions"][0]
+          for key, value in {"version": expected["version"], "tag": expected["tag"],
+                             "downloadURL": expected_url, "sha256": expected["sha256"]}.items():
+              assert alt_latest.get(key) == value, f"apps[0].versions[0].{key} is missing or stale"
+          print(f"release feed ok: {expected['version']} {expected_url} sha256={expected['sha256']}")
+          PY
 
       - name: Commit release metadata
         run: |

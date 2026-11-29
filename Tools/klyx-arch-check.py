@@ -636,6 +636,86 @@ def check_app_transport_security(info: dict, failures: list[str]) -> int:
     return checked
 
 
+def check_pairing_activity_contract(failures: list[str]) -> int:
+    """R14: pairing readiness/storage and the shared Live Activity PIN stay wired."""
+    checks = {
+        "Shared/Ports.swift": [
+            ("DevicePairingPort contract", "protocol DevicePairingPort"),
+            ("pairing job kind", "case pairing"),
+        ],
+        "KlyxSign/App/DependencyContainer.swift": [
+            ("pairing port is composed", "let devicePairing: DevicePairingPort"),
+            ("pairing service is wired", "DevicePairingService("),
+        ],
+        "KlyxSign/Services/LocalDevVPNTunnelProbe.swift": [
+            ("TCP reachability probe", "NWConnection("),
+            ("connection timeout", "asyncAfter(deadline:"),
+        ],
+        "KlyxSign/Storage/PairingRecordStore.swift": [
+            ("complete file protection", "FileProtectionType.complete"),
+            ("record protection verification", "var isProtected: Bool"),
+        ],
+        "KlyxSign/Services/DevicePairingService.swift": [
+            ("native pairing host starts", "host.start()"),
+            ("six-digit PIN is validated", "isSixDigitPairingCode"),
+            ("Developer Mode action is adapted", "func openDeveloperModeSettings()"),
+        ],
+        "KlyxSign/Features/Settings/OnDeviceSetupView.swift": [
+            ("setup probes via port", "deps.devicePairing.probeTunnel()"),
+            ("setup starts pairing via port", "deps.devicePairing.beginPairing()"),
+            ("setup exposes Developer Mode action", "deps.devicePairing.openDeveloperModeSettings()"),
+        ],
+        "Platform/KlyxJobAttributes.swift": [
+            ("ActivityKit carries the optional PIN", "var pairingCode: String? = nil"),
+        ],
+        "KlyxSign/Services/LiveActivityCoordinator.swift": [
+            ("pairing activity start", "func beginPairing()"),
+            ("pairing PIN update", "func updatePairingCode(_ code: String)"),
+            ("pairing PIN cleared at finish", "state.pairingCode = nil"),
+        ],
+    }
+    checked = 0
+    for rel, assertions in checks.items():
+        path = os.path.join(ROOT, "KlyxSign", rel) if rel.startswith("Shared/") else os.path.join(ROOT, rel)
+        if not os.path.exists(path):
+            failures.append(f"pairing-activity: {rel} is missing")
+            continue
+        src = open(path, encoding="utf-8").read()
+        for label, needle in assertions:
+            checked += 1
+            if needle not in src:
+                failures.append(f"pairing-activity: {rel} lacks {label}")
+
+    env_path = os.path.join(ROOT, "KlyxSign/Shared/KlyxEnvironment.swift")
+    env = open(env_path, encoding="utf-8").read()
+    checked += 2
+    if 'pairingTunnelAddress = "10.7.0.1"' not in env:
+        failures.append("pairing-activity: default LocalDevVPN address is not 10.7.0.1")
+    if "pairingTunnelPort: UInt16 = 49152" not in env:
+        failures.append("pairing-activity: RPPairing port is not 49152")
+
+    info = plistlib.load(open(os.path.join(ROOT, "Config/Info.plist"), "rb"))
+    services = info.get("NSBonjourServices", [])
+    checked += 1
+    if "_remotepairing-pairable-host._tcp" not in services:
+        failures.append("pairing-activity: Bonjour privacy declaration omits the pairing host service")
+
+    widget_path = os.path.join(ROOT, "Platform/KlyxSignLiveActivity.swift")
+    widget = open(widget_path, encoding="utf-8").read()
+    checked += 2
+    if widget.count("context.state.pairingCode") < 2:
+        failures.append("pairing-activity: the Lock Screen and Dynamic Island must both render the PIN")
+    for rel, needle in (("Platform/KlyxSignLiveActivity.swift", "context.state.status"),
+                        ("KlyxSign/Services/DeviceInstallService.swift", "Transferring"),
+                        ("KlyxSign/Services/DeviceInstallService.swift", "Installed (transport-reported)")):
+        path = os.path.join(ROOT, rel)
+        src = open(path, encoding="utf-8").read()
+        checked += 1
+        if needle not in src:
+            failures.append(f"pairing-activity: {rel} lacks the {needle!r} install stage")
+    return checked
+
+
 def check_identity(failures: list[str]) -> int:
     bundle = "com.klyxsign.app"
     group = "group.com.klyxsign.app"
@@ -705,6 +785,7 @@ def main() -> int:
     seams = check_exported_test_seams(failures)
     shared = check_shared_is_inert(failures)
     live = check_live_activity_wiring(failures)
+    pairing = check_pairing_activity_contract(failures)
 
     print(f"checked {files} files in {', '.join(STRICT_DIRS)}")
     print(f"checked {ports} ports and {identity} identity assertions")
@@ -715,6 +796,7 @@ def main() -> int:
     print(f"checked {seams} test-referenced app members")
     print(f"kept {shared} Shared/ file(s) inert")
     print(f"live-activity wiring: {live} assertion(s)")
+    print(f"pairing/activity feature contract: {pairing} assertion(s)")
     print(f"plists parsed: {plists}, ATS policy: {ats} assertion(s)")
     if failures:
         print(f"\n{len(failures)} violation(s):")

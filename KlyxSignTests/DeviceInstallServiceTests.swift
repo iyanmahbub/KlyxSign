@@ -23,8 +23,15 @@ final class DeviceInstallServiceTests: XCTestCase {
         }
     }
 
+    func testProgressStagesAreSuitableForLiveActivities() {
+        XCTAssertEqual(DeviceInstallService.activityStage("upload"), "Transferring")
+        XCTAssertEqual(DeviceInstallService.activityStage("install"), "Installing")
+        XCTAssertEqual(DeviceInstallService.activityStage("done"), "Installed (transport-reported)")
+        XCTAssertEqual(DeviceInstallService.activityStage("tunnel"), "Checking LocalDevVPN")
+    }
+
     func testBuildCapabilityMatchesSimulatorABI() {
-        let service = DeviceInstallService { "unused" }
+        let service = DeviceInstallService(address: { "unused" })
         #if targetEnvironment(simulator)
         XCTAssertFalse(service.isTunnelAvailable)
         #else
@@ -34,7 +41,7 @@ final class DeviceInstallServiceTests: XCTestCase {
 
     func testMissingPrerequisitesNeverOpenTransport() async {
         let backend = Backend()
-        let service = DeviceInstallService(backend: backend) { "device" }
+        let service = DeviceInstallService(backend: backend, address: { "device" })
         for (linked, paired) in [(false, true), (true, false)] {
             backend.isLinked = linked
             backend.hasPairingRecord = paired
@@ -48,10 +55,38 @@ final class DeviceInstallServiceTests: XCTestCase {
         XCTAssertTrue(backend.events.isEmpty)
     }
 
+    func testUnreachableLocalDevVPNTunnelPreventsHandshakeAndUpload() async {
+        let backend = Backend()
+        let service = DeviceInstallService(
+            backend: backend,
+            address: { "10.7.0.1" },
+            tunnelProbe: { address in
+                .unreachable(endpoint: "\(address):49152", reason: "connection timed out")
+            }
+        )
+
+        do {
+            try await service.install(signedIPA: URL(fileURLWithPath: "/signed.ipa")) { _, _ in }
+            XCTFail("An unreachable LocalDevVPN tunnel must fail before pairing")
+        } catch let error as DeviceInstallError {
+            guard case .preflightFailure(let detail) = error else {
+                return XCTFail("Expected a known tunnel preflight failure")
+            }
+            XCTAssertTrue(detail.contains("10.7.0.1:49152"))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertTrue(backend.events.isEmpty)
+    }
+
     func testFailedHandshakePreventsUploadAndAllowsRetry() async throws {
         let backend = Backend()
         var addresses = ["first", "second"]
-        let service = DeviceInstallService(backend: backend) { addresses.removeFirst() }
+        let service = DeviceInstallService(
+            backend: backend,
+            address: { addresses.removeFirst() },
+            tunnelProbe: { address in .connected(endpoint: "\(address):49152") }
+        )
         let ipa = URL(fileURLWithPath: "/signed.ipa")
         backend.reachable = false
         do {
@@ -73,7 +108,11 @@ final class DeviceInstallServiceTests: XCTestCase {
     func testInstallFailureAfterDispatchIsReportedAsUnknownOutcome() async {
         let backend = Backend()
         backend.installFails = true
-        let service = DeviceInstallService(backend: backend) { "device" }
+        let service = DeviceInstallService(
+            backend: backend,
+            address: { "device" },
+            tunnelProbe: { address in .connected(endpoint: "\(address):49152") }
+        )
 
         do {
             try await service.install(signedIPA: URL(fileURLWithPath: "/signed.ipa")) { _, _ in }

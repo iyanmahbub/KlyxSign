@@ -24,4 +24,20 @@ final class SourceURLPolicyTests: XCTestCase {
         XCTAssertNil(SourceURLPolicy.normalize(String(repeating: "a", count: SourceURLPolicy.maximumURLBytes + 1)))
         XCTAssertTrue(URL(string: "https:///repo.json").map { !SourceURLPolicy.isAllowed($0) } ?? true)
     }
+
+    func testCredentialImportDeepLinkUsesGenericImportRoute() throws {
+        let url = try XCTUnwrap(URL(string: "klyxsign://import-cert"))
+        XCTAssertTrue(KlyxDeepLink.isCredentialImportRouteHost(url.host ?? ""))
+        XCTAssertTrue(KlyxDeepLink.isCredentialImportRouteHost("IMPORT-CERT"))
+        XCTAssertFalse(KlyxDeepLink.isCredentialImportRouteHost("source"))
+    }
+
+    func testInstallDeepLinksRequirePublicAbsoluteHTTPS() {
+        XCTAssertEqual(KlyxDeepLink.httpsInstallLinkTarget("https://example.com/app.ipa"),
+                       "https://example.com/app.ipa")
+        XCTAssertNil(KlyxDeepLink.httpsInstallLinkTarget("http://example.com/app.ipa"))
+        XCTAssertNil(KlyxDeepLink.httpsInstallLinkTarget("example.com/app.ipa"))
+        XCTAssertNil(KlyxDeepLink.httpsInstallLinkTarget("https://user:password@example.com/app.ipa"))
+        XCTAssertNil(KlyxDeepLink.httpsInstallLinkTarget("https://example.com/app.ipa#fragment"))
+    }
 }

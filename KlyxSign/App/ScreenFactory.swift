@@ -33,6 +33,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class ScreenFactory: ScreenFactoryPort {
@@ -55,5 +56,22 @@ final class ScreenFactory: ScreenFactoryPort {
 
     func signingSettingsScreen() -> AnyView {
         AnyView(SettingsView())
+    }
+
+    func credentialFilePicker(onPicked: @escaping ([URL]) -> Void) -> AnyView {
+        AnyView(CredentialFilePickerButton(onPicked: onPicked))
+    }
+}
+
+private struct CredentialFilePickerButton: View {
+    let onPicked: ([URL]) -> Void
+
+    var body: some View {
+        Button {
+            FilePicker.shared.pick([.item], multiple: true, completion: onPicked)
+        } label: {
+            Label("Choose files from Files", systemImage: "folder")
+        }
+        .buttonStyle(.bordered)
     }
 }

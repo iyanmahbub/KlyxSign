@@ -18,6 +18,8 @@ enum Klyx {
     static let bundleID = "com.klyxsign.app"
     static let displayName = "KlyxSign"
     static let urlScheme = "klyxsign"
+    /// The project's own published source feed, independent of any bootstrapper.
+    static let sourceFeedURL = "https://raynmahbub.github.io/KlyxSign/source.json"
     /// Shared with the KlyxSandbox engines and the LiveProcess extension.
     static let appGroupID = "group.com.klyxsign.app"
 
@@ -26,6 +28,9 @@ enum Klyx {
     /// Drag-and-drop transfer endpoint (see LocalTransferService).
     static let transferHost = "klyxsign.local"
     static let transferPort: UInt16 = 8080
+    /// Default LocalDevVPN RPPairing endpoint; the signer setting may override the host.
+    static let pairingTunnelAddress = "10.7.0.1"
+    static let pairingTunnelPort: UInt16 = 49152
 
     static var appGroupContainer: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)

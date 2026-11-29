@@ -50,7 +50,113 @@ struct CertificateSummary: Identifiable, Hashable {
     /// True when the container engines can see this certificate (CertificateSyncService).
     var isMirroredToEngines: Bool
 
-    var isExpired: Bool { (daysLeft ?? 0) <= 0 }
+    var isExpired: Bool {
+        if let expiresAt { return expiresAt <= Date() }
+        return (daysLeft ?? 0) <= 0
+    }
+}
+
+/// How Apple ID enrollment behaves when Apple already has a development certificate.
+/// The safe default reuses a matching on-device identity and never revokes a remote one.
+enum CertificateConflictPolicy: String, CaseIterable, Codable, Hashable {
+    case reuseExisting
+    case promptUser
+    case revokeAndReplace
+}
+
+enum CertificateConflictAction: String, CaseIterable, Hashable, Identifiable {
+    case reuseExisting
+    case importExistingP12
+    case useSecondaryAppleID
+    case revokeAndReplace
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .reuseExisting: return "Reuse the matching existing certificate"
+        case .importExistingP12: return "Import existing .p12"
+        case .useSecondaryAppleID: return "Use a secondary Apple ID"
+        case .revokeAndReplace: return "Explicitly revoke & replace"
+        }
+    }
+}
+
+/// Non-secret facts returned by Apple Developer services about an active certificate.
+struct AppleDevelopmentCertificateSummary: Identifiable, Hashable {
+    var serialNumber: String
+    var machineName: String
+    var expiresAt: Date?
+
+    var id: String { serialNumber }
+}
+
+/// An identity KlyxSign can actually use. The private key itself never crosses this port.
+struct LocalSigningIdentitySummary: Hashable {
+    var certificateID: UUID
+    var serialNumber: String
+    var expiresAt: Date?
+    var hasPrivateKey: Bool
+}
+
+struct CertificateConflictContext: Hashable {
+    var activeCertificates: [AppleDevelopmentCertificateSummary]
+    var localIdentities: [LocalSigningIdentitySummary]
+}
+
+/// Structured, actionable prompt for a certificate conflict; it deliberately carries
+/// no Apple ID, password, session token, private key, or certificate contents.
+struct CertificateConflictPrompt: Identifiable, Hashable {
+    var activeCertificates: [AppleDevelopmentCertificateSummary]
+    var matchingIdentityID: UUID?
+    var options: [CertificateConflictAction] = CertificateConflictAction.allCases
+
+    var id: String { activeCertificates.map(\.serialNumber).sorted().joined(separator: "|") }
+    var title: String { "Existing Apple development certificate found" }
+    var warning: String {
+        "Revoking a certificate stops every app signed with it from opening, including your bootstrapper."
+    }
+}
+
+enum CertificateConflictResolution: Equatable {
+    case proceed
+    case reuseExisting(certificateID: UUID)
+    /// Returned only after the caller explicitly selects revokeAndReplace.
+    case allowReplacement
+}
+
+enum PortError: Error, LocalizedError, Equatable {
+    case certificateConflict(CertificateConflictPrompt)
+    case invalidCredentialHandoff(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .certificateConflict(let prompt):
+            return "\(prompt.title). No certificate was revoked. Choose how to continue."
+        case .invalidCredentialHandoff(let reason):
+            return reason
+        }
+    }
+}
+
+/// Source-agnostic route to the user-mediated credential importer.
+struct CredentialHandoffRoute: Identifiable, Hashable {
+    var id = UUID()
+}
+
+struct CredentialHandoffRequest {
+    var pkcs12URL: URL
+    var provisioningProfileURL: URL
+    var pairingRecordURL: URL?
+    var password: String
+    var nickname: String
+}
+
+struct CredentialHandoffReport: Equatable {
+    var certificateNickname: String
+    var certificateExpiresAt: Date
+    var pairingImported: Bool
+    var pairingWarning: String?
 }
 
 /// A repository the user has subscribed to.
@@ -166,6 +272,7 @@ enum KlyxJob: String, Codable {
     case sign
     case install
     case renewal
+    case pairing
 
     var title: String {
         switch self {
@@ -173,6 +280,7 @@ enum KlyxJob: String, Codable {
         case .sign: return "Signing"
         case .install: return "Installing"
         case .renewal: return "Renewing certificates"
+        case .pairing: return "Pairing"
         }
     }
 }
@@ -272,6 +380,149 @@ protocol DeviceTransportPort: AnyObject {
     func downloadIPA(from remote: URL) async throws -> URL
 }
 
+/// Reachability result for LocalDevVPN's RPPairing endpoint. This is a TCP probe,
+/// not proof that a particular device is paired or that an install will succeed.
+struct DeviceTunnelProbeResult: Equatable {
+    var isReachable: Bool
+    var endpoint: String
+    var detail: String
+    var checkedAt: Date
+
+    static func connected(endpoint: String, checkedAt: Date = Date()) -> Self {
+        Self(isReachable: true, endpoint: endpoint, detail: "Tunnel endpoint accepted a TCP connection.", checkedAt: checkedAt)
+    }
+
+    static func unreachable(endpoint: String, reason: String, checkedAt: Date = Date()) -> Self {
+        Self(isReachable: false, endpoint: endpoint, detail: reason, checkedAt: checkedAt)
+    }
+}
+
+enum DeviceTunnelStatus: Equatable {
+    case unchecked
+    case checking
+    case connected
+    case unavailable
+}
+
+enum DevicePairingStatus: Equatable {
+    case notPaired
+    case starting
+    case waitingForConfirmation
+    case codeAvailable
+    case paired
+    case unsupported
+    case failed(String)
+}
+
+enum DeveloperModeReadiness: Equatable {
+    case unverified
+    case manualActionRequired
+    /// Pairing completed through Apple's on-device flow, which requires Developer Mode.
+    case confirmedByPairing
+}
+
+enum DevicePairingEvent: Equatable {
+    case tunnelCheckStarted
+    case tunnelCheckCompleted(DeviceTunnelProbeResult)
+    case pairingStarted
+    case pairingCodeReceived(String)
+    case pairingCompleted
+    case pairingFailed(String)
+    case pairingCancelled
+    case pairingUnsupported
+}
+
+struct DevicePairingSnapshot: Equatable {
+    var tunnelStatus: DeviceTunnelStatus = .unchecked
+    var pairingStatus: DevicePairingStatus = .notPaired
+    var developerMode: DeveloperModeReadiness = .unverified
+    var pairingCode: String?
+    var tunnelEndpoint: String?
+    var detail: String?
+
+    mutating func apply(_ event: DevicePairingEvent) {
+        switch event {
+        case .tunnelCheckStarted:
+            tunnelStatus = .checking
+            detail = nil
+        case .tunnelCheckCompleted(let result):
+            tunnelStatus = result.isReachable ? .connected : .unavailable
+            tunnelEndpoint = result.endpoint
+            detail = result.detail
+        case .pairingStarted:
+            pairingStatus = .waitingForConfirmation
+            developerMode = .manualActionRequired
+            pairingCode = nil
+            detail = "Open Settings and complete the on-device pairing prompt."
+        case .pairingCodeReceived(let code):
+            pairingStatus = .codeAvailable
+            pairingCode = code
+            detail = "Enter this code in the system pairing prompt."
+        case .pairingCompleted:
+            pairingStatus = .paired
+            developerMode = .confirmedByPairing
+            pairingCode = nil
+            detail = "Pairing completed."
+        case .pairingFailed(let reason):
+            pairingStatus = .failed(reason)
+            pairingCode = nil
+            detail = reason
+        case .pairingCancelled:
+            pairingStatus = .notPaired
+            pairingCode = nil
+            developerMode = .unverified
+            detail = "Pairing was cancelled."
+        case .pairingUnsupported:
+            pairingStatus = .unsupported
+            pairingCode = nil
+            detail = "On-device pairing requires iOS 27 or later."
+        }
+    }
+}
+
+enum DevicePairingError: LocalizedError, Equatable {
+    case unsupportedOS
+    case tunnelUnavailable(endpoint: String, reason: String)
+    case alreadyPaired
+    case pairingAlreadyRunning
+    case invalidPairingCode
+    case secureStorageFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedOS:
+            return "On-device pairing requires iOS 27 or later."
+        case .tunnelUnavailable(let endpoint, let reason):
+            return "LocalDevVPN is not reachable at \(endpoint). Connect the tunnel and retry. \(reason)"
+        case .alreadyPaired:
+            return "This iPhone already has a pairing record."
+        case .pairingAlreadyRunning:
+            return "On-device pairing is already running."
+        case .invalidPairingCode:
+            return "The system returned an unexpected pairing code. Pairing was not shown in the Live Activity."
+        case .secureStorageFailed(let reason):
+            return "The pairing record was created but could not be secured: \(reason)"
+        }
+    }
+}
+
+/// Native device setup and pairing orchestration. UI receives immutable snapshots and
+/// never imports Network, UIKit, Security, or any engine symbol.
+@MainActor
+protocol DevicePairingPort: AnyObject {
+    var snapshot: DevicePairingSnapshot { get }
+    var onSnapshotChange: (@MainActor (DevicePairingSnapshot) -> Void)? { get set }
+    func refresh() async
+    func probeTunnel() async -> DeviceTunnelProbeResult
+    func probeTunnel(address: String) async -> DeviceTunnelProbeResult
+    func beginPairing() async throws
+    func cancelPairing()
+    /// Opens KlyxSign's app settings page, useful for Local Network permission recovery.
+    func openKlyxSignSettings()
+    /// Requests the system Developer Mode settings page when the OS supports that URL.
+    func openDeveloperModeSettings()
+}
+
 /// Delivery of a signed IPA to the paired device, distinct from LAN transfer.
 /// Routing, user confirmation and signing happen before this boundary.
 protocol DeviceInstallPort: AnyObject {
@@ -344,6 +595,21 @@ protocol RepositoryCatalogPort: AnyObject {
     func checkForUpdates() async -> UpdateReport
 }
 
+/// Apple account enrollment policy. Implemented by `AppleAccountEnrollmentService`.
+@MainActor
+protocol AppleAccountPort: AnyObject {
+    var defaultConflictPolicy: CertificateConflictPolicy { get }
+    func resolveCertificateConflict(_ context: CertificateConflictContext,
+                                    policy: CertificateConflictPolicy?) throws -> CertificateConflictResolution
+}
+
+/// Imports a bootstrapper handoff bundle through Services/ without exposing disk or
+/// keychain operations to Features/.
+@MainActor
+protocol CredentialHandoffPort: AnyObject {
+    func importCredentials(_ request: CredentialHandoffRequest) async throws -> CredentialHandoffReport
+}
+
 /// Certificate lifecycle. Implemented by `CertificateService`.
 protocol CertificatePort: AnyObject {
     func certificates() -> [CertificateSummary]
@@ -404,4 +670,6 @@ protocol ScreenFactoryPort: AnyObject {
     func libraryScreen() -> AnyView
     func certificatesScreen() -> AnyView
     func signingSettingsScreen() -> AnyView
+    /// Presents the system Files picker and returns only selected URLs to the feature.
+    func credentialFilePicker(onPicked: @escaping ([URL]) -> Void) -> AnyView
 }
