@@ -143,8 +143,7 @@ final class DependencyContainer: ObservableObject {
         let resolvedCrashGuard = tweakCrashGuard ?? TweakCrashGuardService.shared
         self.tweakCrashGuard = resolvedCrashGuard
 
-        let resolvedGuestContainers = guestContainers ?? GuestSandboxBackupService()
-        self.guestContainers = resolvedGuestContainers
+        self.guestContainers = guestContainers ?? GuestSandboxBackupService()
 
         let defaultOriginalsStore = KeptOriginalsStore()
         let resolvedOriginals = keptOriginals ?? defaultOriginalsStore
@@ -157,11 +156,9 @@ final class DependencyContainer: ObservableObject {
 
         let resolvedSigning = signing ?? SigningEngineService(keptOriginals: concreteOriginals)
         self.signing = resolvedSigning
-        let resolvedContainers = containers ?? ContainerRuntimeService(
-            safeMode: guardService,
-            crashGuard: resolvedCrashGuard,
-            keptOriginals: concreteOriginals
-        )
+        let resolvedContainers = containers ?? makeContainers(safeMode: guardService,
+                                                               crashGuard: resolvedCrashGuard,
+                                                               originals: concreteOriginals)
         self.containers = resolvedContainers
         self.transport = transport ?? DeviceTransportService()
         self.vault = vault ?? EncryptedVaultService()
@@ -226,7 +223,7 @@ final class DependencyContainer: ObservableObject {
             transport: self.transport,
             delivery: resolvedDelivery,
             repository: resolvedRepository,
-            guestContainers: resolvedGuestContainers,
+            guestContainers: self.guestContainers,
             crashGuard: resolvedCrashGuard,
             appearance: self.appearance,
             signingRules: self.signingRules,
@@ -236,6 +233,16 @@ final class DependencyContainer: ObservableObject {
         if let certService = self.certificates as? CertificateService {
             certService.onChange = { [weak self] in self?.objectWillChange.send() }
         }
+    }
+
+    /// Guest-container runtime adapter. Split out of `init` to stay under the
+    /// function-body ceiling.
+    private func makeContainers(safeMode: SafeModeGuard,
+                                crashGuard: TweakCrashGuardPort,
+                                originals: KeptOriginalsStore) -> ContainerRuntimePort {
+        ContainerRuntimeService(safeMode: safeMode,
+                                crashGuard: crashGuard,
+                                keptOriginals: originals)
     }
 
     /// Library adapter. Split out of `init` to stay under the function-body ceiling.
