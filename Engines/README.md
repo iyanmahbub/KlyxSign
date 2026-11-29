@@ -12,7 +12,8 @@ re-derives the tree and fails if the result differs from what is committed.
 
 KlyxSign's own code lives outside this directory — keep integration code in `KlyxSign/`,
 adapters in `KlyxSign/Services/`, and the two shims where they already are:
-`KlyxSign/Services/KlyxSignerShim.{h,m}` (the `ZSigner` API on top of KlyxCoreC) and
+`KlyxSign/Services/KlyxSignerShim.h` (the `ZSigner` API, implemented in
+`KlyxSign/Services/KlyxSignerShim.m` on top of KlyxCoreC) and
 `KlyxSign/Services/SayoIdevStubs.c` (the pairing-tunnel stand-in). Neither lives under
 `Engines/`: a shim is KlyxSign code and must survive `git checkout -- Engines`.
 
