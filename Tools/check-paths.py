@@ -66,6 +66,8 @@ KNOWN_ABSENT = {
         "lives at Engines/KlyxSandbox/LiveContainer/LCBootstrap.m instead",
     "Engines/KlyxIdev/lib":
         "libsayoidev.a is not vendored; the Anisette path does not link yet",
+    "docs/site/klyx-shell-bootstrap.sh":
+        "copied from Tools/klyx-shell-bootstrap.sh during Pages deploy",
 }
 
 # Paths *inside* the app container at runtime. They look like tree paths and are the

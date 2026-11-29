@@ -86,12 +86,12 @@ enum QRCodeGenerator {
         let capacity = dataCapacity(version)
         var bits: [Bool] = []
         bits.append(contentsOf: [false, true, false, false]) // byte mode 0100
-        for i in (0..<8).reversed() {
-            bits.append(((bytes.count >> i) & 1) == 1)
+        for shift in (0..<8).reversed() {
+            bits.append(((bytes.count >> shift) & 1) == 1)
         }
         for byte in bytes {
-            for i in (0..<8).reversed() {
-                bits.append(((byte >> i) & 1) == 1)
+            for shift in (0..<8).reversed() {
+                bits.append(((byte >> shift) & 1) == 1)
             }
         }
         let terminator = min(4, capacity * 8 - bits.count)
@@ -100,10 +100,10 @@ enum QRCodeGenerator {
             bits.append(false)
         }
         var codewords: [UInt8] = []
-        for i in stride(from: 0, to: bits.count, by: 8) {
+        for offset in stride(from: 0, to: bits.count, by: 8) {
             var byte: UInt8 = 0
-            for j in 0..<8 {
-                byte = (byte << 1) | (bits[i + j] ? 1 : 0)
+            for bitIdx in 0..<8 {
+                byte = (byte << 1) | (bits[offset + bitIdx] ? 1 : 0)
             }
             codewords.append(byte)
         }
@@ -124,20 +124,20 @@ enum QRCodeGenerator {
         let blockSize = data.count / blocks
         var blocksData: [[UInt8]] = []
         var blocksEC: [[UInt8]] = []
-        for b in 0..<blocks {
-            let slice = Array(data[b * blockSize..<(b + 1) * blockSize])
+        for blockIdx in 0..<blocks {
+            let slice = Array(data[blockIdx * blockSize..<(blockIdx + 1) * blockSize])
             blocksData.append(slice)
             blocksEC.append(reedSolomonRemainder(slice, ecCount: ec))
         }
         var out: [UInt8] = []
-        for i in 0..<blockSize {
-            for b in 0..<blocks {
-                out.append(blocksData[b][i])
+        for offset in 0..<blockSize {
+            for blockIdx in 0..<blocks {
+                out.append(blocksData[blockIdx][offset])
             }
         }
-        for i in 0..<ec {
-            for b in 0..<blocks {
-                out.append(blocksEC[b][i])
+        for offset in 0..<ec {
+            for blockIdx in 0..<blocks {
+                out.append(blocksEC[blockIdx][offset])
             }
         }
         return out
@@ -146,14 +146,14 @@ enum QRCodeGenerator {
     // MARK: - Reed-Solomon over GF(256), primitive 0x11D
 
     private static func gfMultiply(_ x: UInt8, _ y: UInt8) -> UInt8 {
-        var a = Int(x)
-        var b = Int(y)
+        var lhs = Int(x)
+        var rhs = Int(y)
         var result = 0
-        while b > 0 {
-            if b & 1 != 0 { result ^= a }
-            a <<= 1
-            if a & 0x100 != 0 { a ^= 0x11D }
-            b >>= 1
+        while rhs > 0 {
+            if rhs & 1 != 0 { result ^= lhs }
+            lhs <<= 1
+            if lhs & 0x100 != 0 { lhs ^= 0x11D }
+            rhs >>= 1
         }
         return UInt8(result)
     }
@@ -162,10 +162,10 @@ enum QRCodeGenerator {
         var result = [UInt8](repeating: 0, count: degree - 1) + [1]
         var root: UInt8 = 1
         for _ in 0..<degree {
-            for j in 0..<result.count {
-                result[j] = gfMultiply(result[j], root)
-                if j + 1 < result.count {
-                    result[j] ^= result[j + 1]
+            for idx in 0..<result.count {
+                result[idx] = gfMultiply(result[idx], root)
+                if idx + 1 < result.count {
+                    result[idx] ^= result[idx + 1]
                 }
             }
             root = gfMultiply(root, 2)
@@ -179,8 +179,8 @@ enum QRCodeGenerator {
         for byte in data {
             let factor = byte ^ result.removeFirst()
             result.append(0)
-            for (i, coef) in divisor.enumerated() {
-                result[i] ^= gfMultiply(coef, factor)
+            for (idx, coef) in divisor.enumerated() {
+                result[idx] ^= gfMultiply(coef, factor)
             }
         }
         return result
@@ -196,9 +196,9 @@ enum QRCodeGenerator {
             reserved[row][col] = true
         }
         // Timing patterns.
-        for i in 0..<size {
-            set(6, i, i % 2 == 0)
-            set(i, 6, i % 2 == 0)
+        for pos in 0..<size {
+            set(6, pos, pos % 2 == 0)
+            set(pos, 6, pos % 2 == 0)
         }
         // Finder patterns with separators.
         drawFinder(atRow: 0, atCol: 0, into: &modules, reserved: &reserved)
@@ -227,13 +227,13 @@ enum QRCodeGenerator {
         // is 7 cells down column 8 (rows size-1...size-7) plus 8 cells along
         // row 8 (cols size-8...size-1); the dark module at (size-8, 8) is not
         // part of it and must stay dark.
-        for i in 0..<6 { set(8, i, false) }
+        for pos in 0..<6 { set(8, pos, false) }
         set(8, 7, false)
         set(8, 8, false)
         set(7, 8, false)
-        for i in 9..<15 { set(14 - i, 8, false) }
-        for i in 0..<7 { set(size - 1 - i, 8, false) }
-        for i in 0..<8 { set(8, size - 8 + i, false) }
+        for pos in 9..<15 { set(14 - pos, 8, false) }
+        for pos in 0..<7 { set(size - 1 - pos, 8, false) }
+        for pos in 0..<8 { set(8, size - 8 + pos, false) }
     }
 
     private static func drawFinder(atRow top: Int, atCol left: Int,
@@ -261,8 +261,8 @@ enum QRCodeGenerator {
                                   reserved: inout [[Bool]], version: Int, size: Int) {
         var bits: [Bool] = []
         for byte in codewords {
-            for i in (0..<8).reversed() {
-                bits.append(((byte >> i) & 1) == 1)
+            for shift in (0..<8).reversed() {
+                bits.append(((byte >> shift) & 1) == 1)
             }
         }
         bits.append(contentsOf: [Bool](repeating: false, count: remainderBits(version)))
@@ -271,12 +271,12 @@ enum QRCodeGenerator {
         var col = size - 1
         while col > 0 {
             if col == 6 { col -= 1 }
-            let rows = upward ? stride(from: size - 1, through: 0, by: -1) : stride(from: 0, to: size)
+            let rows = upward ? Array((0..<size).reversed()) : Array(0..<size)
             for row in rows {
                 for dc in 0..<2 {
-                    let c = col - dc
-                    if !reserved[row][c] {
-                        modules[row][c] = index < bits.count ? bits[index] : false
+                    let targetCol = col - dc
+                    if !reserved[row][targetCol] {
+                        modules[row][targetCol] = index < bits.count ? bits[index] : false
                         index += 1
                     }
                 }
@@ -297,6 +297,12 @@ enum QRCodeGenerator {
         }
     }
 
+    private struct FormatCell {
+        var row: Int
+        var col: Int
+        var bitIndex: Int
+    }
+
     private static func drawFormatInfo(into modules: inout [[Bool]], version: Int, size: Int) {
         // EC level M = 00, mask 0 = 000 → format data 00000, BCH(15,5).
         let data = 0b00000
@@ -305,22 +311,27 @@ enum QRCodeGenerator {
             remainder = (remainder << 1) ^ ((remainder >> 9) * 0x537)
         }
         let format = ((data << 10) | (remainder & 0x3FF)) ^ 0x5412
-        func bit(_ i: Int) -> Bool { ((format >> i) & 1) == 1 }
+        func bit(_ shift: Int) -> Bool { ((format >> shift) & 1) == 1 }
         // First copy.
-        let first: [(Int, Int, Int)] = [
-            (8, 0, 14), (8, 1, 13), (8, 2, 12), (8, 3, 11), (8, 4, 10), (8, 5, 9),
-            (8, 7, 8), (8, 8, 7), (7, 8, 6), (5, 8, 5), (4, 8, 4), (3, 8, 3),
-            (2, 8, 2), (1, 8, 1), (0, 8, 0)
+        let first: [FormatCell] = [
+            FormatCell(row: 8, col: 0, bitIndex: 14), FormatCell(row: 8, col: 1, bitIndex: 13),
+            FormatCell(row: 8, col: 2, bitIndex: 12), FormatCell(row: 8, col: 3, bitIndex: 11),
+            FormatCell(row: 8, col: 4, bitIndex: 10), FormatCell(row: 8, col: 5, bitIndex: 9),
+            FormatCell(row: 8, col: 7, bitIndex: 8), FormatCell(row: 8, col: 8, bitIndex: 7),
+            FormatCell(row: 7, col: 8, bitIndex: 6), FormatCell(row: 5, col: 8, bitIndex: 5),
+            FormatCell(row: 4, col: 8, bitIndex: 4), FormatCell(row: 3, col: 8, bitIndex: 3),
+            FormatCell(row: 2, col: 8, bitIndex: 2), FormatCell(row: 1, col: 8, bitIndex: 1),
+            FormatCell(row: 0, col: 8, bitIndex: 0)
         ]
-        for (row, col, i) in first {
-            modules[row][col] = bit(i)
+        for cell in first {
+            modules[cell.row][cell.col] = bit(cell.bitIndex)
         }
         // Second copy.
-        for i in 0..<7 {
-            modules[size - 1 - i][8] = bit(14 - i)
+        for offset in 0..<7 {
+            modules[size - 1 - offset][8] = bit(14 - offset)
         }
-        for i in 0..<8 {
-            modules[8][size - 8 + i] = bit(7 - i)
+        for offset in 0..<8 {
+            modules[8][size - 8 + offset] = bit(7 - offset)
         }
     }
 }

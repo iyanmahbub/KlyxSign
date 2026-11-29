@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 //
 //  LocalTransferService.swift
 //  KlyxSign
@@ -35,8 +36,15 @@ import Network
 import Security
 
 @MainActor
-final class LocalTransferService: ObservableObject {
+final class LocalTransferService: ObservableObject { // swiftlint:disable:this type_body_length
     static let shared = LocalTransferService()
+
+    struct WebDAVEntry: Sendable {
+        var name: String
+        var isCollection: Bool
+        var size: Int64
+        var modified: Date
+    }
 
     enum State: Equatable {
         case stopped
@@ -370,7 +378,8 @@ final class LocalTransferService: ObservableObject {
         if saved.count == 1, let only = saved.first, let digest = only["sha256"] as? String {
             headers["X-Klyx-SHA256"] = digest
         }
-        self.respond(connection, status: 200, body: String(decoding: json, as: UTF8.self),
+        let jsonBody = String(bytes: json, encoding: .utf8) ?? "{}"
+        self.respond(connection, status: 200, body: jsonBody,
                      contentType: "application/json; charset=utf-8", extraHeaders: headers)
     }
 
@@ -459,21 +468,21 @@ final class LocalTransferService: ObservableObject {
         }
     }
 
-    private static func davEntries(in inbox: URL, forPath path: String) -> [(name: String, isCollection: Bool, size: Int64, modified: Date)] {
+    private static func davEntries(in inbox: URL, forPath path: String) -> [WebDAVEntry] {
         let fm = FileManager.default
         if let name = davFileName(from: path), path != "/dav/", path != "/dav" {
             let file = inbox.appendingPathComponent(name)
             guard let attrs = try? fm.attributesOfItem(atPath: file.path) else { return [] }
             let size = (attrs[.size] as? Int64) ?? 0
             let modified = (attrs[.modificationDate] as? Date) ?? Date()
-            return [(name: name, isCollection: false, size: size, modified: modified)]
+            return [WebDAVEntry(name: name, isCollection: false, size: size, modified: modified)]
         }
         let urls = (try? fm.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? []
         return urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }).map { url in
             let attrs = try? fm.attributesOfItem(atPath: url.path)
             let size = (attrs?[.size] as? Int64) ?? 0
             let modified = (attrs?[.modificationDate] as? Date) ?? Date()
-            return (name: url.lastPathComponent, isCollection: false, size: size, modified: modified)
+            return WebDAVEntry(name: url.lastPathComponent, isCollection: false, size: size, modified: modified)
         }
     }
 
@@ -499,9 +508,10 @@ final class LocalTransferService: ObservableObject {
         }
     }
 
+    // swiftlint:disable:next function_parameter_count
     nonisolated private func sendRange(on connection: NWConnection, handle: FileHandle,
-                                        start: Int64, end: Int64, total: Int64,
-                                        status: Int, headOnly: Bool) {
+                                       start: Int64, end: Int64, total: Int64,
+                                       status: Int, headOnly: Bool) {
         let length = max(0, end - start + 1)
         var head = "HTTP/1.1 \(status) \(HTTPRequest.reason(status))\r\n"
         head += "Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\n"
@@ -767,7 +777,7 @@ final class LocalTransferService: ObservableObject {
     }
 
     /// PROPFIND multistatus body for the given entries.
-    nonisolated static func propfindXML(entries: [(name: String, isCollection: Bool, size: Int64, modified: Date)],
+    nonisolated static func propfindXML(entries: [WebDAVEntry],
                                         href: String) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -791,7 +801,7 @@ final class LocalTransferService: ObservableObject {
         return out
     }
 
-    private nonisolated static func xmlEscape(_ text: String) -> String {
+    nonisolated private static func xmlEscape(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")

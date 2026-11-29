@@ -65,6 +65,10 @@ final class ScreenFactory: ScreenFactoryPort {
     func ipaFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView {
         AnyView(IPAFilePickerButton(onPicked: onPicked))
     }
+
+    func sandboxBackupFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView {
+        AnyView(SandboxBackupFilePickerButton(onPicked: onPicked))
+    }
 }
 
 private struct CredentialFilePickerButton: View {
@@ -96,5 +100,28 @@ private struct IPAFilePickerButton: View {
             Label("Choose Original IPA…", systemImage: "doc.badge.plus")
         }
         .buttonStyle(.borderedProminent)
+    }
+}
+
+private struct SandboxBackupFilePickerButton: View {
+    let onPicked: (URL) -> Void
+
+    var body: some View {
+        Button {
+            let backupTypes = [
+                UTType.klyxAppBackup,
+                UTType(filenameExtension: "klyxappbackup"),
+                .archive,
+                .zip,
+                .data
+            ].compactMap { $0 }
+            FilePicker.shared.pick(backupTypes, multiple: false) { urls in
+                if let picked = urls.first {
+                    onPicked(picked)
+                }
+            }
+        } label: {
+            Label("Restore App Data", systemImage: "arrow.down.doc.fill")
+        }
     }
 }

@@ -185,7 +185,7 @@ private struct CredentialHandoffFileRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: filename == nil ? "circle.dashed" : "checkmark.circle.fill")
-                .foregroundStyle(filename == nil ? .secondary : .green)
+                .foregroundStyle(filename == nil ? Color.secondary : Color.green)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title + (required ? " · required" : " · optional"))
                     .font(.caption.weight(.medium))

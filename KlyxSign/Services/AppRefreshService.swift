@@ -28,6 +28,7 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
     private let keptOriginals: KeptOriginalsStore
     private let containers: ContainerRuntimeService?
     private let trustPort: CertificateTrustPort?
+    private let crashGuard: TweakCrashGuardPort?
     private let deviceProvider: () -> DeviceInstallPort?
     private let stateProvider: () -> AppState
     private let deliveryHandler: DeliveryHandler?
@@ -37,6 +38,7 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
         self.keptOriginals = dependencies.keptOriginals
         self.containers = dependencies.containers
         self.trustPort = dependencies.trustPort
+        self.crashGuard = dependencies.crashGuard
         self.deviceProvider = dependencies.deviceProvider
         self.stateProvider = dependencies.stateProvider
         self.deliveryHandler = dependencies.deliveryHandler
@@ -47,6 +49,7 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
         let keptOriginals: KeptOriginalsStore
         var containers: ContainerRuntimeService?
         var trustPort: CertificateTrustPort?
+        var crashGuard: TweakCrashGuardPort?
         var deviceProvider: () -> DeviceInstallPort? = { nil }
         var stateProvider: () -> AppState = { AppState.shared }
         var deliveryHandler: DeliveryHandler?
@@ -153,6 +156,7 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
         }
 
         let request = buildSignRequest(
+            appID: appID,
             reviewed: inspection.reviewed,
             originalBundleID: inspection.bundleID,
             certificateID: activeCertID,
@@ -271,9 +275,14 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
             let state = stateProvider()
             if let libID = existingApp.libraryID,
                let libApp = state.library.first(where: { $0.id == libID }) {
-                let libURL = state.ipaURL(libApp)
-                if FileManager.default.fileExists(atPath: libURL.path) {
-                    return StagedOriginal(url: libURL, suppliedCopy: nil, temporaryDirectory: nil)
+                let libRoot = Paths.library.appendingPathComponent(libApp.id.uuidString, isDirectory: true)
+                let appDir = state.appURL(libApp)
+                if FileManager.default.fileExists(atPath: appDir.path) {
+                    let tempDir = KlyxPaths.work.appendingPathComponent("library-repack-\(UUID().uuidString)", isDirectory: true)
+                    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+                    let repackedIPA = tempDir.appendingPathComponent("\(libApp.id.uuidString).ipa")
+                    try SayoCore.zip(libRoot, to: repackedIPA, level: 0)
+                    return StagedOriginal(url: repackedIPA, suppliedCopy: nil, temporaryDirectory: tempDir)
                 }
             }
             throw error
@@ -293,14 +302,15 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
             )
             let archive = try RoutedArchive(extracted: copy.tree)
             return InspectedOriginal(
-                reviewed: ReviewedIPA(url: url, sha256: copy.sourceSHA256),
+                reviewed: copy.receipt,
                 bundleID: archive.plan.bundleID,
-                version: archive.version
+                version: archive.plan.version
             )
         }.value
     }
 
     private func buildSignRequest(
+        appID: String,
         reviewed: ReviewedIPA,
         originalBundleID: String,
         certificateID: UUID,
@@ -309,10 +319,17 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
         let customID = (!recipe.effectiveBundleID.isEmpty && recipe.effectiveBundleID != originalBundleID)
             ? recipe.effectiveBundleID
             : nil
+        let skipTweaksOnce = (crashGuard?.consumeSafeLaunchBypass(for: appID) == true)
+            || (crashGuard?.consumeSafeLaunchBypass(for: recipe.effectiveBundleID) == true)
         let fm = FileManager.default
-        let tweakURLs = recipe.injectedTweaks.compactMap { tweakName -> URL? in
-            let url = KlyxPaths.tweaks.appendingPathComponent(tweakName)
-            return fm.fileExists(atPath: url.path) ? url : nil
+        let tweakURLs: [URL]
+        if skipTweaksOnce {
+            tweakURLs = []
+        } else {
+            tweakURLs = recipe.injectedTweaks.compactMap { tweakName -> URL? in
+                let url = KlyxPaths.tweaks.appendingPathComponent(tweakName)
+                return fm.fileExists(atPath: url.path) ? url : nil
+            }
         }
         return ArchiveSignRequest(
             input: reviewed,

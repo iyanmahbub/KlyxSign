@@ -102,7 +102,7 @@ final class DeviceInstallServiceTests: XCTestCase {
         var progress: [Int] = []
         try await service.install(signedIPA: ipa) { percent, _ in progress.append(percent) }
         XCTAssertEqual(backend.events, ["check first", "check second", "install signed.ipa second"])
-        XCTAssertEqual(progress, [0, 100])
+        XCTAssertEqual(progress, [0, 0, 100])
     }
 
     func testInstallFailureAfterDispatchIsReportedAsUnknownOutcome() async {

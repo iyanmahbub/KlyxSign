@@ -2,7 +2,7 @@
 //  OCSPCheckerTests.swift
 //  KlyxSignTests
 //
-//  Unit tests for Sprint 3 Feature 2: X.509 AIA extraction, RFC 6960 DER OCSP
+//  Unit tests for X.509 AIA extraction, RFC 6960 DER OCSP
 //  request/response codec (`good`, `revoked`, `unknown`, malformed), private-key
 //  non-leakage, `OCSPChecker` timeout/TTL caching, and `ExpiryCountdown` formatting.
 //
@@ -25,6 +25,7 @@ final class OCSPCheckerTests: XCTestCase {
         return OCSPDERCodec.derTLV(tag: 0x30, value: rdnSet)
     }
 
+    // swiftlint:disable:next function_parameter_count
     private func makeSyntheticCertificateDER(
         serialBytes: [UInt8],
         issuerCN: String,
@@ -224,7 +225,8 @@ final class OCSPCheckerTests: XCTestCase {
         let priorSettings = state.settings
         var cert = try state.addCertificate(p12: p12Data, profile: profileData, password: "test-only", nickname: "OCSPCacheCert")
         if let idx = state.certificates.firstIndex(where: { $0.id == cert.id }) {
-            state.certificates[idx].expires = validity.notAfter
+            state.certificates[idx].details.notAfter = validity.notAfter
+            state.certificates[idx].profile.expiration = validity.notAfter
             cert = state.certificates[idx]
         }
         defer {

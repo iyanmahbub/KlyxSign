@@ -14,7 +14,7 @@
 
 [**📖 Docs**](docs/getting-started.md) &nbsp;·&nbsp;
 [**🧩 KlyxSign source.json**](https://raynmahbub.github.io/KlyxSign/source.json) &nbsp;·&nbsp;
-[**Bootstrap / compatibility**](#bootstrap-add-as-a-source) &nbsp;·&nbsp;
+[**Bootstrap / compatibility**](#-bootstrap--add-as-a-source) &nbsp;·&nbsp;
 [**⚡ Nightly**](https://github.com/raynmahbub/KlyxSign/actions/workflows/ci.yml)
 
 <sub>Nightly builds are CI artifacts — a GitHub sign-in is required to download them.</sub>
@@ -32,7 +32,7 @@
     <img src="https://img.shields.io/badge/Download-.ipa-f43f5e?style=for-the-badge&logo=apple&logoColor=white" alt="Download .ipa" height="52">
   </a>
   &nbsp;
-  <a href="#bootstrap-add-as-a-source">
+  <a href="#-bootstrap--add-as-a-source">
     <img src="https://img.shields.io/badge/Add%20as%20a-Source-14141a?style=for-the-badge&logo=rss&logoColor=f43f5e" alt="Add as a Source" height="52">
   </a>
 </p>
@@ -42,12 +42,12 @@
   &nbsp;·&nbsp;
   <a href="https://raynmahbub.github.io/KlyxSign/"><strong>🌐 Web portal</strong></a>
   &nbsp;·&nbsp;
-  <a href="#bootstrap-add-as-a-source"><strong>🧩 Add as a Source</strong></a>
+  <a href="#-bootstrap--add-as-a-source"><strong>🧩 Add as a Source</strong></a>
 </p>
 
 <sub>The IPA is **unsigned on purpose** — a signed copy would be bound to someone
 else's certificate and die with it. You sign it once with your own identity; see
-[Bootstrap](#bootstrap-add-as-a-source).</sub>
+[Bootstrap](#-bootstrap--add-as-a-source).</sub>
 
 ---
 

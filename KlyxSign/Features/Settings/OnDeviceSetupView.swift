@@ -52,7 +52,7 @@ struct OnDeviceSetupView: View {
                         Text(code)
                             .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
                             .tracking(7)
-                            .accessibilityLabel("Pairing code \(code.enumerated().map { "\($0.element)" }.joined(separator: " "))")
+                            .accessibilityLabel("Pairing code \(code.map { String($0) }.joined(separator: " "))")
                         Text("Also visible on your Lock Screen and in Dynamic Island while pairing.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
@@ -151,7 +151,7 @@ struct OnDeviceSetupView: View {
         case .codeAvailable: return "Code ready — approve on device"
         case .paired: return "Pairing record secured"
         case .unsupported: return "Requires iOS 27 or later"
-        case .failed(_): return "Pairing failed"
+        case .failed: return "Pairing failed"
         }
     }
 

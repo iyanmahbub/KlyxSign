@@ -59,6 +59,12 @@ final class DependencyContainer: ObservableObject {
     /// Smart dual-path delivery (pairing tunnel with loopback OTA fallback).
     let appDelivery: AppDeliveryPort
 
+    /// Per-guest container sandbox `.klyxappbackup` export and restore.
+    let guestContainers: GuestContainerPort
+
+    /// Per-app rapid-crash detector and Safe-Mode launch coordinator for tweaked apps.
+    let tweakCrashGuard: TweakCrashGuardPort
+
     /// Concrete, because `ContainerRuntimeService` needs the launch-bookkeeping half that
     /// the port does not expose. Features get `safeModePort` instead. Not protocol-typed
     /// like the rest: `Features/` never sees this property, and the arch checker fails
@@ -94,10 +100,18 @@ final class DependencyContainer: ObservableObject {
          deviceInstall: DeviceInstallPort? = nil,
          deliveryRecovery: DeliveryRecoveryPort? = nil,
          appDelivery: AppDeliveryPort? = nil,
+         guestContainers: GuestContainerPort? = nil,
+         tweakCrashGuard: TweakCrashGuardPort? = nil,
          safeMode: SafeModeGuard? = nil) {
 
         let guardService = safeMode ?? SafeModeGuard.shared
         self.safeMode = guardService
+
+        let resolvedCrashGuard = tweakCrashGuard ?? TweakCrashGuardService.shared
+        self.tweakCrashGuard = resolvedCrashGuard
+
+        let resolvedGuestContainers = guestContainers ?? GuestSandboxBackupService()
+        self.guestContainers = resolvedGuestContainers
 
         let defaultOriginalsStore = KeptOriginalsStore()
         let resolvedOriginals = keptOriginals ?? defaultOriginalsStore
@@ -112,12 +126,14 @@ final class DependencyContainer: ObservableObject {
         self.signing = resolvedSigning
         let resolvedContainers = containers ?? ContainerRuntimeService(
             safeMode: guardService,
+            crashGuard: resolvedCrashGuard,
             keptOriginals: concreteOriginals
         )
         self.containers = resolvedContainers
         self.transport = transport ?? DeviceTransportService()
         self.vault = vault ?? EncryptedVaultService()
-        self.repository = repository ?? RepositoryCatalogService()
+        let resolvedRepository = repository ?? RepositoryCatalogService()
+        self.repository = resolvedRepository
 
         let resolvedCertificates = certificates ?? CertificateService(trustPort: resolvedTrust)
         self.certificates = resolvedCertificates
@@ -129,7 +145,8 @@ final class DependencyContainer: ObservableObject {
 
         self.library = library ?? LibraryService(
             keptOriginals: concreteOriginals,
-            trustPort: resolvedTrust
+            trustPort: resolvedTrust,
+            crashGuard: resolvedCrashGuard
         )
         self.screens = screens ?? ScreenFactory()
         self.lens = lens ?? ProfileLensService()
@@ -158,11 +175,12 @@ final class DependencyContainer: ObservableObject {
         SpringBoardInstallService.shared.delivery = resolvedDelivery
 
         let resolvedAppRefresh = appRefresh ?? AppRefreshService(
-            dependencies: .init(
+            dependencies: AppRefreshService.Dependencies(
                 signing: resolvedSigning,
                 keptOriginals: concreteOriginals,
                 containers: resolvedContainers as? ContainerRuntimeService,
                 trustPort: resolvedTrust,
+                crashGuard: resolvedCrashGuard,
                 deviceProvider: { resolvedDeviceInstall }
             )
         )
@@ -175,13 +193,17 @@ final class DependencyContainer: ObservableObject {
             originals: resolvedOriginals,
             refresh: resolvedAppRefresh,
             transport: self.transport,
-            delivery: resolvedDelivery
+            delivery: resolvedDelivery,
+            repository: resolvedRepository,
+            guestContainers: resolvedGuestContainers,
+            crashGuard: resolvedCrashGuard
         )
         if let certService = resolvedCertificates as? CertificateService {
             certService.onChange = { [weak self] in self?.objectWillChange.send() }
         }
     }
 
+    // swiftlint:disable:next function_parameter_count
     private func bindChangeCallbacks(
         pairing: DevicePairingPort,
         signing: SigningEnginePort,
@@ -189,7 +211,10 @@ final class DependencyContainer: ObservableObject {
         originals: KeptOriginalsPort,
         refresh: AppRefreshPort,
         transport: DeviceTransportPort,
-        delivery: AppDeliveryPort
+        delivery: AppDeliveryPort,
+        repository: RepositoryCatalogPort,
+        guestContainers: GuestContainerPort,
+        crashGuard: TweakCrashGuardPort
     ) {
         pairing.onSnapshotChange = { [weak self] _ in self?.objectWillChange.send() }
         trust.onChange = { [weak self] in self?.objectWillChange.send() }
@@ -197,6 +222,9 @@ final class DependencyContainer: ObservableObject {
         refresh.onChange = { [weak self] in self?.objectWillChange.send() }
         transport.onChange = { [weak self] in self?.objectWillChange.send() }
         delivery.onChange = { [weak self] in self?.objectWillChange.send() }
+        repository.onChange = { [weak self] in self?.objectWillChange.send() }
+        guestContainers.onChange = { [weak self] in self?.objectWillChange.send() }
+        crashGuard.onChange = { [weak self] in self?.objectWillChange.send() }
 
         if let engine = signing as? SigningEngineService {
             engine.onProgress = { [weak self] fraction in

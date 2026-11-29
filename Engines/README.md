@@ -184,7 +184,7 @@ other docs link to for the full list.
 
 - **Device transport build:** install rustup, run `make prepare-device` before a device build, then prepare and generate the Xcode project normally. `rust-toolchain.toml` selects the compiler and target; the wrapper's `Cargo.lock` belongs to this build. A pre-build phase compiles offline and the app links the archive from its target temp directory. Missing dependencies fail the device build; simulator uses only the unavailable ABI. The transport does not perform Apple ID sign-in. CI/release check the live device linker map.
 - **Profile selection:** imported cert/profile pairs and Apple-requested profiles feed routed IPA signing. Do not assume the sandbox shim or vendor UI has identical safety checks. The single-profile API cannot represent independent extension profiles.
-- **Evidence:** [audit and run register](../docs/audit/feature-matrix.md). The PR #5 merge CI failed strict lint before Xcode. A device package and physical workflow must be verified separately.
+- **Evidence:** [audit and run register](../docs/audit/source-feature-map.md). The PR #5 merge CI failed strict lint before Xcode. A device package and physical workflow must be verified separately.
 - **`SafeModeGuard` cannot see a guest crash.** It catches a failed hand-off, not a
   guest that starts and then dies on its own.
 - **Guests cannot be killed from the host.** They are separate processes; use the app

@@ -64,6 +64,9 @@ final class DevicePairingServiceTests: XCTestCase {
     }
 
     func testPairingRecordIsProtectedAfterCreation() throws {
+        #if targetEnvironment(simulator)
+        throw XCTSkip("iOS Simulator runs on the macOS host filesystem, where Data Protection attributes are not enforced.")
+        #else
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("klyx-pairing-\(UUID().uuidString).plist")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -74,6 +77,7 @@ final class DevicePairingServiceTests: XCTestCase {
 
         XCTAssertTrue(store.containsRecord)
         XCTAssertTrue(store.isProtected)
+        #endif
     }
 
     func testMissingPairingRecordCannotBeMarkedSecure() {
