@@ -18,11 +18,10 @@ paths present and in exact case.
 .
 ├── KlyxSign/                 the app target
 │   ├── App/                  composition: container, screens, deep links, safe mode
-│   ├── Features/             SwiftUI only — no engine symbol, no FileManager
-│   ├── DesignSystem/         shared views and tokens
-│   ├── Services/             adapters — the only layer that touches engines and disk
+│   ├── Features/             SwiftUI views — imports Foundation, SwiftUI, KlyxShared, KlyxDesignSystem only
+│   ├── Services/             adapters & isolated actors — the only layer touching engines, network, and disk
 │   ├── Storage/
-│   ├── Shared/               Ports.swift (11 protocols) + constants; inert
+│   ├── Shared/               KlyxSign-Bridging-Header.h
 │   ├── System/
 │   └── Resources/
 │       └── Brand/            every image the brand owns
@@ -32,6 +31,10 @@ paths present and in exact case.
 │           ├── AppIconTinted.png    generated · Tinted · silver on charcoal
 │           ├── AppIconClear.png     generated · Clear · RGBA frosted glass
 │           └── Brandmark.png        generated · transparent K emblem
+│
+├── Packages/                 local Swift packages enforcing physical module boundaries
+│   ├── KlyxShared/           Foundation-only ports, DTOs, errors, and environment constants
+│   └── KlyxDesignSystem/     SwiftUI + KlyxShared design tokens, cards, pills, and ScreenFactoryPort
 │
 ├── Platform/                 the Live Activity extension target's root
 │   ├── KlyxSignLiveActivity.swift   WidgetKit extension

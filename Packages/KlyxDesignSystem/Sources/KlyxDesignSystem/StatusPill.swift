@@ -1,22 +1,28 @@
 //
 //  StatusPill.swift
-//  KlyxSign/DesignSystem
+//  KlyxDesignSystem
 //
 //  Presentational status pills (green / amber / red / neutral) for audit cards,
 //  live OCSP revocation trust verdicts, and expiry countdowns.
-//  Deliberately dependency-free: imports Foundation and SwiftUI only.
 //
 
 import Foundation
+import KlyxShared
 import SwiftUI
 
-struct StatusPill: View {
-    let title: String
-    var systemImage: String?
-    let tint: SemanticColor
+public struct StatusPill: View {
+    public let title: String
+    public var systemImage: String?
+    public let tint: SemanticColor
 
-    var body: some View {
-        HStack(spacing: 4) {
+    public init(title: String, systemImage: String? = nil, tint: SemanticColor) {
+        self.title = title
+        self.systemImage = systemImage
+        self.tint = tint
+    }
+
+    public var body: some View {
+        HStack(spacing: KlyxTokens.Spacing.xSmall) {
             if let systemImage {
                 Image(systemName: systemImage)
                     .font(.caption2.weight(.semibold))
@@ -26,17 +32,21 @@ struct StatusPill: View {
                 .lineLimit(1)
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 4)
+        .padding(.vertical, KlyxTokens.Spacing.xSmall)
         .foregroundStyle(tint.color)
         .background(tint.color.opacity(0.14), in: Capsule())
     }
 }
 
 /// Live OCSP revocation / validity badge (`Valid`, `Revoked`, `Expired`, `Unverified`).
-struct TrustStatusPill: View {
-    let status: OCSPCertificateStatus
+public struct TrustStatusPill: View {
+    public let status: OCSPCertificateStatus
 
-    var body: some View {
+    public init(status: OCSPCertificateStatus) {
+        self.status = status
+    }
+
+    public var body: some View {
         StatusPill(
             title: status.pillTitle,
             systemImage: status.systemImage,
@@ -55,18 +65,18 @@ struct TrustStatusPill: View {
 
 /// Human-readable expiry countdown pill (`6d 14h left` in green, `18h left` in amber
 /// when `< 24h`, `Expired` in red).
-struct ExpiryCountdownPill: View {
-    let countdown: ExpiryCountdown
+public struct ExpiryCountdownPill: View {
+    public let countdown: ExpiryCountdown
 
-    init(countdown: ExpiryCountdown) {
+    public init(countdown: ExpiryCountdown) {
         self.countdown = countdown
     }
 
-    init(expiresAt: Date, now: Date = Date()) {
+    public init(expiresAt: Date, now: Date = Date()) {
         self.countdown = ExpiryCountdown.evaluate(until: expiresAt, now: now)
     }
 
-    var body: some View {
+    public var body: some View {
         StatusPill(
             title: countdown.text,
             systemImage: iconName,

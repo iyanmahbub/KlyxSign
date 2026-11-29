@@ -34,8 +34,9 @@
 //  still not Keychain-only storage.
 //
 
-import Foundation
 import Combine
+import Foundation
+import KlyxShared
 
 @MainActor
 final class CertificateSyncService: ObservableObject {

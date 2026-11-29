@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 struct WorkingCopyStripResult: Equatable {
     var removedExtensions: [String]

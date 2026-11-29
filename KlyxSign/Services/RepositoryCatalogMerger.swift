@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 enum CatalogFeedFailure: LocalizedError {
     case httpStatus(Int)
@@ -46,13 +47,13 @@ extension RepositoryCatalogService {
         var apps: [ParsedRepositoryApp]
     }
 
-    struct InstalledRef {
+    struct InstalledRef: Sendable {
         var bundleID: String
         var version: String
         var sourceName: String
     }
 
-    struct AvailableRef {
+    struct AvailableRef: Sendable {
         var id: String
         var name: String
         var bundleID: String

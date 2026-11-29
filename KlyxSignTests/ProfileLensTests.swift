@@ -8,6 +8,7 @@
 //  tests ever need a device, the port has leaked.
 //
 
+import KlyxShared
 import XCTest
 @testable import KlyxSign
 

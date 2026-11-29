@@ -8,9 +8,10 @@
 //
 
 import Foundation
+import KlyxShared
 
 @MainActor
-final class SpringBoardInstallService {
+final class SpringBoardInstallService: SpringBoardInstallPort {
 
     static let shared = SpringBoardInstallService()
     var keptOriginals: KeptOriginalsStore?

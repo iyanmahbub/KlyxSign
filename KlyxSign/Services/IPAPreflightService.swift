@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 struct SigningProfileSelection {
     var certificateNickname: String?

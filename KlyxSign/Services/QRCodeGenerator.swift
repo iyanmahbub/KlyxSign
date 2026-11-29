@@ -13,6 +13,7 @@
 //  QR, and a fixed mask keeps the encoder small and auditable.
 
 import Foundation
+import KlyxShared
 
 enum QRCodeGenerator {
     /// Returns the module matrix for `text`, or nil when the UTF-8 payload does

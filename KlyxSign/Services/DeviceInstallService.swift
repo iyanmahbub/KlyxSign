@@ -1,4 +1,5 @@
 import Foundation
+import KlyxShared
 
 /// One paired device, using the ABI declared in sayoidev.h. A pairing file is
 /// a prerequisite, not a successful handshake or an installation receipt.

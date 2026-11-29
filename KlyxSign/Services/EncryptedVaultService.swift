@@ -48,6 +48,7 @@
 import CommonCrypto
 import CryptoKit
 import Foundation
+import KlyxShared
 import Security
 
 @MainActor

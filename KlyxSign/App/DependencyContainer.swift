@@ -3,18 +3,21 @@
 //  KlyxSign
 //
 //  The composition root. The only place in the app that knows both the ports
-//  (`Shared/Ports.swift`) and the concrete adapters (`Services/`, `Storage/`).
+//  (`Packages/KlyxShared`, `Packages/KlyxDesignSystem`) and the concrete adapters
+//  (`Services/`, `Storage/`).
 //
 //  Rules:
-//    * Features/ and DesignSystem/ receive this object through the SwiftUI
-//      environment and read `.ports.<something>`; they never name an adapter.
-//    * Nothing in Ports.swift may import this file, and no port implementation may
-//      be referenced from Features/ (RepositoryIntegrityTests checks both).
+//    * Features/ receives this object through the SwiftUI environment and reads
+//      ports only; it never names an adapter.
+//    * Nothing in KlyxShared or KlyxDesignSystem may import this file, and no port
+//      implementation may be referenced from Features/.
 //    * Construction is explicit and ordered here, so "who starts the background
 //      services" has exactly one answer.
 //
 
 import Foundation
+import KlyxDesignSystem
+import KlyxShared
 import SwiftUI
 
 @MainActor
@@ -36,6 +39,9 @@ final class DependencyContainer: ObservableObject {
     let library: LibraryPort
     let keptOriginals: KeptOriginalsPort
     let appRefresh: AppRefreshPort
+    let documentPicker: DocumentPickerPort
+    let installRouting: InstallRoutingPort
+    let springBoardInstall: SpringBoardInstallPort
     let screens: ScreenFactoryPort
 
     /// The "look inside" lens on IPAs and provisioning profiles. Pure inspection,
@@ -92,6 +98,9 @@ final class DependencyContainer: ObservableObject {
          library: LibraryPort? = nil,
          keptOriginals: KeptOriginalsPort? = nil,
          appRefresh: AppRefreshPort? = nil,
+         documentPicker: DocumentPickerPort? = nil,
+         installRouting: InstallRoutingPort? = nil,
+         springBoardInstall: SpringBoardInstallPort? = nil,
          screens: ScreenFactoryPort? = nil,
          lens: IPAInspecting? = nil,
          ipaPreflight: IPAPreflightPort? = nil,
@@ -148,9 +157,14 @@ final class DependencyContainer: ObservableObject {
             trustPort: resolvedTrust,
             crashGuard: resolvedCrashGuard
         )
-        self.screens = screens ?? ScreenFactory()
+        let resolvedDocumentPicker = documentPicker ?? DocumentPickerService()
+        self.documentPicker = resolvedDocumentPicker
+        self.screens = screens ?? ScreenFactory(documentPicker: resolvedDocumentPicker)
         self.lens = lens ?? ProfileLensService()
-        self.ipaPreflight = ipaPreflight ?? IPAPreflightService()
+        let resolvedPreflight = ipaPreflight ?? IPAPreflightService()
+        self.ipaPreflight = resolvedPreflight
+        self.installRouting = installRouting ?? SmartInstallRoutingService(preflight: resolvedPreflight)
+        self.springBoardInstall = springBoardInstall ?? SpringBoardInstallService.shared
 
         let resolvedAnisette = anisetteSource ?? AnisetteSourceService()
         self.anisetteSource = resolvedAnisette

@@ -64,6 +64,12 @@ settings:
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: ""
 
+packages:
+  KlyxShared:
+    path: Packages/KlyxShared
+  KlyxDesignSystem:
+    path: Packages/KlyxDesignSystem
+
 targets:
 
   # ===========================================================================
@@ -264,10 +270,11 @@ targets:
 
       # ---- KlyxSign: host layers -------------------------------------------
       # The hexagonal split. `KlyxSign` is listed as a folder, which includes
-      # App/ Features/ Services/ Storage/ Shared/ System/ DesignSystem/; they are
-      # documented here because the boundary rule is about these directories.
-      # RepositoryIntegrityTests enforces the arrow: Features/ and DesignSystem/
-      # may import Foundation and SwiftUI only, and may name nothing from Engines/.
+      # App/ Features/ Services/ Storage/ Shared/ System/; shared contracts and
+      # design tokens/components live in local Swift packages `Packages/KlyxShared`
+      # and `Packages/KlyxDesignSystem`. `Features/` and `KlyxDesignSystem` are
+      # physically isolated from `Engines/` and `Services/` at the Swift module
+      # and static checker levels.
       #
       # ---- Shared ActivityKit contract --------------------------------------
       # Compiled into BOTH this target and KlyxSignLiveActivity: ActivityKit
@@ -402,6 +409,8 @@ targets:
           VALIDATE_PRODUCT: "YES"
 
     dependencies:
+      - package: KlyxShared
+      - package: KlyxDesignSystem
       # Embedded, not linked: the framework provides guest-process interposition.
       - target: KlyxSubstrate
         embed: true
@@ -449,6 +458,9 @@ targets:
           - "README.md"
           - "Info.plist"
           - "*.entitlements"
+    dependencies:
+      - package: KlyxShared
+      - package: KlyxDesignSystem
     settings:
       base:
         PRODUCT_NAME: KlyxSignLiveActivity
@@ -486,6 +498,8 @@ targets:
         basedOnDependencyAnalysis: false
     dependencies:
       - target: KlyxSign
+      - package: KlyxShared
+      - package: KlyxDesignSystem
     settings:
       base:
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"

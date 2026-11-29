@@ -1,4 +1,5 @@
 import Foundation
+import KlyxShared
 
 /// Inspect code in an extracted private workspace. SayoCore can sign frameworks
 /// inside-out; it cannot accept a profile map for extension and Watch targets.

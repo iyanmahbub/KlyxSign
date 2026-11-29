@@ -24,6 +24,7 @@
 
 import BackgroundTasks
 import Foundation
+import KlyxShared
 
 @MainActor
 final class BackgroundRenewalService: ObservableObject {

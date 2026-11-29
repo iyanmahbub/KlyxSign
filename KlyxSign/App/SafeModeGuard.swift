@@ -34,6 +34,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 @MainActor
 final class SafeModeGuard: ObservableObject, SafeModePort {

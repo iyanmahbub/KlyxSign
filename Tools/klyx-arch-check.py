@@ -9,9 +9,10 @@ is unavailable.
 
 Rules
 -----
-R1  KlyxSign/Features/** and KlyxSign/DesignSystem/** may import only Foundation,
-    SwiftUI, Combine, and similarly generic SDK modules. No engine header, no
-    CryptoKit, no UIKit-only escape hatches, no `AppState`/`DataManager`/`LC*`.
+R1  KlyxSign/Features/** and Packages/KlyxDesignSystem/Sources/** may import only
+    Foundation, SwiftUI, Combine, KlyxShared, KlyxDesignSystem, and similarly generic
+    SDK modules. No engine header, no CryptoKit, no UIKit-only escape hatches, no
+    `AppState`/`DataManager`/`LC*`.
 R2  Those same layers may not name any engine or system-service symbol: AppState,
     DataManager, LCAppInfo, LCAppModel, LCAppListView, SourcesView, LibraryView,
     CertificatesView, SettingsView (vendored), LCUtils, LCPath, SayoCore, sayo_*,
@@ -20,21 +21,21 @@ R2  Those same layers may not name any engine or system-service symbol: AppState
     EncryptedVaultService, LibraryService, RepositoryCatalogService, ...
 R3  Those layers may not touch the file system or the keychain directly:
     FileManager, UserDefaults, Keychain, SecItem*, UIApplication.
-R4  Every port protocol declared in Shared/Ports.swift is implemented by exactly one
-    type outside Features/, and DependencyContainer wires all of them.
+R4  Every port protocol declared in Packages/KlyxShared/Sources/KlyxShared/Ports.swift
+    and ScreenFactoryPort.swift is implemented by exactly one type outside Features/,
+    and DependencyContainer wires all of them.
 R5  Identity is consistent: com.klyxsign.app / group.com.klyxsign.app /
     com.klyxsign.app.liveactivity appear identically in project.yml, Config/,
     Platform/, and the Swift constants.
 R7  `deps.<prop>` in a strict layer resolves: the property's declared type must be a
-    protocol from Shared/Ports.swift, and the member named on it must exist in that
-    protocol. This is the rule that catches a view quietly reaching past a port into a
-    concrete adapter (it caught `deps.safeMode.setActive`, typed `SafeModeGuard`); it
-    needs no compiler, which matters because nothing here can be type-checked.
-R10 `Shared/` must be the ports and nothing else: it may not read the file system,
-    defaults, the network, or an engine. This is what `Shared/` promises the moment
-    `Ports.swift` lives there, and a deep-link router doing its own URLSession +
-    FileManager in the same folder broke that promise invisibly, because the strict
-    layers only cover Features/ and DesignSystem/.
+    protocol from Ports.swift or ScreenFactoryPort.swift, and the member named on it
+    must exist in that protocol. This is the rule that catches a view quietly reaching
+    past a port into a concrete adapter (it caught `deps.safeMode.setActive`, typed
+    `SafeModeGuard`); it needs no compiler, which matters because nothing here can be
+    type-checked.
+R10 `Packages/KlyxShared/` must stay Foundation-only and inert: it may not read the
+    file system, defaults, the network, or an engine. `KlyxSign/Shared/` holds only
+    the Objective-C bridging header.
 R11 Live Activities need three separate things in three places, and a missing one
     fails silently at runtime rather than at build time: the host app's Info.plist
     must declare `NSSupportsLiveActivities`, the extension must declare the
@@ -75,13 +76,20 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
-STRICT_DIRS = ["KlyxSign/Features", "KlyxSign/DesignSystem"]
+STRICT_DIRS = ["KlyxSign/Features", "Packages/KlyxDesignSystem/Sources"]
 
 ALLOWED_IMPORTS = {
     "SwiftUI", "Foundation", "Combine", "CoreGraphics", "Charts",
     "UniformTypeIdentifiers", "AppIntents", "AppIntentsUI", "WidgetKit",
     "CoreTransferable", "Observation", "PhotosUI",
+    "KlyxShared", "KlyxDesignSystem",
 }
+
+PORTS_FILES = [
+    "Packages/KlyxShared/Sources/KlyxShared/Ports.swift",
+    "Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/ScreenFactoryPort.swift",
+]
+ENV_FILE = "Packages/KlyxShared/Sources/KlyxShared/KlyxEnvironment.swift"
 
 FORBIDDEN_SYMBOLS = [
     # vendored signer
@@ -183,9 +191,13 @@ def check_layer(name: str, failures: list[str]) -> int:
     return checked
 
 
+def read_ports_sources() -> str:
+    return "\n".join(open(os.path.join(ROOT, rel), encoding="utf-8").read() for rel in PORTS_FILES)
+
+
 def check_ports(failures: list[str]) -> int:
-    ports_src = open(os.path.join(ROOT, "KlyxSign/Shared/Ports.swift"), encoding="utf-8").read()
-    declared = sorted(set(re.findall(r"protocol\s+(\w+)\s*:", ports_src)))
+    ports_src = read_ports_sources()
+    declared = sorted(set(re.findall(r"protocol\s+(\w+)\s*(?::[^{]*)?\{", ports_src)))
 
     # implementations: `: PortName` in a type declaration outside Features/
     impls = {p: [] for p in declared}
@@ -214,33 +226,41 @@ def check_ports(failures: list[str]) -> int:
 
 
 def check_shared_is_inert(failures: list[str]) -> int:
-    """R10: Shared/ holds ports and constants; it must not do I/O or reach an engine."""
+    """R10: KlyxShared holds Foundation-only ports and constants; no I/O or engine refs."""
     inert_banned = ["FileManager", "UserDefaults", "URLSession", "UIApplication",
                     "AppState", "DataManager", "LCAppInfo", "LCAppModel", "LCPath",
                     "Keychain", "SecItem", "KlyxSignerShim", "ZSigner"]
     checked = 0
-    for rel in swift_files("KlyxSign/Shared"):
+    for rel in swift_files("Packages/KlyxShared/Sources"):
         checked += 1
         src = strip_comments(open(os.path.join(ROOT, rel), encoding="utf-8").read())
+        for module in re.findall(r"^\s*import\s+(\w+)", src, re.M):
+            if module != "Foundation":
+                failures.append(f"shared: {rel} imports {module}; KlyxShared must depend only on Foundation")
         # KlyxEnvironment is the one file that legitimately resolves paths and suites:
         # it is the definition of the app group, and every adapter depends on it.
         if rel.endswith("KlyxEnvironment.swift"):
             continue
         for symbol in inert_banned:
             if re.search(rf"(?<![\w.]){symbol}\b", src):
-                failures.append(f"shared: {rel} names {symbol}; Shared/ must stay inert, "
+                failures.append(f"shared: {rel} names {symbol}; KlyxShared must stay inert, "
                                 f"move the I/O into Services/ or App/")
+    for rel in swift_files("Packages/KlyxDesignSystem/Sources"):
+        src = strip_comments(open(os.path.join(ROOT, rel), encoding="utf-8").read())
+        for module in re.findall(r"^\s*import\s+(\w+)", src, re.M):
+            if module not in {"Foundation", "SwiftUI", "KlyxShared"}:
+                failures.append(f"design-system: {rel} imports {module}; KlyxDesignSystem may only import Foundation, SwiftUI, and KlyxShared")
     return checked
 
 
 def check_port_usage(failures: list[str]) -> int:
     """R7: every `deps.<prop>.<member>` in a strict layer must go through a declared port."""
-    ports_src = open(os.path.join(ROOT, "KlyxSign/Shared/Ports.swift"), encoding="utf-8").read()
+    ports_src = read_ports_sources()
     protos: dict[str, set[str]] = {}
-    for m in re.finditer(r"protocol\s+(\w+)\s*:\s*[^{]*\{(.*?)\n\}", ports_src, re.S):
+    for m in re.finditer(r"protocol\s+(\w+)\s*(?::[^{]*)?\{(.*?)\n\}", ports_src, re.S):
         members = set()
         for line in m.group(2).split("\n"):
-            decl = re.match(r"\s*(?:@\w+\s+)?(?:var|func)\s+(\w+)", line)
+            decl = re.match(r"\s*(?:@\w+\s+)?(?:public\s+)?(?:var|func)\s+(\w+)", line)
             if decl:
                 members.add(decl.group(1))
         protos[m.group(1)] = members
@@ -351,12 +371,12 @@ def check_floor_consistency(failures: list[str]) -> str:
 
 def check_adapters_satisfy_ports(failures: list[str]) -> int:
     """R9: each adapter declares every member its protocol requires."""
-    ports_src = open(os.path.join(ROOT, "KlyxSign/Shared/Ports.swift"), encoding="utf-8").read()
+    ports_src = read_ports_sources()
     protos: dict[str, set[str]] = {}
-    for m in re.finditer(r"protocol\s+(\w+)\s*:\s*[^{]*\{(.*?)\n\}", ports_src, re.S):
+    for m in re.finditer(r"protocol\s+(\w+)\s*(?::[^{]*)?\{(.*?)\n\}", ports_src, re.S):
         members = set()
         for line in m.group(2).split("\n"):
-            decl = re.match(r"\s*(?:@\w+\s+)?(?:var|func)\s+(\w+)", line)
+            decl = re.match(r"\s*(?:@\w+\s+)?(?:public\s+)?(?:var|func)\s+(\w+)", line)
             if decl:
                 members.add(decl.group(1))
         protos[m.group(1)] = members
@@ -398,7 +418,7 @@ def check_exported_test_seams(failures: list[str]) -> int:
 
     app_source = ""
     declared: set[str] = set()
-    for rel in swift_files("KlyxSign"):
+    for rel in swift_files("KlyxSign", "Packages"):
         src = strip_comments(open(os.path.join(ROOT, rel), encoding="utf-8").read())
         app_source += src
         # Types the app actually declares, so the allowlist below maintains itself. A
@@ -464,7 +484,7 @@ def check_live_activity_wiring(failures: list[str]) -> int:
                           "Platform/KlyxSignLiveActivity.entitlements"), "rb")
     ).get("com.apple.security.application-groups", [])
     swift_group = re.search(r'appGroupID = "([^"]+)"',
-                            open(os.path.join(ROOT, "KlyxSign/Shared/KlyxEnvironment.swift"),
+                            open(os.path.join(ROOT, ENV_FILE),
                                  encoding="utf-8").read()).group(1)
     checked += 2
     if ext_groups != app_groups:
@@ -474,13 +494,13 @@ def check_live_activity_wiring(failures: list[str]) -> int:
                         f"Klyx.appGroupID {swift_group!r}")
 
     # 4. Isolation. The extension is a separate process with a separate target; it must
-    #    stay buildable from the files in its own directory. Anything it shares has to be
-    #    a file that is deliberately compiled into BOTH targets (KlyxJobAttributes), not
-    #    a reach into the app's Services/App/Features layers, which do not exist on that
-    #    side of the module boundary. A stray import here is a build failure at best and
-    #    a broken extension at runtime at worst.
+    #    stay buildable from the files in its own directory plus the lightweight local
+    #    packages (KlyxShared / KlyxDesignSystem). Anything it shares with the app has to
+    #    be compiled into BOTH targets (KlyxJobAttributes), not a reach into the app's
+    #    Services/App/Features layers.
     ext_dir = os.path.join(ROOT, "Platform")
-    allowed = {"ActivityKit", "SwiftUI", "WidgetKit", "Foundation", "CoreGraphics"}
+    allowed = {"ActivityKit", "SwiftUI", "WidgetKit", "Foundation", "CoreGraphics",
+               "KlyxShared", "KlyxDesignSystem"}
     for name in sorted(os.listdir(ext_dir)):
         if not name.endswith(".swift"):
             continue
@@ -639,7 +659,7 @@ def check_app_transport_security(info: dict, failures: list[str]) -> int:
 def check_pairing_activity_contract(failures: list[str]) -> int:
     """R14: pairing readiness/storage and the shared Live Activity PIN stay wired."""
     checks = {
-        "Shared/Ports.swift": [
+        "Packages/KlyxShared/Sources/KlyxShared/Ports.swift": [
             ("DevicePairingPort contract", "protocol DevicePairingPort"),
             ("pairing job kind", "case pairing"),
         ],
@@ -686,7 +706,7 @@ def check_pairing_activity_contract(failures: list[str]) -> int:
             if needle not in src:
                 failures.append(f"pairing-activity: {rel} lacks {label}")
 
-    env_path = os.path.join(ROOT, "KlyxSign/Shared/KlyxEnvironment.swift")
+    env_path = os.path.join(ROOT, ENV_FILE)
     env = open(env_path, encoding="utf-8").read()
     checked += 2
     if 'pairingTunnelAddress = "10.7.0.1"' not in env:
@@ -724,7 +744,7 @@ def check_identity(failures: list[str]) -> int:
     project = open(os.path.join(ROOT, "project.yml"), encoding="utf-8").read()
     info = open(os.path.join(ROOT, "Config/Info.plist"), encoding="utf-8").read()
     ent = open(os.path.join(ROOT, "Config/KlyxSign.entitlements"), encoding="utf-8").read()
-    env = open(os.path.join(ROOT, "KlyxSign/Shared/KlyxEnvironment.swift"), encoding="utf-8").read()
+    env = open(os.path.join(ROOT, ENV_FILE), encoding="utf-8").read()
     ext_plist = open(os.path.join(ROOT, "Platform/Info.plist"),
                      encoding="utf-8").read()
     ext_ent = open(os.path.join(ROOT, "Platform/KlyxSignLiveActivity.entitlements"),
@@ -749,8 +769,8 @@ def check_identity(failures: list[str]) -> int:
             failures.append(f"identity: {label}")
 
     # A typo class that has bitten this repo before: the transposed brand.
-    for rel in swift_files("KlyxSign", "Platform", "Config") + ["project.yml", "Config/Info.plist",
-                                                              "Config/KlyxSign.entitlements"]:
+    for rel in swift_files("KlyxSign", "Packages", "Platform", "Config") + ["project.yml", "Config/Info.plist",
+                                                                          "Config/KlyxSign.entitlements"]:
         path = os.path.join(ROOT, rel)
         if not os.path.isfile(path):
             continue

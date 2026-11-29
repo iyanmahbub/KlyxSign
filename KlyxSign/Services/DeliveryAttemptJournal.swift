@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import KlyxShared
 
 /// Durable, non-secret record of a Home Screen delivery attempt. A completed
 /// transport call is deliberately not represented as an installed-app receipt.

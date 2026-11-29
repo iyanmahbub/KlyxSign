@@ -8,6 +8,7 @@
 
 import CryptoKit
 import Foundation
+import KlyxShared
 import Security
 
 struct OCSPCertID: Equatable, Hashable, Sendable {

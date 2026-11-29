@@ -2,12 +2,16 @@
 //  RepositoryCatalogService.swift
 //  KlyxSign
 //
-//  `RepositoryCatalogPort` over SayoSign's repository model with multi-source
+//  `RepositoryCatalogPort` over KlyxSign's repository model with multi-source
 //  AltStore / ESign / Feather JSON feed parsing, per-source fault isolation,
 //  category inference, and `bundleIdentifier`-based deduplication.
 //
+//  Mutable feed caches, deduplication state, and concurrent network fetches live
+//  inside `actor RepositoryCatalogStore` so `@MainActor` handles UI snapshots only.
+//
 
 import Foundation
+import KlyxShared
 
 @MainActor
 final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
@@ -20,7 +24,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
 
     private let stateProvider: () -> AppState
     private let defaults: UserDefaults
-    private let fetcher: FeedFetcher
+    private let store: RepositoryCatalogStore
     private let now: () -> Date
 
     private var cachedRawFeeds: [String: ParsedRepositoryFeed] = [:]
@@ -34,7 +38,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
          now: @escaping () -> Date = { Date() }) {
         self.stateProvider = stateProvider
         self.defaults = defaults
-        self.fetcher = fetcher
+        self.store = RepositoryCatalogStore(fetcher: fetcher)
         self.now = now
     }
 
@@ -82,6 +86,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
         }
         defaults.set(Array(disabled).sorted(), forKey: Self.disabledSourcesKey)
         cachedSnapshot = nil
+        Task { await store.invalidateSnapshot() }
         notifyChange()
     }
 
@@ -100,24 +105,14 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
         }
 
         let sourceID = UUID()
-        let data: Data
-        do {
-            data = try await fetcher(url)
-        } catch {
-            throw CatalogError.rejected(trimmed)
-        }
-
-        let parsed: ParsedRepositoryFeed
-        do {
-            parsed = try Self.parseFeedData(
-                data,
-                sourceID: sourceID.uuidString,
-                fallbackName: url.host ?? "Source",
-                sourceURL: normalised
-            )
-        } catch {
-            throw CatalogError.rejected(trimmed)
-        }
+        let timestamp = now()
+        let parsed = try await store.fetchAndParseSource(
+            url: url,
+            sourceID: sourceID,
+            normalisedURL: normalised,
+            rawInput: trimmed,
+            timestamp: timestamp
+        )
 
         let repoApps = Self.convertToRepoApps(parsed, sourceUUID: sourceID)
         let repo = RepoSource(
@@ -125,7 +120,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
             url: normalised,
             name: parsed.sourceName,
             iconURL: parsed.iconURL,
-            lastRefresh: now(),
+            lastRefresh: timestamp,
             apps: repoApps
         )
         state.sources.append(repo)
@@ -133,7 +128,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
 
         cachedRawFeeds[sourceID.uuidString] = parsed
         sourceStatuses[sourceID.uuidString] = .healthy(appCount: parsed.apps.count)
-        sourceCheckDates[sourceID.uuidString] = now()
+        sourceCheckDates[sourceID.uuidString] = timestamp
         cachedSnapshot = nil
         notifyChange()
     }
@@ -151,6 +146,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
             defaults.set(Array(disabled).sorted(), forKey: Self.disabledSourcesKey)
         }
         cachedSnapshot = nil
+        Task { await store.removeSource(id: id) }
         notifyChange()
     }
 
@@ -159,93 +155,51 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
     func refreshCatalog() async -> CatalogSnapshot {
         let state = stateProvider()
         let disabled = disabledSourceIDs()
-        let targetSources = state.sources.filter { !disabled.contains($0.id.uuidString) }
-        let fetchFn = fetcher
-
-        let outcomes = await withTaskGroup(of: SourceRefreshOutcome.self) { group in
-            for source in targetSources {
-                let sourceID = source.id
-                let rawURL = source.url
-                let currentName = source.name
-                group.addTask {
-                    guard let url = URL(string: rawURL) else {
-                        return SourceRefreshOutcome(
-                            sourceID: sourceID,
-                            result: .unreachable("Invalid source URL: \(rawURL)")
-                        )
-                    }
-                    let data: Data
-                    do {
-                        data = try await fetchFn(url)
-                    } catch {
-                        return SourceRefreshOutcome(
-                            sourceID: sourceID,
-                            result: .unreachable(error.localizedDescription)
-                        )
-                    }
-                    do {
-                        let parsed = try Self.parseFeedData(
-                            data,
-                            sourceID: sourceID.uuidString,
-                            fallbackName: currentName.isEmpty ? (url.host ?? "Source") : currentName,
-                            sourceURL: rawURL
-                        )
-                        return SourceRefreshOutcome(sourceID: sourceID, result: .parsed(parsed))
-                    } catch {
-                        return SourceRefreshOutcome(
-                            sourceID: sourceID,
-                            result: .degraded(error.localizedDescription)
-                        )
-                    }
-                }
-            }
-
-            var collected: [SourceRefreshOutcome] = []
-            for await item in group {
-                collected.append(item)
-            }
-            return collected
+        let descriptors = state.sources.map { repo in
+            CatalogSourceDescriptor(
+                id: repo.id,
+                url: repo.url,
+                name: repo.name,
+                lastRefresh: repo.lastRefresh,
+                fallbackFeed: Self.feedFromStoredRepoSource(repo)
+            )
         }
 
-        applyRefreshOutcomes(outcomes, state: state)
-        cachedSnapshot = nil
-        let feeds = catalogFeeds()
-        let merged = await Task.detached(priority: .userInitiated) {
-            Self.mergeCatalogFeeds(feeds)
-        }.value
-        cachedSnapshot = CatalogSnapshot(entries: merged, sourceHealth: sourceHealth())
+        let timestamp = now()
+        let batch = await store.refresh(
+            sources: descriptors,
+            disabledIDs: disabled,
+            timestamp: timestamp
+        )
+
+        applyRefreshBatch(batch, timestamp: timestamp, state: state)
         notifyChange()
-        return cachedSnapshot ?? catalogSnapshot()
+        return batch.snapshot
     }
 
-    private func applyRefreshOutcomes(_ outcomes: [SourceRefreshOutcome], state: AppState) {
-        let timestamp = now()
+    private func applyRefreshBatch(_ batch: CatalogRefreshOutcomeBatch,
+                                   timestamp: Date,
+                                   state: AppState) {
+        sourceStatuses = batch.statuses
+        sourceCheckDates = batch.checkDates
         var didMutateState = false
-        for outcome in outcomes {
-            let key = outcome.sourceID.uuidString
-            sourceCheckDates[key] = timestamp
-            switch outcome.result {
-            case .parsed(let feed):
-                cachedRawFeeds[key] = feed
-                sourceStatuses[key] = .healthy(appCount: feed.apps.count)
-                if let idx = state.sources.firstIndex(where: { $0.id == outcome.sourceID }) {
-                    state.sources[idx].name = feed.sourceName
-                    if let icon = feed.iconURL, !icon.isEmpty {
-                        state.sources[idx].iconURL = icon
-                    }
-                    state.sources[idx].lastRefresh = timestamp
-                    state.sources[idx].apps = Self.convertToRepoApps(feed, sourceUUID: outcome.sourceID)
-                    didMutateState = true
+
+        for (sourceID, feed) in batch.updatedFeeds {
+            cachedRawFeeds[sourceID.uuidString] = feed
+            if let idx = state.sources.firstIndex(where: { $0.id == sourceID }) {
+                state.sources[idx].name = feed.sourceName
+                if let icon = feed.iconURL, !icon.isEmpty {
+                    state.sources[idx].iconURL = icon
                 }
-            case .degraded(let reason):
-                sourceStatuses[key] = .degraded(reason: reason)
-            case .unreachable(let reason):
-                sourceStatuses[key] = .unreachable(reason: reason)
+                state.sources[idx].lastRefresh = timestamp
+                state.sources[idx].apps = Self.convertToRepoApps(feed, sourceUUID: sourceID)
+                didMutateState = true
             }
         }
         if didMutateState {
             state.save()
         }
+        cachedSnapshot = batch.snapshot
     }
 
     func catalogSnapshot() -> CatalogSnapshot {
@@ -308,8 +262,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
                 )
             }
         }
-        let result = Self.findUpdates(installed: installed, available: available)
-        return UpdateReport(checked: result.checked, updates: result.updates)
+        return await store.checkForUpdates(installed: installed, available: available)
     }
 
     private func disabledSourceIDs() -> Set<String> {
@@ -326,8 +279,8 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
 
 extension RepositoryCatalogService {
 
-    static func findUpdates(installed: [InstalledRef],
-                            available: [AvailableRef]) -> (checked: Int, updates: [RepositoryAppSummary]) {
+    nonisolated static func findUpdates(installed: [InstalledRef],
+                                        available: [AvailableRef]) -> (checked: Int, updates: [RepositoryAppSummary]) {
         var checked = 0
         var updates: [RepositoryAppSummary] = []
 
@@ -361,7 +314,7 @@ extension RepositoryCatalogService {
         return hasScheme ? trimmed : "https://" + trimmed
     }
 
-    static func isNewer(_ candidate: String, than installed: String) -> Bool {
+    nonisolated static func isNewer(_ candidate: String, than installed: String) -> Bool {
         guard let candidateParts = numericComponents(candidate),
               let installedParts = numericComponents(installed) else {
             return candidate != installed
@@ -374,7 +327,7 @@ extension RepositoryCatalogService {
         return false
     }
 
-    static func numericComponents(_ version: String) -> [Int]? {
+    nonisolated static func numericComponents(_ version: String) -> [Int]? {
         var text = version.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.first == "v" || text.first == "V" { text.removeFirst() }
         guard !text.isEmpty else { return nil }
@@ -447,17 +400,6 @@ extension RepositoryCatalogService {
             )
         }
     }
-}
-
-private struct SourceRefreshOutcome: Sendable {
-    enum ResultKind: Sendable {
-        case parsed(RepositoryCatalogService.ParsedRepositoryFeed)
-        case degraded(String)
-        case unreachable(String)
-    }
-
-    let sourceID: UUID
-    let result: ResultKind
 }
 
 enum CatalogError: LocalizedError {

@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 @MainActor
 final class ContainerRuntimeService: ContainerRuntimePort {
@@ -148,7 +149,11 @@ final class ContainerRuntimeService: ContainerRuntimePort {
     }
 
     func importIPA(from picked: URL) async throws -> URL {
-        try stageIncomingFile(from: picked)
+        do {
+            return try await SecurityScopedInboxCopy.copyAsync(from: picked, into: inbox)
+        } catch {
+            throw ContainerError.importFailed(error.localizedDescription)
+        }
     }
 
     /// Installs an IPA as a container guest and caches its unmodified original IPA

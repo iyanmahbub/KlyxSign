@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import KlyxShared
 import UIKit
 
 /// Host adapter for Apple's iOS 27 device-initiated pairing flow. The existing

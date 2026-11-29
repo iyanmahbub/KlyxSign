@@ -12,6 +12,7 @@
 //  nowhere else.
 //
 
+import KlyxShared
 import SwiftUI
 
 enum WorkspaceSheet: Identifiable {
@@ -64,23 +65,13 @@ final class KlyxWorkspace: ObservableObject {
             defer { inspecting = false }
             routerError = nil
             do {
-                let (plan, input) = try await Task.detached(priority: .userInitiated) {
-                    try SmartInstallRouter.plan(for: ipa)
-                }.value
-                let preflight = try? await DependencyContainer.shared.ipaPreflight.audit(ipa: input)
-                let route = RouteDecision(mode: plan.mode == .container ? .container : .springboard,
-                                          input: input,
-                                          requireTunnel: requireTunnel,
-                                          displayName: plan.displayName,
-                                          bundleID: plan.bundleID,
-                                          version: plan.version,
-                                          hasPush: plan.hasPush,
-                                          hasExtensions: plan.hasExtensions,
-                                          reasons: plan.reasons,
-                                          preflight: preflight)
+                let route = try await DependencyContainer.shared.installRouting.evaluate(
+                    ipa: ipa,
+                    requireTunnel: requireTunnel
+                )
                 decision = route
                 activeSheet = .install(route)
-                tab = plan.mode == .container ? .containers : .library
+                tab = route.mode == .container ? .containers : .library
             } catch {
                 routerError = error.localizedDescription
             }
@@ -149,7 +140,7 @@ struct KlyxRootView: View {
                         }
                         deps.report(job: .install, progress: 0, subject: decision.displayName)
                         do {
-                            let message = try await SpringBoardInstallService.shared.install(
+                            let message = try await deps.springBoardInstall.install(
                                 signedIPA: signed,
                                 requireTunnel: decision.requireTunnel,
                                 device: deps.deviceInstall

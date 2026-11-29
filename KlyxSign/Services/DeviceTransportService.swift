@@ -11,6 +11,7 @@
 
 import Combine
 import Foundation
+import KlyxShared
 
 @MainActor
 final class DeviceTransportService: ObservableObject, DeviceTransportPort {

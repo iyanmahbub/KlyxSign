@@ -34,6 +34,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 struct InstallPlan {
     enum Mode {

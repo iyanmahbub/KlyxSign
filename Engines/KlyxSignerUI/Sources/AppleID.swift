@@ -1,4 +1,5 @@
 import Foundation
+import KlyxShared
 import Security
 import SwiftUI
 import UIKit

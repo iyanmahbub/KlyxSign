@@ -6,6 +6,8 @@
 //  All file access and credential storage stays behind the handoff and screen ports.
 //
 
+import KlyxDesignSystem
+import KlyxShared
 import SwiftUI
 
 struct CredentialHandoffView: View {

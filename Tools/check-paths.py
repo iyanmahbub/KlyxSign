@@ -38,7 +38,7 @@ QUIET = "--quiet" in sys.argv
 
 # Top-level directories a reference may start with. Kept explicit so a bare word in
 # prose ("Resources are owned by...") is not mistaken for a path.
-TOPS = ("KlyxSign", "Engines", "Platform", "Config", "docs", "Tools", "KlyxSignTests")
+TOPS = ("KlyxSign", "Engines", "Packages", "Platform", "Config", "docs", "Tools", "KlyxSignTests")
 
 TEXT_EXT = (".yml", ".yaml", ".py", ".sh", ".md", ".json", ".swift", ".js", ".html")
 

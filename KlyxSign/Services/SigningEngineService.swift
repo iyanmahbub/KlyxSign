@@ -1,4 +1,5 @@
 import Foundation
+import KlyxShared
 
 /// The confirmed IPA route uses the same identity, profile and SayoCore API as
 /// the signer UI, not the legacy ZSigner defaults contract used by LCUtils.
