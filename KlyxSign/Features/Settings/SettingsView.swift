@@ -22,6 +22,16 @@ struct HostSettingsView: View {
     var body: some View {
         Form {
             Section {
+                KlyxSourceIdentityCard()
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                    .listRowBackground(Color.clear)
+            } header: {
+                Text("KlyxSign")
+            } footer: {
+                Text("KlyxSign's source feed and identity are independent of optional external bootstrap apps.")
+            }
+
+            Section {
                 NavigationLink {
                     deps.screens.signingSettingsScreen()
                         .navigationTitle("Signing")
@@ -34,11 +44,23 @@ struct HostSettingsView: View {
                 } label: {
                     Label("Background & Transfer", systemImage: "arrow.triangle.2.circlepath")
                 }
+
+                NavigationLink {
+                    CredentialHandoffView().environmentObject(deps)
+                } label: {
+                    Label("Import Existing Signing Credentials", systemImage: "key.horizontal")
+                }
             } header: {
                 Text("Signing")
             }
 
             Section("Device installation") {
+                NavigationLink {
+                    OnDeviceSetupView()
+                } label: {
+                    Label("On-Device Setup & Pairing", systemImage: "iphone.and.arrow.forward")
+                }
+
                 Label(deps.deviceInstall?.isTunnelAvailable == true
                       ? "Pairing tunnel included in this build"
                       : "Pairing tunnel unavailable in this build",

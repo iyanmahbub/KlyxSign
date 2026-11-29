@@ -18,18 +18,32 @@
   </a>
   <nav class="site-nav" aria-label="Sections">
     <a href="index.html">Install</a>
+    <a href="index.html#bootstrap">Source feed</a>
     <a href="inspector.html">Inspector</a>
     <a href="installer.html">OTA Generator</a>
+    <a href="terminal.html">Terminal setup</a>
     <a href="https://github.com/raynmahbub/KlyxSign">GitHub</a>
   </nav>
 </header>
 
 <main class="wrap">
 
-  <h1>Sign iOS apps on the device.</h1>
-  <p class="lede">
-    KlyxSign signs IPAs with your own certificate or an Apple ID, runs unsigned apps in a
-    sandbox without installing them, and renews before your profile expires.
+  <div class="klyx-hero-brand">
+    <img src="assets/logo.png" width="64" height="64" alt="KlyxSign logo">
+    <div>
+      <h1>KlyxSign</h1>
+      <p class="lede">
+        Your on-device iOS signer and guest app sandbox. Sign IPAs with your own certificate or Apple ID,
+        inspect releases, and run compatible unsigned apps inside KlyxSign.
+      </p>
+    </div>
+  </div>
+  <p class="klyx-feed-callout"><strong>KlyxSign source feed:</strong>
+    <a href="https://raynmahbub.github.io/KlyxSign/source.json"><code>https://raynmahbub.github.io/KlyxSign/source.json</code></a>
+  </p>
+  <p class="notice">
+    <strong>KlyxSign terminal workflow:</strong> check the LocalDevVPN endpoint or print a source/IPA handoff
+    with our <a href="terminal.html">read-only on-device shell helper</a>. It never asks for Apple credentials or installs silently.
   </p>
 
   <!-- ==================================================================
@@ -77,35 +91,94 @@
   </section>
 
   <!-- ==================================================================
-       Add source — one-tap links, altdirect feed, copyable snippets.
-       Everything here is filled in by the script at the bottom of this
-       page so the buttons, the visible URLs and the snippets cannot drift.
+       KlyxSign-first source / bootstrap compatibility
        ================================================================== -->
-  <section id="add-source" aria-labelledby="add-source-heading">
-    <h2 id="add-source-heading">Add KlyxSign as a source</h2>
+  <section id="bootstrap" aria-labelledby="bootstrap-heading">
+    <h2 id="bootstrap-heading">Bootstrap / Add as a Source</h2>
     <p class="muted" style="margin-top:-6px">
-      Use KlyxSign as a repository in AltStore, SideStore or LiveContainer to get new
-      builds without downloading each IPA by hand.
+      KlyxSign is the product; this is KlyxSign's own published feed. Compatible source clients
+      are optional ways to discover KlyxSign, not dependencies or alternate identities.
     </p>
 
-    <div class="actions" id="source-actions">
-      <!-- Filled in by renderSourceSection(). -->
+    <div class="stat klyx-feed-card">
+      <div class="stat-label">Official KlyxSign source</div>
+      <div class="stat-value">KlyxSign · source.json</div>
+      <p class="muted" style="margin:8px 0">Use this feed to add KlyxSign to a compatible catalog:</p>
+      <code id="source-feed">https://raynmahbub.github.io/KlyxSign/source.json</code>
+      <p class="muted" style="margin:8px 0 0">
+        <a id="source-open" href="https://raynmahbub.github.io/KlyxSign/source.json">Open KlyxSign source.json</a>
+      </p>
     </div>
 
-    <dl class="meta" style="margin-top:18px">
-      <dt>Feed URL</dt>
-      <dd><code id="source-feed">…</code></dd>
-      <dt>Direct</dt>
-      <dd><a id="source-altdirect" href="#">altdirect</a></dd>
-      <dt>Schemes</dt>
-      <dd class="muted">altstore:// &middot; sidestore:// &middot; livecontainer://</dd>
-    </dl>
+    <section id="add-source" aria-labelledby="add-source-heading">
+      <h3 id="add-source-heading">Optional compatible source clients</h3>
+      <p class="muted" style="margin-top:-6px">
+        Each link adds the KlyxSign feed above. The source clients remain optional; KlyxSign's
+        brand, release feed and on-device features stay its own.
+      </p>
+      <div class="actions" id="source-actions">
+        <!-- Filled in by renderSourceSection(). -->
+      </div>
+      <p class="muted" id="source-note" style="font-size:13px"></p>
+      <p class="muted" style="margin-bottom:6px">Copyable links for a README or chat:</p>
+      <pre id="source-snippets" style="margin:0"><code>…</code></pre>
+    </section>
 
-    <p class="muted" style="margin-bottom:6px">
-      Or paste a snippet into a README:
+    <div class="inspector-grid" style="margin-top:18px">
+      <div class="stat">
+        <div class="stat-label">Optional manual source setup</div>
+        <div class="stat-value">BariStore (rootshell)</div>
+        <p class="muted" style="margin:8px 0">
+          For users who already use BariStore, paste the KlyxSign HTTPS feed into its source manager.
+          BariStore's current rootshell build has no documented custom source URI.
+        </p>
+        <input class="bootstrap-feed" id="baristore-feed-url" type="url" readonly aria-label="KlyxSign source feed for optional BariStore setup">
+        <div class="actions" style="margin-top:10px">
+          <button class="btn" id="baristore-copy-btn" type="button">Copy KlyxSign feed</button>
+          <a class="btn" href="https://barismd.github.io/BariStore/">Optional setup guide</a>
+          <a class="btn" href="https://apps.apple.com/app/id6755794662">rootshell</a>
+          <a class="btn" href="https://apps.apple.com/app/id6755608044">LocalDevVPN</a>
+        </div>
+        <p class="muted" id="baristore-copy-status" aria-live="polite" style="font-size:13px"></p>
+        <p class="muted" style="font-size:13px">
+          BariStore's rootshell workflow has its own device requirements and setup. Open Minis' frozen
+          instructions are not the current BariStore path.
+        </p>
+      </div>
+
+      <div class="stat">
+        <div class="stat-label">Optional credential import</div>
+        <div class="stat-value">Files-based, source-agnostic</div>
+        <p class="muted" style="margin:8px 0">
+          Select your authorized matching <code>.p12</code> and <code>.mobileprovision</code> in KlyxSign.
+          This neutral link opens the same importer and grants no access to another app's files.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" id="credential-import-btn" href="klyxsign://import-cert">Import Existing Signing Credentials (.p12 / .mobileprovision)</a>
+        </div>
+        <label for="bootstrap-qr-target" class="muted">Choose an optional KlyxSign link for the QR</label>
+        <select id="bootstrap-qr-target" style="width:100%;margin:8px 0 12px">
+          <option value="klyxsign-feed">Open KlyxSign source.json</option>
+          <option value="sideinstaller-source">Add KlyxSign to SideInstaller</option>
+          <option value="baristore-feed">KlyxSign feed for manual BariStore entry</option>
+          <option value="baristore-setup">Optional BariStore setup guide</option>
+          <option value="credential-import">Import Existing Signing Credentials (.p12 / .mobileprovision)</option>
+        </select>
+        <div id="bootstrap-qr" class="qr" aria-live="polite" style="width:184px;height:184px;margin:0 auto">
+          <span>Choose a handoff</span>
+        </div>
+        <p class="muted" style="font-size:13px;margin-bottom:0">
+          Credential files are always chosen by you through Files; KlyxSign cannot read another app's private container.
+        </p>
+        <p><a id="bootstrap-qr-link" href="#" class="mono" aria-disabled="true">Choose a handoff</a></p>
+      </div>
+    </div>
+
+    <p class="muted" style="font-size:13px">
+      Credential import is optional and source-agnostic: if you have an authorized export, choose the
+      matching <code>.p12</code> and <code>.mobileprovision</code> from Files. Pairing-record import is
+      optional. The neutral <code>klyxsign://import-cert</code> route opens the same Files-based importer.
     </p>
-    <pre id="source-snippets" style="margin:0"><code>…</code></pre>
-    <p class="muted" id="source-note" style="font-size:13px"></p>
   </section>
 
   <!-- ==================================================================
@@ -174,42 +247,7 @@
   </p>
 
 </main>
-<script>
-'use strict';
 
-/*
- * Add-source panel. Rendered rather than hard-coded so the deep links, the visible
- * feed URL and the Markdown snippets are all derived from one place: a stale hand
- * written link here would send people to a feed that no longer exists.
- */
-(function renderSourceSection() {
-  const { KLYX, $, el, sourceFeedURL, sourceDeepLink, sourceMarkdown } = window.Klyx;
-
-  const actions = $('#source-actions');
-  for (const store of KLYX.sourceSchemes) {
-    actions.appendChild(el('a', {
-      class: 'btn',
-      href: sourceDeepLink(store.scheme),
-      text: `Add to ${store.name}`,
-      'aria-label': `Add the KlyxSign source to ${store.name}`,
-    }));
-  }
-
-  $('#source-feed').textContent = sourceFeedURL();
-  $('#source-altdirect').href = sourceFeedURL();
-  $('#source-altdirect').textContent = sourceFeedURL();
-
-  const snippets = KLYX.sourceSchemes
-    .map(store => sourceMarkdown(store.name, store.scheme))
-    .concat([`Raw feed: ${sourceFeedURL()}`])
-    .join('\n');
-  $('#source-snippets').querySelector('code').textContent = snippets;
-
-  $('#source-note').textContent =
-    'These handlers are only useful on a device with that app installed. On a desktop ' +
-    'browser the links do nothing, so use the feed URL instead.';
-})();
-</script>
 
 
 <footer class="site-footer"></footer>
@@ -219,7 +257,7 @@
 <script>
 'use strict';
 
-const { KLYX, $, detectPlatform, loadSource, renderQR, manifestURL } = window.Klyx;
+const { KLYX, $, detectPlatform, loadSource, renderQR, manifestURL, renderBootstrapLinks } = window.Klyx;
 
 let release = null;
 
@@ -227,6 +265,7 @@ let release = null;
 
 function updateInstallPanel(source) {
   release = source.latest;
+  renderBootstrapLinks();
 
   const badge = $('#version-badge');
   const note = $('#install-note');

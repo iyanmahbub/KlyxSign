@@ -10,7 +10,8 @@
 //  through the router, and opening a tab — then delegate anything else to AppState.
 //
 //  Recognized routes:
-//    klyxsign://install?url=<https url>     download then route through SmartInstallRouter
+//    klyxsign://install?url=<https url>     HTTPS-only download then pre-flight inspection
+//    klyxsign://import-cert                 generic guided credential import
 //    klyxsign://install?path=<file path>    route a local IPA
 //    klyxsign://install?url=<https url>&tunnel=1
 //                                          confirm a paired install on the normal route sheet
@@ -69,12 +70,16 @@ enum KlyxDeepLink {
                 workspace.routerError = "Unknown tab \"\(component)\" in the link."
             }
 
+        case let route where Self.isCredentialImportRouteHost(route):
+            workspace.tab = .certificates
+            workspace.presentCredentialHandoff()
+
         case "install":
             if let path = value("path") {
                 workspace.evaluate(URL(fileURLWithPath: path))
             } else if let remote = value("url") {
-                guard let target = sourceLinkTarget(remote), let remoteURL = URL(string: target) else {
-                    workspace.routerError = "The install link must contain an absolute HTTP(S) URL."
+                guard let target = httpsInstallLinkTarget(remote), let remoteURL = URL(string: target) else {
+                    workspace.routerError = "Install links must contain an absolute HTTPS URL without credentials or fragments."
                     return
                 }
                 let wantsTunnel = ["1", "true", "yes"].contains((value("tunnel") ?? "").lowercased())
@@ -130,6 +135,23 @@ enum KlyxDeepLink {
     /// custom scheme. Returns the normalised absolute string, or nil.
     nonisolated static func sourceLinkTarget(_ raw: String) -> String? {
         SourceURLPolicy.normalize(raw)?.absoluteString
+    }
+
+    nonisolated static func isCredentialImportRouteHost(_ host: String) -> Bool {
+        host.caseInsensitiveCompare("import-cert") == .orderedSame
+    }
+
+    /// Install handoffs are stricter than repository links: they must already be an
+    /// absolute HTTPS URL, because a deep link must not downgrade the download path.
+    nonisolated static func httpsInstallLinkTarget(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.utf8.count <= SourceURLPolicy.maximumURLBytes,
+              trimmed.unicodeScalars.allSatisfy({ !CharacterSet.whitespacesAndNewlines.contains($0) }),
+              let url = URL(string: trimmed),
+              url.scheme?.lowercased() == "https",
+              SourceURLPolicy.isAllowed(url) else { return nil }
+        return url.absoluteString
     }
 
     /// Downloads an IPA through the transport port, then routes it.

@@ -14,6 +14,18 @@
 
 import SwiftUI
 
+enum WorkspaceSheet: Identifiable {
+    case install(RouteDecision)
+    case credentialHandoff(CredentialHandoffRoute)
+
+    var id: UUID {
+        switch self {
+        case .install(let decision): return decision.id
+        case .credentialHandoff(let request): return request.id
+        }
+    }
+}
+
 @MainActor
 final class KlyxWorkspace: ObservableObject {
     static let shared = KlyxWorkspace()
@@ -21,15 +33,30 @@ final class KlyxWorkspace: ObservableObject {
     /// Set when a file arrives from the Inbox/AirDrop and needs a routing decision.
     @Published var decision: RouteDecision?
     @Published var routerError: String?
+    @Published private(set) var activeSheet: WorkspaceSheet?
     /// Live text shown in the transfer panel.
     @Published var transferURL: URL?
     private var inspecting = false
     private init() {}
 
+    func presentCredentialHandoff() {
+        guard !inspecting else {
+            routerError = "Finish reviewing the current IPA before opening a credential handoff."
+            return
+        }
+        if case .some(.install(_)) = activeSheet { decision = nil }
+        activeSheet = .credentialHandoff(CredentialHandoffRoute())
+    }
+
+    func dismissActiveSheet() {
+        if case .some(.install(_)) = activeSheet { decision = nil }
+        activeSheet = nil
+    }
+
     /// Runs the router on an IPA and surfaces the result as a sheet.
     func evaluate(_ ipa: URL, requireTunnel: Bool = false) {
-        guard !inspecting, decision == nil else {
-            routerError = "Finish reviewing the current IPA before opening another."
+        guard !inspecting, decision == nil, activeSheet == nil else {
+            routerError = "Finish the current review or credential handoff before opening another item."
             return
         }
         inspecting = true
@@ -40,15 +67,17 @@ final class KlyxWorkspace: ObservableObject {
                 let (plan, input) = try await Task.detached(priority: .userInitiated) {
                     try SmartInstallRouter.plan(for: ipa)
                 }.value
-                decision = RouteDecision(mode: plan.mode == .container ? .container : .springboard,
-                                         input: input,
-                                         requireTunnel: requireTunnel,
-                                         displayName: plan.displayName,
-                                         bundleID: plan.bundleID,
-                                         version: plan.version,
-                                         hasPush: plan.hasPush,
-                                         hasExtensions: plan.hasExtensions,
-                                         reasons: plan.reasons)
+                let route = RouteDecision(mode: plan.mode == .container ? .container : .springboard,
+                                          input: input,
+                                          requireTunnel: requireTunnel,
+                                          displayName: plan.displayName,
+                                          bundleID: plan.bundleID,
+                                          version: plan.version,
+                                          hasPush: plan.hasPush,
+                                          hasExtensions: plan.hasExtensions,
+                                          reasons: plan.reasons)
+                decision = route
+                activeSheet = .install(route)
                 tab = plan.mode == .container ? .containers : .library
             } catch {
                 routerError = error.localizedDescription
@@ -83,7 +112,14 @@ struct KlyxRootView: View {
                 .tabItem { Label(KlyxTab.settings.title, systemImage: KlyxTab.settings.systemImage) }
                 .tag(KlyxTab.settings)
         }
-        .sheet(item: $workspace.decision) { decision in
+        .sheet(item: Binding(
+            get: { workspace.activeSheet },
+            set: { newValue in
+                if newValue == nil { workspace.dismissActiveSheet() }
+            }
+        )) { sheet in
+            switch sheet {
+            case .install(let decision):
             InstallRoutingSheet(
                 plan: decision,
                 actions: InstallActions(
@@ -132,8 +168,11 @@ struct KlyxRootView: View {
                     }
                 )
             )
+            case .credentialHandoff(let request):
+                CredentialHandoffView().environmentObject(deps)
+            }
         }
-        .alert("Could not read that IPA",
+        .alert("Could not complete this link",
                isPresented: Binding(get: { workspace.routerError != nil },
                                     set: { if !$0 { workspace.routerError = nil } })) {
             Button("OK", role: .cancel) { workspace.routerError = nil }

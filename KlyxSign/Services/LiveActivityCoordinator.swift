@@ -40,6 +40,7 @@ final class LiveActivityCoordinator {
         guard UIApplication.shared.applicationState == .active else { return }
 
         endImmediately()
+        lastPublish = .distantPast
         let attributes = KlyxJobAttributes(jobID: UUID().uuidString, kind: kind)
         let state = KlyxJobAttributes.ContentState(subject: subject, progress: 0, status: status)
         do {
@@ -51,6 +52,33 @@ final class LiveActivityCoordinator {
         }
     }
 
+    /// Starts the KlyxSign-owned pairing activity before the system approval sheet opens.
+    func beginPairing() {
+        begin(kind: .pairing, subject: "This iPhone", status: "Waiting for system approval")
+    }
+
+    /// Publishes only a validated six-digit code; malformed values never reach ActivityKit.
+    func updatePairingCode(_ code: String) {
+        guard code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }),
+              let activity, activity.attributes.kind == .pairing else { return }
+        var state = activity.content.state
+        state.pairingCode = code
+        state.status = "Enter this code in the system pairing prompt"
+        Task { await activity.update(.init(state: state, staleDate: nil)) }
+    }
+
+    func endPairing(status: String, succeeded: Bool = false) {
+        guard let activity, activity.attributes.kind == .pairing else { return }
+        var state = activity.content.state
+        state.status = status
+        state.progress = succeeded ? 1 : nil
+        state.pairingCode = nil
+        Task {
+            await activity.end(.init(state: state, staleDate: nil), dismissalPolicy: .default)
+        }
+        self.activity = nil
+    }
+
     /// Throttled: the engine can report progress far more often than a Lock Screen needs.
     func publish(progress: Double, status: String) {
         guard #available(iOS 16.1, *) else { return }
@@ -60,7 +88,7 @@ final class LiveActivityCoordinator {
 
         var state = activity.content.state
         state.progress = max(0, min(1, progress))
-        state.status = status
+        if !status.isEmpty { state.status = status }
         Task {
             await activity.update(.init(state: state, staleDate: nil))
         }
@@ -72,6 +100,7 @@ final class LiveActivityCoordinator {
         var state = activity.content.state
         state.progress = 1
         state.status = status
+        state.pairingCode = nil
         Task {
             await activity.end(.init(state: state, staleDate: nil), dismissalPolicy: .default)
         }

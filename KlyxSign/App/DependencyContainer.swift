@@ -30,6 +30,8 @@ final class DependencyContainer: ObservableObject {
     let vault: VaultBackupPort
     let repository: RepositoryCatalogPort
     let certificates: CertificatePort
+    let appleAccount: AppleAccountPort
+    let credentialHandoff: CredentialHandoffPort
     let library: LibraryPort
     let screens: ScreenFactoryPort
 
@@ -37,9 +39,11 @@ final class DependencyContainer: ObservableObject {
     /// so previews and tests can bind their own without touching the engines.
     let lens: IPAInspecting
 
-    /// Optional pairing-tunnel adapter for `klyxsign://install?...&tunnel=1`.
-    /// Availability is separately reported by the port; a preview or test may omit it,
-    /// and a simulator build cannot perform device pairing.
+    /// On-device pairing, LocalDevVPN readiness and Developer Mode guidance.
+    let devicePairing: DevicePairingPort
+
+    /// Optional paired-device installer. Build capability and live tunnel reachability
+    /// are separate checks; simulator builds cannot perform device pairing.
     let deviceInstall: DeviceInstallPort?
     let deliveryRecovery: DeliveryRecoveryPort
 
@@ -64,9 +68,12 @@ final class DependencyContainer: ObservableObject {
          vault: VaultBackupPort? = nil,
          repository: RepositoryCatalogPort? = nil,
          certificates: CertificatePort? = nil,
+         appleAccount: AppleAccountPort? = nil,
+         credentialHandoff: CredentialHandoffPort? = nil,
          library: LibraryPort? = nil,
          screens: ScreenFactoryPort? = nil,
          lens: IPAInspecting? = nil,
+         devicePairing: DevicePairingPort? = nil,
          deviceInstall: DeviceInstallPort? = nil,
          deliveryRecovery: DeliveryRecoveryPort? = nil,
          safeMode: SafeModeGuard? = nil) {
@@ -80,11 +87,26 @@ final class DependencyContainer: ObservableObject {
         self.vault = vault ?? EncryptedVaultService()
         self.repository = repository ?? RepositoryCatalogService()
         self.certificates = certificates ?? CertificateService()
+        let resolvedAppleAccount = appleAccount ?? AppleAccountEnrollmentService()
+        self.appleAccount = resolvedAppleAccount
+        self.credentialHandoff = credentialHandoff ?? CredentialHandoffService()
+        // The vendored Apple ID screen receives only this narrow Shared/Ports seam.
+        AppState.shared.appleAccountPort = resolvedAppleAccount
         self.library = library ?? LibraryService()
         self.screens = screens ?? ScreenFactory()
         self.lens = lens ?? ProfileLensService()
-        self.deviceInstall = deviceInstall ?? DeviceInstallService { AppState.shared.settings.tunnelAddress }
+        let resolvedDevicePairing = devicePairing ?? DevicePairingService(
+            address: { AppState.shared.settings.tunnelAddress }
+        )
+        self.devicePairing = resolvedDevicePairing
+        self.deviceInstall = deviceInstall ?? DeviceInstallService(
+            address: { AppState.shared.settings.tunnelAddress },
+            tunnelProbe: { address in await resolvedDevicePairing.probeTunnel(address: address) }
+        )
         self.deliveryRecovery = deliveryRecovery ?? DeliveryRecoveryService.shared
+        resolvedDevicePairing.onSnapshotChange = { [weak self] _ in
+            self?.objectWillChange.send()
+        }
 
         // Forward the engine's real progress to the Live Activity while a job is
         // active — the concrete engine exposes the hook; a substituted port has none.
@@ -142,12 +164,13 @@ final class DependencyContainer: ObservableObject {
             return
         }
         if #available(iOS 16.2, *) {
+            let visibleStatus = status.isEmpty ? job.title : status
             if jobProgress <= 0 {
                 LiveActivityCoordinator.shared.begin(kind: Self.kind(for: job),
                                                      subject: subject,
-                                                     status: status.isEmpty ? job.title : status)
+                                                     status: visibleStatus)
             } else {
-                LiveActivityCoordinator.shared.publish(progress: clamped, status: status)
+                LiveActivityCoordinator.shared.publish(progress: clamped, status: visibleStatus)
             }
         }
     }
@@ -158,6 +181,7 @@ final class DependencyContainer: ObservableObject {
         case .sign: return .sign
         case .install: return .install
         case .renewal: return .renewal
+        case .pairing: return .pairing
         }
     }
 

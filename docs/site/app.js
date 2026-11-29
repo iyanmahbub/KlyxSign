@@ -15,25 +15,27 @@ const KLYX = {
   repo: 'raynmahbub/KlyxSign',
   sourcePath: 'source.json',
 
-  /* Where this site is published. The source feed is served from here, so the feed
-     URL has to be absolute: AltStore/SideStore/LiveContainer fetch it from the app,
-     not from a browser on this page. */
+  /* Where this site is published. KlyxSign serves its own absolute source.json feed;
+     compatible clients fetch that URL independently of this browser page. */
   pagesURL: 'https://raynmahbub.github.io/KlyxSign/',
 
-  /* One-tap "add this source" handlers. Each store app registers the same
-     `<scheme>://source?url=<feed>` shape; LiveContainer reuses it for its own
-     repository list. An unregistered scheme is a no-op in Mobile Safari, which is
-     why every button has a copyable fallback next to it. */
+  /* Optional source clients for KlyxSign's own feed. Feather takes its URL in the path. */
   sourceSchemes: [
-    { id: 'altstore',     name: 'AltStore',     scheme: 'altstore://source?url=' },
-    { id: 'sidestore',    name: 'SideStore',    scheme: 'sidestore://source?url=' },
+    { id: 'altstore', name: 'AltStore', scheme: 'altstore://source?url=' },
+    { id: 'sidestore', name: 'SideStore', scheme: 'sidestore://source?url=' },
+    { id: 'feather', name: 'Feather', scheme: 'feather://source/' },
     { id: 'livecontainer', name: 'LiveContainer', scheme: 'livecontainer://source?url=' },
+    { id: 'sideinstaller', name: 'SideInstaller', scheme: 'sideinstaller://source?url=' },
   ],
 
-  /* KlyxSign recognizes an install URI (`klyxsign://install?url=<ipa>`), but the
-     presence of a device pairing library does not establish a successful install. The portal
-     intentionally does not advertise this as a working no-computer install path. */
+  /* BariStore's current rootshell build uses a manual source URL plus its official
+     setup instructions; no custom-URL source handler is documented. */
   installScheme: { id: 'klyxsign', name: 'KlyxSign', scheme: 'klyxsign://install?url=' },
+  bariStore: {
+    site: 'https://barismd.github.io/BariStore/',
+    rootshell: 'https://apps.apple.com/app/id6755794662',
+    localDevVPN: 'https://apps.apple.com/app/id6755608044',
+  },
 };
 
 /* ------------------------------------------------------------------ utils */
@@ -181,7 +183,7 @@ function renderQR(container, text) {
       svg.setAttribute('width', '100%');
       svg.setAttribute('height', '100%');
       svg.setAttribute('role', 'img');
-      svg.setAttribute('aria-label', 'QR code for the install link');
+      svg.setAttribute('aria-label', 'QR code for the selected handoff link');
     }
     return true;
   } catch (err) {
@@ -272,21 +274,20 @@ function injectFooter() {
 
 /* --------------------------------------------------------- source feed */
 
-/* AltStore-family sources are addressed by an `altdirect` link so the same URL can be
-   opened from a browser. The repository root is the feed only if a repo.json lives
-   there, so we publish the JSON under docs/site/ and point at that page. */
-function altDirectURL() {
+/* KlyxSign publishes its own source.json at the Pages feed URL. */
+function publishedFeedURL() {
   return KLYX.pagesURL + KLYX.sourcePath;
 }
 
-/* The exact string a user pastes into a store app's "add source" field. */
+/* The exact URL used by optional source clients and the portal's feed link. */
 function sourceFeedURL() {
-  return altDirectURL();
+  return publishedFeedURL();
 }
 
-/* `altstore://source?url=…` etc. The feed URL must be percent-encoded: it is a query
-   parameter value, and `https://` inside it would otherwise truncate the argument. */
+/* Build a documented handler for the KlyxSign feed. Query handlers encode it once;
+   Feather's documented route places the plain HTTPS feed in the path. */
 function sourceDeepLink(scheme) {
+  if (scheme === 'feather://source/') return scheme + sourceFeedURL();
   return scheme + encodeURIComponent(sourceFeedURL());
 }
 
@@ -296,15 +297,111 @@ function sourceMarkdown(storeName, scheme) {
   return `[Add to ${storeName}](${sourceDeepLink(scheme)})`;
 }
 
-/* Builds the recognized `klyxsign://install?url=…` URI for integrations that need
-   it. This does not imply that the receiving build has a working pairing tunnel; the
-   portal deliberately has no button that launches it. */
+/* KlyxSign's own route requests inspection/preflight; it cannot install itself. */
 function klyxInstallLink(source) {
   const latest = source && source.latest;
-  if (!latest || !latest.url) return null;
-  // encodeURIComponent, exactly once: the .ipa URL is the value of `url=`, and an
-  // unencoded `://` or `?` would truncate it at the receiving app.
+  if (!latest || !latest.url || !isPublicHTTPSURL(latest.url)) return null;
   return KLYX.installScheme.scheme + encodeURIComponent(latest.url);
+}
+
+function klyxCredentialImportLink() {
+  return 'klyxsign://import-cert';
+}
+
+function isPublicHTTPSURL(raw) {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password
+      && !url.hash && !/\s/.test(raw);
+  } catch (_) {
+    return false;
+  }
+}
+
+function renderSourceSection() {
+  const actions = $('#source-actions');
+  if (!actions) return;
+  actions.replaceChildren();
+  for (const store of KLYX.sourceSchemes) {
+    actions.appendChild(el('a', {
+      class: 'btn',
+      href: sourceDeepLink(store.scheme),
+      text: `Add to ${store.name}`,
+      'aria-label': `Add the KlyxSign source to ${store.name}`,
+    }));
+  }
+
+  $('#source-feed').textContent = sourceFeedURL();
+  $('#source-open').href = sourceFeedURL();
+  $('#source-open').textContent = sourceFeedURL();
+
+  const snippets = KLYX.sourceSchemes
+    .map(store => sourceMarkdown(store.name, store.scheme))
+    .concat([`BariStore (manual source URL): ${sourceFeedURL()}`])
+    .concat([`Raw feed: ${sourceFeedURL()}`])
+    .join('\n');
+  $('#source-snippets').querySelector('code').textContent = snippets;
+
+  $('#source-note').textContent =
+    'These optional clients open KlyxSign’s own source.json feed. BariStore uses a manually entered HTTPS feed in rootshell; ' +
+    'its current build has no documented baristore:// source handler.';
+}
+
+function renderBootstrapLinks() {
+  const feed = sourceFeedURL();
+  const sourceLink = sourceDeepLink('sideinstaller://source?url=');
+  const importCredentials = klyxCredentialImportLink();
+
+  const setLink = (id, url, disabled = false) => {
+    const anchor = $(`#${id}`);
+    if (!anchor) return;
+    if (url) anchor.href = url;
+    else anchor.removeAttribute('href');
+    anchor.setAttribute('aria-disabled', disabled || !url ? 'true' : 'false');
+    anchor.classList.toggle('disabled', disabled || !url);
+  };
+
+  setLink('credential-import-btn', importCredentials);
+
+  const feedInput = $('#baristore-feed-url');
+  if (feedInput) feedInput.value = feed;
+  const selector = $('#bootstrap-qr-target');
+  if (!selector) return;
+
+  const targets = {
+    'klyxsign-feed': feed,
+    'sideinstaller-source': sourceLink,
+    'baristore-setup': KLYX.bariStore.site,
+    'baristore-feed': feed,
+    'credential-import': importCredentials,
+  };
+  const target = targets[selector.value] || null;
+  const qr = $('#bootstrap-qr');
+  const targetText = $('#bootstrap-qr-link');
+  if (targetText) {
+    targetText.textContent = target || 'No public link is available yet.';
+    targetText.href = target || '#';
+    targetText.setAttribute('aria-disabled', target ? 'false' : 'true');
+  }
+  if (target && !renderQR(qr, target)) qr.textContent = 'QR unavailable';
+  else if (!target) qr.textContent = 'No release yet';
+}
+
+function copyBariStoreFeed() {
+  const field = $('#baristore-feed-url');
+  const status = $('#baristore-copy-status');
+  if (!field || !status) return;
+  field.focus();
+  field.select();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(field.value).then(() => {
+      status.textContent = 'Feed URL copied. Paste it into BariStore’s source manager.';
+    }).catch(() => {
+      status.textContent = 'Feed URL selected. Copy it and paste into BariStore’s source manager.';
+    });
+  } else {
+    status.textContent = 'Feed URL selected. Copy it and paste into BariStore’s source manager.';
+  }
 }
 
 /* ------------------------------------------------------------------ boot */
@@ -312,11 +409,16 @@ function klyxInstallLink(source) {
 document.addEventListener('DOMContentLoaded', () => {
   markCurrentNav();
   injectFooter();
+  renderSourceSection();
+  renderBootstrapLinks();
+  $('#baristore-copy-btn')?.addEventListener('click', copyBariStoreFeed);
+  $('#bootstrap-qr-target')?.addEventListener('change', () => renderBootstrapLinks());
 });
 
 /* Expose the small API for page-specific scripts (loaded after this file). */
 window.Klyx = {
   KLYX, $, $$, el, formatBytes, formatDate, detectPlatform,
   loadSource, normalizeSource, renderQR, manifestURL, buildManifest,
-  altDirectURL, sourceFeedURL, sourceDeepLink, sourceMarkdown, klyxInstallLink,
+  publishedFeedURL, sourceFeedURL, sourceDeepLink, sourceMarkdown, klyxInstallLink,
+  klyxCredentialImportLink, isPublicHTTPSURL, renderBootstrapLinks,
 };

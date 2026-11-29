@@ -20,14 +20,24 @@ private struct NativePairingBackend: PairingBackend {
         return true
         #endif
     }
-    var hasPairingRecord: Bool { DeviceLink.isPaired }
+    var hasPairingRecord: Bool {
+        let store = PairingRecordStore(url: DeviceLink.pairingFile)
+        guard store.containsRecord else { return false }
+        if store.isProtected { return true }
+        do {
+            try store.protectExistingRecord()
+            return store.isProtected
+        } catch {
+            return false
+        }
+    }
 
     func check(address: String) async throws -> String {
-        try await DeviceLink.check(address: address, port: 49152)
+        try await DeviceLink.check(address: address, port: Int(Klyx.pairingTunnelPort))
     }
 
     func install(_ ipa: URL, address: String, progress: @escaping (Int, String) -> Void) async throws {
-        try await DeviceLink.install(ipa: ipa, address: address, port: 49152, progress: progress)
+        try await DeviceLink.install(ipa: ipa, address: address, port: Int(Klyx.pairingTunnelPort), progress: progress)
     }
 }
 
@@ -35,15 +45,32 @@ private struct NativePairingBackend: PairingBackend {
 final class DeviceInstallService: DeviceInstallPort {
     private let backend: PairingBackend
     private let address: () -> String
+    private let tunnelProbe: @MainActor (String) async -> DeviceTunnelProbeResult
     private var installing = false
 
-    init(backend: PairingBackend? = nil, address: @escaping () -> String) {
+    init(backend: PairingBackend? = nil,
+         address: @escaping () -> String,
+         tunnelProbe: @escaping @MainActor (String) async -> DeviceTunnelProbeResult = { address in
+             await LocalDevVPNTunnelProbe.probe(address: address, port: Klyx.pairingTunnelPort)
+         }) {
         self.backend = backend ?? NativePairingBackend()
         self.address = address
+        self.tunnelProbe = tunnelProbe
     }
 
     var isTunnelAvailable: Bool { backend.isLinked }
     var isPaired: Bool { backend.hasPairingRecord }
+
+    static func activityStage(_ rawStage: String) -> String {
+        switch rawStage.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "tunnel": return "Checking LocalDevVPN"
+        case "upload", "transfer", "transferring": return "Transferring"
+        case "install", "installing": return "Installing"
+        case "done", "installed": return "Installed (transport-reported)"
+        case "": return "Installing"
+        default: return rawStage
+        }
+    }
 
     func install(signedIPA: URL, progress: @escaping (Int, String) -> Void) async throws {
         guard isTunnelAvailable else { throw DeviceInstallError.unavailable }
@@ -53,6 +80,13 @@ final class DeviceInstallService: DeviceInstallPort {
         defer { installing = false }
 
         let target = address() // Don't probe one address and install on another.
+        progress(0, "Checking LocalDevVPN")
+        let tunnel = await tunnelProbe(target)
+        guard tunnel.isReachable else {
+            throw DeviceInstallError.preflightFailure(
+                "LocalDevVPN tunnel \(tunnel.endpoint) is not reachable: \(tunnel.detail)"
+            )
+        }
         progress(0, "Checking pairing")
         do {
             try Task.checkCancellation()
@@ -62,7 +96,9 @@ final class DeviceInstallService: DeviceInstallPort {
             throw DeviceInstallError.preflightFailure(error.localizedDescription)
         }
         do {
-            try await backend.install(signedIPA, address: target, progress: progress)
+            try await backend.install(signedIPA, address: target) { percent, stage in
+                progress(percent, Self.activityStage(stage))
+            }
         } catch {
             // Once the install operation is dispatched, a lost response cannot
             // prove whether the device accepted the package. Preserve that ambiguity.
@@ -79,7 +115,7 @@ enum DeviceInstallError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unavailable: return "The pairing transport is unavailable in this build. Use a device build on a compatible iPhone."
-        case .notPaired: return "No pairing record. Pair this iPhone in Settings → Installing first."
+        case .notPaired: return "No protected pairing record. Pair this iPhone in Settings → Device Setup first."
         case .busy: return "A device installation is already running."
         case let .preflightFailure(reason): return "The device check failed before upload: \(reason)"
         case let .outcomeUnknown(reason): return "The install response was interrupted. Check the device before retrying: \(reason)"

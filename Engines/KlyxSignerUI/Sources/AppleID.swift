@@ -411,9 +411,109 @@ struct AppleSession: Codable {
     var anisette: String? = nil
 }
 
-enum SecondFactor {
+enum SecondFactor: Equatable {
     case trustedDevice
     case sms
+}
+
+enum TwoFactorDiagnostics {
+    static func isValidCode(_ code: String) -> Bool {
+        let bytes = Array(code.utf8)
+        return bytes.count == 6 && bytes.allSatisfy { (48...57).contains($0) }
+    }
+
+    static func invalidCodeMessage(for factor: SecondFactor) -> String {
+        let channel = channelName(factor)
+        return "Enter the six-digit code from the \(channel). The code must contain digits only."
+    }
+
+    static func responseFailure(status: Int, body: Data,
+                                factor: SecondFactor, action: String) -> String {
+        let channel = channelName(factor)
+        let explanation: String
+        switch status {
+        case 0:
+            explanation = "Apple returned no HTTP response. Check your internet connection and try again."
+        case 400:
+            explanation = "Apple rejected the request or code. Request a fresh code and check that all six digits were entered."
+        case 401, 403:
+            explanation = factor == .trustedDevice
+                ? "Apple refused the trusted-device request. Check that the device is online; choose SMS fallback if it cannot receive the prompt."
+                : "Apple refused the SMS request. Check the trusted phone number on your Apple ID, or retry with a trusted device."
+        case 404:
+            explanation = "Apple's verification endpoint was not available. Retry later or choose the other verification channel."
+        case 429:
+            explanation = "Apple is rate-limiting verification attempts. Wait before requesting another code."
+        case 500...599:
+            explanation = "Apple's verification service is temporarily unavailable. Try again later; do not repeatedly resend codes."
+        default:
+            explanation = status >= 400
+                ? "Apple rejected the request. Check the account's trusted devices or phone number and retry."
+                : "Apple returned an unexpected response. Request a fresh code and retry."
+        }
+        let diagnostic = serverCode(in: body).map { " Diagnostic code: \($0)." } ?? ""
+        return "\(action) via \(channel) failed (HTTP \(status)). \(explanation)\(diagnostic)"
+    }
+
+    static func networkFailure(factor: SecondFactor, action: String, error: Error) -> String {
+        let networkError = error as NSError
+        let reason: String
+        switch networkError.code {
+        case NSURLErrorNotConnectedToInternet:
+            reason = "The device is offline. Connect to the internet and retry."
+        case NSURLErrorTimedOut:
+            reason = "The request timed out. Check the connection before requesting another code."
+        case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed:
+            reason = "Apple's verification host could not be resolved. Check DNS or try again later."
+        default:
+            reason = "Check the internet connection and retry."
+        }
+        return "\(action) via \(channelName(factor)) could not reach Apple (\(networkError.domain) \(networkError.code)). \(reason)"
+    }
+
+    static func appleFailure(_ message: String, factor: SecondFactor, action: String) -> String {
+        let retry = factor == .trustedDevice
+            ? "Request a fresh trusted-device code or switch to SMS."
+            : "Request a fresh SMS code or switch to a trusted device."
+        return "\(action) via \(channelName(factor)) was rejected: \(message). \(retry)"
+    }
+
+    static func payloadFailure(_ body: Data) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return nil }
+        let response = (root["Response"] as? [String: Any]) ?? root
+        let errorObject = response["error"]
+        let hasError = (response["hasError"] as? Bool) == true ||
+            (response["success"] as? Bool) == false ||
+            (errorObject != nil && !(errorObject is NSNull))
+        guard hasError else { return nil }
+        if let code = serverCode(in: body) { return "Apple reported verification error \(code)." }
+        return "Apple reported a verification error without a diagnostic code."
+    }
+
+    private static func channelName(_ factor: SecondFactor) -> String {
+        switch factor {
+        case .trustedDevice: return "trusted device"
+        case .sms: return "SMS"
+        }
+    }
+
+    private static func serverCode(in body: Data) -> String? {
+        let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let plist = try? PropertyListSerialization.propertyList(from: GSAuth.plistBody(body), format: nil) as? [String: Any]
+        guard let root = json ?? plist else { return nil }
+        let response = (root["Response"] as? [String: Any]) ?? root
+        let status = (response["Status"] as? [String: Any]) ?? response
+        let error = status["error"] as? [String: Any] ?? response["error"] as? [String: Any]
+        for value in [status["ec"], status["code"], status["errorCode"], error?["code"], error?["errorCode"]] {
+            if let number = value as? NSNumber { return number.stringValue }
+            if let text = value as? String,
+               !text.isEmpty, text.count <= 40,
+               text.unicodeScalars.allSatisfy({ CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-").contains($0) }) {
+                return text
+            }
+        }
+        return nil
+    }
 }
 
 final class GSAuth {
@@ -523,37 +623,75 @@ final class GSAuth {
         return req
     }
 
+    private func sendTwoFactor(_ request: URLRequest,
+                               factor: SecondFactor,
+                               action: String) async throws -> (Int, Data) {
+        let status: Int
+        let data: Data
+        do {
+            (status, data) = try await AppleHTTP.send(request)
+        } catch {
+            throw SayoError(TwoFactorDiagnostics.networkFailure(factor: factor, action: action, error: error))
+        }
+        guard (200..<300).contains(status) else {
+            throw SayoError(TwoFactorDiagnostics.responseFailure(status: status, body: data,
+                                                                  factor: factor, action: action))
+        }
+        if let parsed = try? AppleHTTP.parse(data, status: status, where: "two-factor") {
+            let response = (parsed["Response"] as? [String: Any]) ?? parsed
+            let statusFields = (response["Status"] as? [String: Any]) ?? response
+            if let error = grandSlamError(statusFields) {
+                throw SayoError(TwoFactorDiagnostics.appleFailure(error.message, factor: factor, action: action))
+            }
+        }
+        if let failure = TwoFactorDiagnostics.payloadFailure(data) {
+            throw SayoError(TwoFactorDiagnostics.appleFailure(failure, factor: factor, action: action))
+        }
+        return (status, data)
+    }
+
     func requestCode(_ r: LoginResult, kind: SecondFactor) async throws {
-        switch kind {
-        case .trustedDevice:
-            // Apple answers with an HTML page here; only the status matters.
-            let (status, _) = try await AppleHTTP.send(authRequest(try anisette.url("trustedDeviceSecondaryAuth"), method: "GET", r: r))
-            if status >= 400 { throw SayoError(L("Apple could not send the code to your devices") + " (HTTP \(status))") }
-        case .sms:
-            _ = try await AppleHTTP.send(authRequest(URL(string: "https://gsa.apple.com/auth")!, method: "GET", r: r, json: true))
-            var req = try await authRequest(URL(string: "https://gsa.apple.com/auth/verify/phone")!, method: "PUT", r: r, json: true)
-            req.httpBody = try JSONSerialization.data(withJSONObject: ["phoneNumber": ["id": 1], "mode": "sms"])
-            let (status, _) = try await AppleHTTP.send(req)
-            if status >= 400 { throw SayoError(L("Apple could not send the SMS code") + " (HTTP \(status))") }
+        let requestAction = kind == .trustedDevice ? "Trusted-device code request" : "SMS code request"
+        do {
+            switch kind {
+            case .trustedDevice:
+                // Apple may return HTML here; the endpoint status is the signal.
+                let req = try await authRequest(try anisette.url("trustedDeviceSecondaryAuth"), method: "GET", r: r)
+                _ = try await sendTwoFactor(req, factor: kind, action: requestAction)
+            case .sms:
+                let start = try await authRequest(URL(string: "https://gsa.apple.com/auth")!, method: "GET", r: r, json: true)
+                _ = try await sendTwoFactor(start, factor: kind, action: "SMS verification setup")
+                var req = try await authRequest(URL(string: "https://gsa.apple.com/auth/verify/phone")!, method: "PUT", r: r, json: true)
+                req.httpBody = try JSONSerialization.data(withJSONObject: ["phoneNumber": ["id": 1], "mode": "sms"])
+                _ = try await sendTwoFactor(req, factor: kind, action: requestAction)
+            }
+        } catch let error as SayoError {
+            throw error
+        } catch {
+            throw SayoError(TwoFactorDiagnostics.networkFailure(factor: kind, action: requestAction, error: error))
         }
     }
 
     func submitCode(_ code: String, r: LoginResult, kind: SecondFactor) async throws {
-        switch kind {
-        case .trustedDevice:
-            var req = try await authRequest(try anisette.url("validateCode"), method: "GET", r: r)
-            req.setValue(code, forHTTPHeaderField: "security-code")
-            let (status, data) = try await AppleHTTP.send(req)
-            if let p = try? AppleHTTP.parse(data, status: status, where: "two-factor"),
-               let err = grandSlamError((p["Status"] as? [String: Any]) ?? p) {
-                throw err
+        guard TwoFactorDiagnostics.isValidCode(code) else {
+            throw SayoError(TwoFactorDiagnostics.invalidCodeMessage(for: kind))
+        }
+        let action = "Code verification"
+        do {
+            switch kind {
+            case .trustedDevice:
+                var req = try await authRequest(try anisette.url("validateCode"), method: "GET", r: r)
+                req.setValue(code, forHTTPHeaderField: "security-code")
+                _ = try await sendTwoFactor(req, factor: kind, action: action)
+            case .sms:
+                var req = try await authRequest(URL(string: "https://gsa.apple.com/auth/verify/phone/securitycode")!, method: "POST", r: r, json: true)
+                req.httpBody = try JSONSerialization.data(withJSONObject: ["phoneNumber": ["id": 1], "securityCode": ["code": code], "mode": "sms"])
+                _ = try await sendTwoFactor(req, factor: kind, action: action)
             }
-            if status >= 400 { throw SayoError(L("Wrong code") + " (HTTP \(status))") }
-        case .sms:
-            var req = try await authRequest(URL(string: "https://gsa.apple.com/auth/verify/phone/securitycode")!, method: "POST", r: r, json: true)
-            req.httpBody = try JSONSerialization.data(withJSONObject: ["phoneNumber": ["id": 1], "securityCode": ["code": code], "mode": "sms"])
-            let (status, _) = try await AppleHTTP.send(req)
-            if status >= 400 { throw SayoError(L("Wrong code") + " (HTTP \(status))") }
+        } catch let error as SayoError {
+            throw error
+        } catch {
+            throw SayoError(TwoFactorDiagnostics.networkFailure(factor: kind, action: action, error: error))
         }
     }
 
