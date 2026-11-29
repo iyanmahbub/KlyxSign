@@ -4,7 +4,7 @@
 //
 //  iOS 27 "Liquid Glass" helpers with a full fallback ladder:
 //
-//    1. `accessibilityReduceTransparency` / `accessibilityIncreaseContrast`
+//    1. `accessibilityReduceTransparency` / elevated `accessibilityContrast`
 //         -> solid high-contrast surface, no translucency at all
 //    2. iOS 26.0+ SDK behind #available
 //         -> `.glassEffect(.regular.interactive(), in:)` inside a
@@ -45,7 +45,7 @@ public struct KlyxGlassEffectModifier<S: Shape>: ViewModifier {
     private let shape: S
     private let interactive: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityIncreaseContrast) private var increaseContrast
+    @Environment(\.accessibilityContrast) private var accessibilityContrast
 
     public init(shape: S, interactive: Bool = true) {
         self.shape = shape
@@ -53,7 +53,7 @@ public struct KlyxGlassEffectModifier<S: Shape>: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        if reduceTransparency || increaseContrast {
+        if reduceTransparency || accessibilityContrast == .increased {
             // Solid, high-contrast fallback: no translucency, strong border.
             content
                 .background(Self.solidSurface, in: shape)
