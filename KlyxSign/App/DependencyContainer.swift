@@ -242,7 +242,6 @@ final class DependencyContainer: ObservableObject {
         }
     }
 
-
     /// Identity-facing adapters wired together (certificates, Apple Account,
     /// Anisette). Split out of `init` to stay under the function-body ceiling.
     private func applyIdentityServices(certificates: CertificatePort?,
