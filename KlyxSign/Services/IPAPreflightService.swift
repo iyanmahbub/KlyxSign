@@ -104,6 +104,8 @@ final class IPAPreflightService: IPAPreflightPort {
             watchApps: listWatchApps(in: appBundle),
             appGroups: declaredAppGroups(in: appBundle, mainInspection: mainResult)
         )
+        let entitlements = entitlementsPlist(in: appBundle)
+        let privacy = privacyLabel(plist: plist, entitlements: entitlements)
         let compatibility = evaluateCompatibility(
             bundleID: bundleID,
             requestedAppGroups: nested.appGroups,
@@ -120,7 +122,8 @@ final class IPAPreflightService: IPAPreflightPort {
             architectures: mainResult.architectures,
             encryption: encryption,
             nestedTargets: nested,
-            certificateCompatibility: compatibility
+            certificateCompatibility: compatibility,
+            privacy: privacy
         )
     }
 
@@ -390,5 +393,164 @@ final class IPAPreflightService: IPAPreflightPort {
             return []
         }
         return groups
+    }
+
+    /// Reads `archived-expanded-entitlements.xcent` when present. This is a plain
+    /// plist in IPAs produced by Xcode's archive pipeline; absence is normal for
+    /// ad-hoc packages, so an empty dictionary is the honest default.
+    nonisolated static func entitlementsPlist(in appBundle: URL) -> [String: Any] {
+        let xcentURL = appBundle.appendingPathComponent("archived-expanded-entitlements.xcent")
+        guard let data = try? Data(contentsOf: xcentURL),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+            return [:]
+        }
+        return plist
+    }
+
+    // MARK: - Privacy Nutrition Label
+
+    /// Usage-description plist keys and the label entries they map to.
+    nonisolated private static let usageDescriptions: [(key: String, title: String, systemImage: String)] = [
+        ("NSCameraUsageDescription", "Camera", "camera.fill"),
+        ("NSMicrophoneUsageDescription", "Microphone", "mic.fill"),
+        ("NSPhotoLibraryUsageDescription", "Photo Library", "photo.on.rectangle"),
+        ("NSPhotoLibraryAddUsageDescription", "Photo Library (add)", "photo.badge.plus"),
+        ("NSLocationWhenInUseUsageDescription", "Location", "location.fill"),
+        ("NSLocationAlwaysUsageDescription", "Always-on Location", "location.circle.fill"),
+        ("NSLocationAlwaysAndWhenInUseUsageDescription", "Always-on Location", "location.circle.fill"),
+        ("NSLocalNetworkUsageDescription", "Local Network", "network"),
+        ("NSUserTrackingUsageDescription", "Tracking (IDFA)", "link.circle"),
+        ("NSContactsUsageDescription", "Contacts", "person.crop.circle"),
+        ("NSCalendarsUsageDescription", "Calendars", "calendar"),
+        ("NSCalendarsFullAccessUsageDescription", "Calendars", "calendar"),
+        ("NSRemindersUsageDescription", "Reminders", "checklist"),
+        ("NSSpeechRecognitionUsageDescription", "Speech Recognition", "waveform"),
+        ("NSFaceIDUsageDescription", "Face ID", "faceid"),
+        ("NSBluetoothAlwaysUsageDescription", "Bluetooth", "dot.radiowaves.left.and.right"),
+        ("NSBluetoothPeripheralUsageDescription", "Bluetooth", "dot.radiowaves.left.and.right"),
+        ("NSMotionUsageDescription", "Motion & Fitness", "figure.walk"),
+        ("NSHealthShareUsageDescription", "Health (read)", "heart.fill"),
+        ("NSHealthUpdateUsageDescription", "Health (write)", "heart.fill"),
+        ("NSHomeKitUsageDescription", "HomeKit", "house.fill"),
+        ("NSSiriUsageDescription", "Siri", "sparkles"),
+        ("NSDocumentsFolderUsageDescription", "Documents", "doc.fill"),
+        ("NSDownloadsFolderUsageDescription", "Downloads", "arrow.down.circle.fill"),
+        ("NSFileProviderDomainUsageDescription", "File Provider", "folder.badge.gearshape"),
+    ]
+
+    /// UIBackgroundModes values and the label entries they map to.
+    nonisolated private static let backgroundModeEntries: [(mode: String, title: String, systemImage: String)] = [
+        ("audio", "BG Audio", "waveform.badge.mic"),
+        ("remote-notification", "Push", "bell.badge.fill"),
+        ("fetch", "Background Fetch", "arrow.clockwise.icloud"),
+        ("processing", "Background Processing", "gearshape.2"),
+        ("bluetooth-central", "Bluetooth LE", "dot.radiowaves.left.and.right"),
+        ("voip", "Voice over IP", "phone.badge.waveform"),
+        ("external-accessory", "External Accessory", "cable.connector"),
+        ("nearby-interaction", "Nearby Interaction", "dot.radiowaves.up.forward"),
+        ("location", "Background Location", "location.fill"),
+        ("airplay", "AirPlay", "airplayvideo"),
+    ]
+
+    /// Builds the label. Pure: tests feed it fixture dictionaries.
+    nonisolated static func privacyLabel(plist: [String: Any], entitlements: [String: Any]) -> PrivacyNutritionLabel {
+        var entries: [PrivacyNutritionEntry] = []
+        var seen = Set<String>()
+
+        func add(key: String, title: String, detail: String, systemImage: String, source: String) {
+            guard seen.insert(key).inserted else { return }
+            entries.append(PrivacyNutritionEntry(key: key,
+                                                 title: title,
+                                                 detail: Self.clip(detail),
+                                                 systemImage: systemImage,
+                                                 source: source))
+        }
+
+        for descriptor in usageDescriptions {
+            if let raw = plist[descriptor.key] as? String {
+                let detail = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                add(key: descriptor.key,
+                    title: descriptor.title,
+                    detail: detail.isEmpty ? "Declared without a description string." : detail,
+                    systemImage: descriptor.systemImage,
+                    source: "Info.plist")
+            }
+        }
+
+        let modes = (plist["UIBackgroundModes"] as? [String])?.map { $0.lowercased() } ?? []
+        for descriptor in backgroundModeEntries where modes.contains(descriptor.mode) {
+            add(key: "UIBackgroundModes.\(descriptor.mode)",
+                title: descriptor.title,
+                detail: "Declared in UIBackgroundModes (\(descriptor.mode)).",
+                systemImage: descriptor.systemImage,
+                source: "UIBackgroundModes")
+        }
+
+        if let aps = entitlements["com.apple.developer.aps-environment"] as? String {
+            add(key: "entitlement.aps-environment",
+                title: "Push",
+                detail: "Apple Push Notifications entitlement (aps-environment = \(aps)).",
+                systemImage: "bell.badge.fill",
+                source: "Entitlements")
+        } else if entitlements["com.apple.developer.aps-environment"] != nil {
+            add(key: "entitlement.aps-environment",
+                title: "Push",
+                detail: "Apple Push Notifications entitlement (aps-environment).",
+                systemImage: "bell.badge.fill",
+                source: "Entitlements")
+        }
+        if let icloud = entitlements["com.apple.developer.icloud-container-identifiers"] as? [String], !icloud.isEmpty {
+            add(key: "entitlement.icloud",
+                title: "iCloud",
+                detail: "iCloud containers: \(icloud.joined(separator: ", ")).",
+                systemImage: "icloud.fill",
+                source: "Entitlements")
+        } else if entitlements["com.apple.developer.ubiquity-container-identifiers"] != nil {
+            add(key: "entitlement.icloud.ubiquity",
+                title: "iCloud",
+                detail: "Ubiquitous (iCloud Drive) containers declared.",
+                systemImage: "icloud.fill",
+                source: "Entitlements")
+        }
+        if let groups = entitlements["com.apple.security.application-groups"] as? [String], !groups.isEmpty {
+            add(key: "entitlement.application-groups",
+                title: "App Groups",
+                detail: groups.joined(separator: ", "),
+                systemImage: "square.grid.2x2.fill",
+                source: "Entitlements")
+        }
+        if entitlements["com.apple.developer.healthkit"] != nil {
+            add(key: "entitlement.healthkit",
+                title: "Health",
+                detail: "HealthKit entitlement declared.",
+                systemImage: "heart.fill",
+                source: "Entitlements")
+        }
+        if let domains = entitlements["com.apple.developer.associated-domains"] as? [String], !domains.isEmpty {
+            add(key: "entitlement.associated-domains",
+                title: "Associated Domains",
+                detail: domains.joined(separator: ", "),
+                systemImage: "link",
+                source: "Entitlements")
+        }
+
+        let order = ["Camera", "Microphone", "Photo Library", "Photo Library (add)", "Location",
+                     "Always-on Location", "Local Network", "Push", "iCloud",
+                     "App Groups", "Health", "Health (read)", "Health (write)",
+                     "BG Audio", "Tracking (IDFA)", "Face ID", "Bluetooth"]
+        entries.sort { lhs, rhs in
+            let li = order.firstIndex(of: lhs.title) ?? order.count
+            let ri = order.firstIndex(of: rhs.title) ?? order.count
+            if li != ri { return li < ri }
+            return lhs.title < rhs.title
+        }
+        return PrivacyNutritionLabel(entries: entries, backgroundModes: modes)
+    }
+
+    nonisolated private static func clip(_ detail: String) -> String {
+        let limit = 220
+        let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.count <= limit { return trimmed }
+        return String(trimmed.prefix(limit - 1)) + "…"
     }
 }

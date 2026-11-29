@@ -204,31 +204,72 @@ struct LANQRCodeView: View {
 // MARK: - About
 
 struct KlyxAboutView: View {
+    private static func link(_ string: String) -> URL {
+        guard let url = URL(string: string) else {
+            preconditionFailure("Invalid URL literal: \(string)")
+        }
+        return url
+    }
+
+    private static let portalURL = link("https://raynmahbub.github.io/KlyxSign/")
+    private static let githubURL = link("https://github.com/raynmahbub/KlyxSign")
+    private static let stableFeedURL = link(Klyx.sourceFeedURL)
+    private static let nightlyFeedURL = link(Klyx.betaFeedURL)
+    private static let licenseURL = link("https://github.com/raynmahbub/KlyxSign/blob/main/LICENSE")
+    private static let noticeURL = link("https://github.com/raynmahbub/KlyxSign/blob/main/NOTICE")
+
     var body: some View {
         Form {
+            Section {
+                KlyxSourceIdentityCard()
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                    .listRowBackground(Color.clear)
+            } header: {
+                Text("Brandmark")
+            }
+
             Section {
                 LabeledContent("Product", value: "KlyxSign")
                 LabeledContent("Version", value: Klyx.version)
                 LabeledContent("Developer", value: "Rayn Mahbub (@raynmahbub)")
                 LabeledContent("Bundle", value: Klyx.bundleID)
+                LabeledContent("License", value: "AGPL-3.0")
             } header: {
-                Text("About KlyxSign")
+                Text("KlyxSign")
             } footer: {
-                Text("An original standalone iOS signing and guest-runtime product. Open-source notices and corresponding source are included with this distribution.")
+                Text("KlyxSign is free software: you may use, study, share and improve it under the GNU Affero General Public License. Corresponding source is always available at the GitHub repository.")
             }
+
+            Section("Links") {
+                Link(destination: Self.portalURL) {
+                    Label("Website & portal", systemImage: "globe")
+                }
+                Link(destination: Self.githubURL) {
+                    Label("GitHub · raynmahbub/KlyxSign", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+                Link(destination: Self.licenseURL) {
+                    Label("LICENSE (AGPL-3.0)", systemImage: "doc.text")
+                }
+                Link(destination: Self.noticeURL) {
+                    Label("NOTICE & third-party attribution", systemImage: "doc.plaintext")
+                }
+            }
+
             Section("Release feeds") {
-                if let stable = URL(string: Klyx.sourceFeedURL) {
-                    Link("Stable", destination: stable)
+                Link(destination: Self.stableFeedURL) {
+                    Label("Stable · source.json", systemImage: "shippingbox")
                 }
-                if let beta = URL(string: Klyx.betaFeedURL) {
-                    Link("Beta / Nightly", destination: beta)
+                Link(destination: Self.nightlyFeedURL) {
+                    Label("Beta / Nightly · nightly.json", systemImage: "moon.stars")
                 }
             }
+
             Section("App identity") {
                 LabeledContent("URL scheme", value: "\(Klyx.urlScheme)://")
                 LabeledContent("App group", value: Klyx.appGroupID)
+                LabeledContent("Floor", value: "iOS 16.0+")
             }
         }
-        .navigationTitle("About KlyxSign")
+        .navigationTitle("About")
     }
 }

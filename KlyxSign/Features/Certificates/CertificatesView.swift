@@ -18,14 +18,13 @@ struct EngineCertificatesView: View {
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                statusBar
-                deps.screens.certificatesScreen()
-            }
-            .navigationTitle("Certificates")
-            .navigationBarTitleDisplayMode(.inline)
+        // No NavigationStack of its own: the parent navigation stack owns the bar.
+        VStack(spacing: 0) {
+            statusBar
+            deps.screens.certificatesScreen()
         }
+        .navigationTitle("Certificates")
+        .navigationBarTitleDisplayMode(.inline)
         .task {
             await deps.certificateTrust.refreshIfNeeded()
         }

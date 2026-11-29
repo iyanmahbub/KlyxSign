@@ -19,6 +19,7 @@ import Foundation
 import KlyxDesignSystem
 import KlyxShared
 import SwiftUI
+import UIKit
 
 @MainActor
 final class DependencyContainer: ObservableObject {
@@ -77,6 +78,18 @@ final class DependencyContainer: ObservableObject {
     /// the build if one ever names it.
     let safeMode: SafeModeGuard
 
+    /// Appearance & experience preferences (themes, accents, tab bar, Game/Streamer mode).
+    let appearance: AppearancePort
+    /// Imported-IPA routing defaults and working-copy strip seeds.
+    let signingRules: SigningRulesPort
+    /// Clipboard auto-detect for IPA/itms-services/repo URLs (change-count gated).
+    let clipboard: ClipboardPort
+    /// Per-app skip/pin rules honored by the update check and the catalog.
+    let sourceRules: SourceRulesPort
+
+    /// OneView pipeline state, fed by the same funnel as the Live Activity.
+    let pipeline: PipelineProgressPort
+
     /// Download/sign progress that the Live Activity mirrors.
     @Published private(set) var activeJob: KlyxJob?
     @Published private(set) var jobProgress: Double = 0
@@ -111,7 +124,18 @@ final class DependencyContainer: ObservableObject {
          appDelivery: AppDeliveryPort? = nil,
          guestContainers: GuestContainerPort? = nil,
          tweakCrashGuard: TweakCrashGuardPort? = nil,
-         safeMode: SafeModeGuard? = nil) {
+         safeMode: SafeModeGuard? = nil,
+         appearance: AppearancePort? = nil,
+         signingRules: SigningRulesPort? = nil,
+         clipboard: ClipboardPort? = nil,
+         sourceRules: SourceRulesPort? = nil,
+         pipeline: PipelineProgressPort? = nil) {
+
+        self.appearance = appearance ?? AppearancePreferencesService()
+        self.signingRules = signingRules ?? SigningRulesService()
+        self.clipboard = clipboard ?? ClipboardInsightService()
+        self.sourceRules = sourceRules ?? SourceRulesService()
+        self.pipeline = pipeline ?? JobPipelineCenter.shared
 
         let guardService = safeMode ?? SafeModeGuard.shared
         self.safeMode = guardService
@@ -163,7 +187,10 @@ final class DependencyContainer: ObservableObject {
         self.lens = lens ?? ProfileLensService()
         let resolvedPreflight = ipaPreflight ?? IPAPreflightService()
         self.ipaPreflight = resolvedPreflight
-        self.installRouting = installRouting ?? SmartInstallRoutingService(preflight: resolvedPreflight)
+        let rulesPort = self.signingRules
+        self.installRouting = installRouting ?? SmartInstallRoutingService(
+            preflight: resolvedPreflight,
+            rulesProvider: { rulesPort.rules })
         self.springBoardInstall = springBoardInstall ?? SpringBoardInstallService.shared
 
         let resolvedAnisette = anisetteSource ?? AnisetteSourceService()
@@ -210,7 +237,11 @@ final class DependencyContainer: ObservableObject {
             delivery: resolvedDelivery,
             repository: resolvedRepository,
             guestContainers: resolvedGuestContainers,
-            crashGuard: resolvedCrashGuard
+            crashGuard: resolvedCrashGuard,
+            appearance: self.appearance,
+            signingRules: self.signingRules,
+            clipboard: self.clipboard,
+            sourceRules: self.sourceRules
         )
         if let certService = resolvedCertificates as? CertificateService {
             certService.onChange = { [weak self] in self?.objectWillChange.send() }
@@ -228,7 +259,11 @@ final class DependencyContainer: ObservableObject {
         delivery: AppDeliveryPort,
         repository: RepositoryCatalogPort,
         guestContainers: GuestContainerPort,
-        crashGuard: TweakCrashGuardPort
+        crashGuard: TweakCrashGuardPort,
+        appearance: AppearancePort,
+        signingRules: SigningRulesPort,
+        clipboard: ClipboardPort,
+        sourceRules: SourceRulesPort
     ) {
         pairing.onSnapshotChange = { [weak self] _ in self?.objectWillChange.send() }
         trust.onChange = { [weak self] in self?.objectWillChange.send() }
@@ -239,6 +274,10 @@ final class DependencyContainer: ObservableObject {
         repository.onChange = { [weak self] in self?.objectWillChange.send() }
         guestContainers.onChange = { [weak self] in self?.objectWillChange.send() }
         crashGuard.onChange = { [weak self] in self?.objectWillChange.send() }
+        appearance.onChange = { [weak self] in self?.objectWillChange.send() }
+        signingRules.onChange = { [weak self] in self?.objectWillChange.send() }
+        clipboard.onChange = { [weak self] in self?.objectWillChange.send() }
+        sourceRules.onChange = { [weak self] in self?.objectWillChange.send() }
 
         if let engine = signing as? SigningEngineService {
             engine.onProgress = { [weak self] fraction in
@@ -280,14 +319,16 @@ final class DependencyContainer: ObservableObject {
         let clamped = max(0, min(1, progress))
         activeJob = job
         jobProgress = clamped
+        JobPipelineCenter.shared.record(job: job, progress: clamped, subject: subject, status: status)
+        applyGameModeIdleTimer(active: job != nil)
 
         guard let job else {
-            if #available(iOS 16.2, *) {
+            if appearance.preferences.liveActivities, #available(iOS 16.2, *) {
                 LiveActivityCoordinator.shared.finish(status: status.isEmpty ? "Done" : status)
             }
             return
         }
-        if #available(iOS 16.2, *) {
+        if #available(iOS 16.2, *), appearance.preferences.liveActivities {
             let visibleStatus = status.isEmpty ? job.title : status
             if jobProgress <= 0 {
                 LiveActivityCoordinator.shared.begin(kind: Self.kind(for: job),
@@ -297,6 +338,16 @@ final class DependencyContainer: ObservableObject {
                 LiveActivityCoordinator.shared.publish(progress: clamped, status: visibleStatus)
             }
         }
+    }
+
+    /// Game Mode: while a job is in flight, hold the screen awake so the user can
+    /// watch an install without the phone dozing off; restore the default when idle.
+    private func applyGameModeIdleTimer(active: Bool) {
+        guard appearance.preferences.gameMode else {
+            if UIApplication.shared.isIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = false }
+            return
+        }
+        UIApplication.shared.isIdleTimerDisabled = active
     }
 
     private static func kind(for job: KlyxJob) -> KlyxJobKind {
@@ -320,7 +371,21 @@ final class DependencyContainer: ObservableObject {
 
     func runUpdateCheck() async -> UpdateReport {
         report(job: .download, progress: 0)
-        let report = await repository.checkForUpdates()
+        var report = await repository.checkForUpdates()
+        // Skipped apps never surface as updates; the rule is applied here so the
+        // Siri/Shortcuts path and the UI path agree.
+        let skipped = sourceRules.skippedBundleIDs()
+        if !skipped.isEmpty {
+            report.updates.removeAll { skipped.contains($0.bundleID) }
+        }
+        let pinned = sourceRules.pinnedBundleIDs()
+        if !pinned.isEmpty {
+            report.updates.sort { lhs, rhs in
+                let lp = pinned.contains(lhs.bundleID) ? 0 : 1
+                let rp = pinned.contains(rhs.bundleID) ? 0 : 1
+                return lp < rp
+            }
+        }
         self.report(job: nil, progress: 1)
         return report
     }

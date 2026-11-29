@@ -7,32 +7,11 @@ struct SettingsView: View {
     @State private var cacheSize: Int64 = 0
     @State private var installLog: [String] = []
     @State private var pairing = false
-    @State private var checking = false
-    @State private var anisetteInfo: [(String, String)]?
-    @State private var anisetteError: String?
-    @State private var customServer = false
+    // KlyxSign: deduplicated against host settings — Anisette state lives in the host's Anisette Source settings.
     @State private var language = false
     @State private var about = false
 
-    var serverChoice: Binding<String> {
-        Binding(get: {
-            if customServer { return "custom" }
-            return Anisette.presets.contains(where: { $0.url == state.settings.anisetteURL }) ? state.settings.anisetteURL : "custom"
-        }, set: { v in
-            anisetteInfo = nil
-            anisetteError = nil
-            if v == "custom" {
-                customServer = true
-            } else {
-                customServer = false
-                state.settings.anisetteURL = v
-            }
-        })
-    }
-
-    var showCustomServer: Bool {
-        customServer || !Anisette.presets.contains(where: { $0.url == state.settings.anisetteURL })
-    }
+    // KlyxSign: deduplicated against host settings — server selection happens in the host's Anisette Source settings.
 
     var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -40,29 +19,7 @@ struct SettingsView: View {
         return "\(v) (\(b))"
     }
 
-    func checkAnisette() async {
-        checking = true
-        anisetteError = nil
-        defer { checking = false }
-        do {
-            let a = try await Anisette.fetch(state.settings.anisetteURL)
-            var rows: [(String, String)] = [
-                (L("Protocol"), a.version),
-                (L("Status"), a.isProvisioned ? L("Provisioned") : L("Not provisioned")),
-                (L("Client"), a.isMacClient ? "Mac ✓" : (a.isLegacyClient ? L("Legacy (rejected by Apple)") : L("Non-Mac"))),
-                ("Client info", a.clientInfo),
-                ("User-Agent", a.userAgent),
-                (L("Device ID"), a.deviceID),
-            ]
-            if !a.isMacClient { rows.append((L("Warning"), L("Apple may reject this server. Prefer a Mac-based one."))) }
-            anisetteInfo = rows
-            Haptics.success()
-        } catch {
-            anisetteInfo = nil
-            anisetteError = error.localizedDescription
-            Haptics.error()
-        }
-    }
+    // KlyxSign: deduplicated against host settings — the reachability check lives in the host's Anisette Source settings.
 
     func compressionName(_ level: Int) -> String {
         switch level {
@@ -95,24 +52,7 @@ struct SettingsView: View {
                         identityCard
 
                         SettingsPanel(title: L("Appearance"), subtitle: L("Choose how KlyxSign looks."), symbol: "paintbrush.fill") {
-                            HStack(spacing: 8) {
-                                AppearanceOption(title: L("System"), symbol: "circle.lefthalf.filled",
-                                                 selected: state.settings.appearance == 0,
-                                                 accessibilityID: "appearance.system") {
-                                    withAnimation(.easeInOut(duration: 0.2)) { state.settings.appearance = 0 }
-                                }
-                                AppearanceOption(title: L("Light"), symbol: "sun.max.fill",
-                                                 selected: state.settings.appearance == 1,
-                                                 accessibilityID: "appearance.light") {
-                                    withAnimation(.easeInOut(duration: 0.2)) { state.settings.appearance = 1 }
-                                }
-                                AppearanceOption(title: L("Dark"), symbol: "moon.stars.fill",
-                                                 selected: state.settings.appearance == 2,
-                                                 accessibilityID: "appearance.dark") {
-                                    withAnimation(.easeInOut(duration: 0.2)) { state.settings.appearance = 2 }
-                                }
-                            }
-                            DividerSoft().padding(.vertical, 4)
+                            // KlyxSign: deduplicated against host settings — appearance options live in the host's Appearance & Experience section.
                             SettingsLinkRow(title: L("Language"),
                                             subtitle: L("Change the app language instantly"),
                                             symbol: "character.bubble.fill",
@@ -200,97 +140,10 @@ struct SettingsView: View {
                                                  value: compressionName(state.settings.compressionLevel),
                                                  symbol: "archivebox.fill", tint: Theme.lilac)
                             }
-                            DividerSoft()
-                            ToggleRow(title: L("Remove app extensions by default"),
-                                      symbol: "puzzlepiece.extension.fill",
-                                      isOn: $state.settings.autoRemovePlugins)
-                            DividerSoft()
-                            ToggleRow(title: L("Remove Watch apps by default"),
-                                      symbol: "applewatch",
-                                      isOn: $state.settings.removeWatchApps)
+                            // KlyxSign: deduplicated against host settings — strip defaults live in the host's IPA & Signing Rules.
                         }
 
-                        SettingsPanel(title: L("Anisette server"), symbol: "server.rack",
-                                      footer: L("Apple only accepts Mac-based anisette servers since October 2026. Use one of these, your own server, or the one KlyxSign Desktop runs on your computer (scan its QR code).")) {
-                            Menu {
-                                ForEach(Anisette.presets, id: \.url) { p in
-                                    Button {
-                                        serverChoice.wrappedValue = p.url
-                                    } label: {
-                                        Label(p.name, systemImage: state.settings.anisetteURL == p.url ? "checkmark" : "")
-                                    }
-                                }
-                                Button { serverChoice.wrappedValue = "custom" } label: {
-                                    Label(L("Custom"), systemImage: showCustomServer ? "checkmark" : "")
-                                }
-                            } label: {
-                                SettingsValueRow(title: L("Server"),
-                                                 value: serverName,
-                                                 symbol: "network", tint: Theme.info)
-                            }
-                            if showCustomServer {
-                                SayoTextField(title: L("Server"), placeholder: "https://…",
-                                              text: $state.settings.anisetteURL,
-                                              keyboard: .URL, capitalization: .never, mono: true)
-                                    .padding(.top, 2)
-                            }
-                            DividerSoft()
-                            Button {
-                                Task { await checkAnisette() }
-                            } label: {
-                                HStack(spacing: 10) {
-                                    IconBadge(symbol: "bolt.horizontal.circle.fill", tint: Theme.gold, size: 32)
-                                    Text(L("Check server"))
-                                        .font(SayoType.bodyStrong)
-                                        .foregroundColor(Theme.textPrimary)
-                                    Spacer()
-                                    if checking { ProgressView().scaleEffect(0.8) }
-                                    else {
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundColor(Theme.textTertiary)
-                                    }
-                                }
-                                .padding(.vertical, 9)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(checking)
-                            if let info = anisetteInfo {
-                                VStack(spacing: 7) {
-                                    ForEach(info.indices, id: \.self) { i in
-                                        HStack(alignment: .top, spacing: 10) {
-                                            Text(info[i].0)
-                                                .font(SayoType.micro)
-                                                .foregroundColor(Theme.textTertiary)
-                                            Spacer(minLength: 8)
-                                            Text(info[i].1)
-                                                .font(SayoType.monoSmall)
-                                                .foregroundColor(Theme.textSecondary)
-                                                .multilineTextAlignment(.trailing)
-                                                .textSelection(.enabled)
-                                        }
-                                    }
-                                }
-                                .padding(11)
-                                .background(RoundedRectangle(cornerRadius: Theme.Radius.xs, style: .continuous).fill(Theme.surfaceInset.opacity(0.6)))
-                            }
-                            if let e = anisetteError {
-                                BannerView(kind: .error, text: e)
-                            }
-                            Button(role: .destructive) {
-                                Haptics.warning()
-                                Anisette(server: state.settings.anisetteURL).reset()
-                                anisetteInfo = nil
-                                state.show(L("Anisette was reset"))
-                            } label: {
-                                Label(L("Reset anisette"), systemImage: "arrow.counterclockwise")
-                                    .font(SayoType.captionStrong)
-                                    .foregroundColor(Theme.danger)
-                            }
-                            .padding(.top, 3)
-                        }
-
+                                                // KlyxSign: deduplicated against host settings — Anisette lives in the host's Anisette Source settings.
                         SettingsPanel(title: L("Apple ID"), symbol: "applelogo") {
                             SayoTextField(title: "UDID", placeholder: "00008110-…",
                                           text: $state.settings.udid,
@@ -406,9 +259,7 @@ struct SettingsView: View {
         .navigationViewStyle(.stack)
     }
 
-    private var serverName: String {
-        Anisette.presets.first { $0.url == state.settings.anisetteURL }?.name ?? L("Custom")
-    }
+    // KlyxSign: deduplicated against host settings — the server label is derived by the host's Anisette Source settings.
 
     private var identityCard: some View {
         Button {

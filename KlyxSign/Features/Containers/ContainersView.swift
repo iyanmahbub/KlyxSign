@@ -23,6 +23,10 @@ struct ContainersView: View {
     @EnvironmentObject private var deps: DependencyContainer
     @State private var showingImportSheet = false
     @State private var showingVendoredList = false
+    @State private var showingQRScanner = false
+    @State private var showingDirectURL = false
+    @State private var directURL = ""
+    @State private var runtimeFilter: RuntimeFilter = .all
     @State private var selectedGuest: GuestAppSummary?
     @State private var activeSafeModePrompt: TweakCrashGuardRecord?
     @State private var actionError: String?
@@ -38,14 +42,10 @@ struct ContainersView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if guests.isEmpty {
-                    emptyState
-                } else if showingVendoredList {
-                    deps.screens.containersScreen()
-                } else {
-                    guestCardsList
-                }
+            if showingVendoredList {
+                deps.screens.containersScreen()
+            } else {
+                guestCardsList
             }
             .navigationTitle("Containers")
             .navigationBarTitleDisplayMode(.inline)
@@ -63,12 +63,20 @@ struct ContainersView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showingImportSheet = true
+                    Menu {
+                        ForEach(KlyxPlusAction.allCases) { action in
+                            Button {
+                                performPlusAction(action)
+                            } label: {
+                                Label(action.title, systemImage: action.systemImage)
+                            }
+                        }
                     } label: {
-                        Image(systemName: "plus")
+                        Label("Add", systemImage: "plus")
+                    } primaryAction: {
+                        performPlusAction(deps.appearance.preferences.plusAction)
                     }
-                    .accessibilityLabel("Import IPA")
+                    .accessibilityLabel("Add app — \(deps.appearance.preferences.plusAction.title)")
                 }
             }
         }
@@ -106,6 +114,15 @@ struct ContainersView: View {
         .sheet(isPresented: $showingImportSheet) {
             importIPASheet
         }
+        .sheet(isPresented: $showingDirectURL) {
+            directURLSheet
+        }
+        .fullScreenCover(isPresented: $showingQRScanner) {
+            deps.screens.qrScannerScreen { code in
+                showingQRScanner = false
+                NotificationCenter.default.post(name: .klyxCodeScanned, object: code)
+            }
+        }
         .sheet(item: $selectedGuest) { guest in
             GuestAppDetailSheet(guestID: guest.id, fallbackGuest: guest)
                 .environmentObject(deps)
@@ -142,8 +159,42 @@ struct ContainersView: View {
 
     // MARK: - Guest Cards List
 
+    private var homeScreenApps: [SignedAppSummary] {
+        deps.library.apps().filter { !$0.isContainerApp }
+    }
+
+    private var showsGuests: Bool { runtimeFilter != .homeScreen }
+    private var showsHomeScreen: Bool { runtimeFilter != .guestRuntime }
+
+    private var pulseSection: some View {
+        Section {
+            KlyxPulseHeader()
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+
+            RuntimeQuickActions(onImportIPA: { showingImportSheet = true },
+                                onScanQR: { showingQRScanner = true })
+                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 6, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+
+            Picker("Runtime", selection: $runtimeFilter) {
+                ForEach(RuntimeFilter.allCases) { filter in
+                    Text(filter.title).tag(filter)
+                }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.large)
+            .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 10, trailing: 0))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+    }
+
     private var guestCardsList: some View {
         List {
+            pulseSection
             if let statusNote {
                 Section {
                     HStack(spacing: 8) {
@@ -164,7 +215,26 @@ struct ContainersView: View {
                 }
             }
 
+            if showsGuests {
             Section("Installed Guest Containers") {
+                if guests.isEmpty {
+                    HStack(spacing: 10) {
+                        Image(systemName: "shippingbox")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("No containers yet")
+                                .font(.subheadline.weight(.semibold))
+                            Text("Import an IPA to run it here in an isolated sandbox.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Import") { showingImportSheet = true }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                    }
+                }
                 ForEach(guests) { guest in
                     GuestContainerRow(
                         guest: guest,
@@ -190,6 +260,166 @@ struct ContainersView: View {
                             selectedGuest = guest
                         }
                     )
+                }
+            }
+            }
+
+            if showsHomeScreen {
+                homeScreenSection
+            }
+        }
+    }
+
+    // MARK: - Home Screen (signed) section
+
+    @ViewBuilder
+    private var homeScreenSection: some View {
+        Section {
+            if homeScreenApps.isEmpty {
+                Text("Nothing signed yet. Imported IPAs signed for the Home Screen appear here with their 214-day expiry ring.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(homeScreenApps) { app in
+                    homeScreenRow(app)
+                }
+            }
+            NavigationLink {
+                SignedLibraryView()
+            } label: {
+                Label("Open Full Signed Library", systemImage: "square.stack.3d.up.fill")
+            }
+        } header: {
+            Text("Home Screen — Signed Apps")
+        } footer: {
+            Text("Batch refresh, safe-mode launch and removal live in the full library view.")
+        }
+    }
+
+    private func homeScreenRow(_ app: SignedAppSummary) -> some View {
+        HStack(spacing: 12) {
+            KlyxExpiryRing(fraction: expiryFraction(for: app),
+                           centerText: expiryCenter(for: app),
+                           urgency: expiryUrgency(for: app))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(1)
+                Text("\(app.bundleID) · v\(app.version)")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(app.trustStatus.pillTitle + " · " + (app.certificateName.isEmpty ? "identity" : app.certificateName))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button {
+                Task { await refreshHomeApp(app) }
+            } label: {
+                if deps.appRefresh.refreshingAppID == app.id {
+                    ProgressView()
+                } else {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+            }
+            .tint(.green)
+            .disabled(deps.appRefresh.isRefreshing)
+        }
+        .contextMenu {
+            Button {
+                Task { await refreshHomeApp(app) }
+            } label: {
+                Label("Refresh in place", systemImage: "arrow.clockwise.circle")
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(app.name), \(app.trustStatus.pillTitle), \(expiryCenter(for: app)) left")
+    }
+
+    private func expiryFraction(for app: SignedAppSummary) -> Double {
+        guard let expiresAt = app.expiresAt else { return 1 }
+        let now = Date()
+        let total = app.expiresAt.map { expires in
+            max(1, (app.signedAt ?? now.addingTimeInterval(-7 * 24 * 3600)).distance(to: expires))
+        } ?? 1
+        let remaining = max(0, now.distance(to: expiresAt))
+        return min(1, remaining / total)
+    }
+
+    private func expiryCenter(for app: SignedAppSummary) -> String {
+        guard let expiresAt = app.expiresAt else { return "—" }
+        let days = Calendar.current.dateComponents([.day], from: Date(), to: expiresAt).day ?? 0
+        return days >= 0 ? "\(days)d" : "0d"
+    }
+
+    private func expiryUrgency(for app: SignedAppSummary) -> ExpiryUrgency {
+        guard let expiresAt = app.expiresAt else { return .healthy }
+        let days = Calendar.current.dateComponents([.day], from: Date(), to: expiresAt).day ?? 0
+        if days < 0 { return .expired }
+        if days <= 30 { return .expiringSoon }
+        return .healthy
+    }
+
+    private func refreshHomeApp(_ app: SignedAppSummary) async {
+        do {
+            let result = try await deps.appRefresh.refreshSignedApp(appID: app.id)
+            statusNote = result.outcomeMessage
+        } catch {
+            statusNote = nil
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func performPlusAction(_ action: KlyxPlusAction) {
+        switch action {
+        case .files:
+            showingImportSheet = true
+        case .url:
+            showingDirectURL = true
+        case .lan:
+            NotificationCenter.default.post(name: .klyxTabRequested, object: KlyxRequestedTab.sources.rawValue)
+        case .qr:
+            showingQRScanner = true
+        }
+    }
+
+    // MARK: - Direct URL sheet
+
+    private var directURLSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Paste a direct `https://` link to an `.ipa`/`.tipa`, or a repository `.json` feed.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("https://example.com/app.ipa", text: $directURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                } header: {
+                    Text("Direct URL")
+                }
+            }
+            .navigationTitle("Add from URL")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showingDirectURL = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Open") {
+                        let code = directURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                        directURL = ""
+                        showingDirectURL = false
+                        guard !code.isEmpty else { return }
+                        NotificationCenter.default.post(name: .klyxCodeScanned, object: code)
+                    }
                 }
             }
         }
@@ -227,28 +457,6 @@ struct ContainersView: View {
         }
     }
 
-    @ViewBuilder
-    private var emptyState: some View {
-        if #available(iOS 17.0, *) {
-            ContentUnavailableView {
-                Label("No containers yet", systemImage: "shippingbox")
-            } description: {
-                Text("Import an IPA and it runs here in an isolated sandbox with portable .klyxappbackup data snapshots.")
-            } actions: {
-                Button("Import IPA") { showingImportSheet = true }
-                    .buttonStyle(.borderedProminent)
-            }
-        } else {
-            VStack(spacing: 8) {
-                Label("No containers yet", systemImage: "shippingbox")
-                Text("Import an IPA and it runs here in an isolated sandbox with portable .klyxappbackup data snapshots.")
-                Button("Import IPA") { showingImportSheet = true }
-                    .buttonStyle(.borderedProminent)
-            }
-            .padding()
-        }
-    }
-
     // MARK: - Launch Actions
 
     private func launchGuestNormally(_ guestID: String) async {
@@ -269,6 +477,20 @@ struct ContainersView: View {
             try await deps.containers.launchWithoutTweaks(guestID)
         } catch {
             actionError = error.localizedDescription
+        }
+    }
+}
+
+private enum RuntimeFilter: String, CaseIterable, Identifiable {
+    case all, guestRuntime, homeScreen
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "All"
+        case .guestRuntime: return "Guest Runtime"
+        case .homeScreen: return "Home Screen"
         }
     }
 }

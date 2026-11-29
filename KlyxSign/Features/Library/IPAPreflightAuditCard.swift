@@ -25,6 +25,10 @@ struct IPAPreflightAuditCard: View {
             Divider()
             encryptionRow
             metadataRows
+            if !report.privacy.isEmpty {
+                Divider()
+                privacyNutritionSection
+            }
             Divider()
             nestedTargetsSection
             if deviceRoute {
@@ -85,6 +89,55 @@ struct IPAPreflightAuditCard: View {
                 label: "Package size",
                 value: report.formattedPackageSize
             )
+        }
+    }
+
+    private var privacyNutritionSection: some View {
+        let label = report.privacy
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Privacy Nutrition Label")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("\(label.entries.count) signal\(label.entries.count == 1 ? "" : "s")")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.tertiary)
+            }
+            ForEach(label.entries) { entry in
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: entry.systemImage)
+                        .font(.caption)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 18)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(entry.title)
+                            .font(.caption.weight(.medium))
+                        Text(entry.detail)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Text(entry.source)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            if !label.backgroundModes.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "moon.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text("Background: \(label.backgroundModes.joined(separator: ", "))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityLabel("Declares background modes: \(label.backgroundModes.joined(separator: ", "))")
+            }
         }
     }
 

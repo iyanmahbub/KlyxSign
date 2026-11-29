@@ -22,4 +22,7 @@ public protocol ScreenFactoryPort: AnyObject {
     func ipaFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView
     /// Presents the system Files picker filtered to `.klyxappbackup` / ZIP archives.
     func sandboxBackupFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView
+    /// Presents the camera QR scanner. Fires once per decoded payload, then dismisses.
+    /// Implemented in `App/QRScannerView.swift` with AVFoundation; Features never import it.
+    func qrScannerScreen(onScanned: @escaping (String) -> Void) -> AnyView
 }

@@ -66,13 +66,17 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
         return stateProvider().sources.map { repo in
             let id = repo.id.uuidString
             let status = sourceStatuses[id] ?? .healthy(appCount: repo.apps.count)
+            // Serving the archived feed after a failed refresh is a "Saved Copy":
+            // the UI badges it so a user never mistakes a stale list for live data.
+            let savedCopy = !status.isHealthy && !repo.apps.isEmpty
             return CatalogSourceHealth(
                 id: id,
                 name: repo.name,
                 url: repo.url,
                 isEnabled: !disabled.contains(id),
                 lastCheckedAt: sourceCheckDates[id] ?? repo.lastRefresh,
-                status: status
+                status: status,
+                isSavedCopy: savedCopy
             )
         }
     }

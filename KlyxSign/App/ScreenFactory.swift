@@ -51,6 +51,10 @@ final class ScreenFactory: ScreenFactoryPort {
     func sandboxBackupFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView {
         AnyView(SandboxBackupFilePickerButton(picker: documentPicker, onPicked: onPicked))
     }
+
+    func qrScannerScreen(onScanned: @escaping (String) -> Void) -> AnyView {
+        AnyView(QRScannerView(onScanned: onScanned))
+    }
 }
 
 private struct CredentialFilePickerButton: View {

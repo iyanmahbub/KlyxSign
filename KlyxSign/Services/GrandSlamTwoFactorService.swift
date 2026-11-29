@@ -119,8 +119,8 @@ struct GrandSlamAuthEnvelope: Equatable, Sendable {
         let response = (root["Response"] as? [String: Any]) ?? root
         let status = (response["Status"] as? [String: Any]) ?? response
         var envelope = GrandSlamAuthEnvelope()
-        if let number = status["ec"] as? NSNumber, number == NSNumber(value: number.intValue) {
-            envelope.errorCode = number.intValue
+        if let errorCode = status["ec"] as? Int {
+            envelope.errorCode = errorCode
         }
         if let text = status["em"] as? String {
             envelope.errorMessage = text
