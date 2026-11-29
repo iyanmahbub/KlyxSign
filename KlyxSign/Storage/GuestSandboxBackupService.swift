@@ -81,8 +81,9 @@ final class GuestSandboxBackupService: GuestContainerPort, ObservableObject {
     func restoreGuestSandbox(archiveURL: URL,
                              toGuestID guestID: String) async throws -> GuestSandboxRestoreReport {
         let target = try targetResolver(guestID)
-        let scoped = archiveURL.startAccessingSecurityScopedResource()
-        defer { if scoped { archiveURL.stopAccessingSecurityScopedResource() } }
+        let workRoot = workDirectory
+        let stagedArchive = try SecurityScopedInboxCopy.copy(from: archiveURL, into: workRoot)
+        defer { try? FileManager.default.removeItem(at: stagedArchive) }
 
         isWorking = true
         onChange?()
@@ -91,10 +92,9 @@ final class GuestSandboxBackupService: GuestContainerPort, ObservableObject {
             onChange?()
         }
 
-        let workRoot = workDirectory
         return try await Task.detached(priority: .userInitiated) {
             try Self.restoreSandboxDirectory(
-                from: archiveURL,
+                from: stagedArchive,
                 into: target.sandboxRootURL,
                 expectedGuestID: target.guestID,
                 expectedBundleID: target.bundleID,

@@ -202,13 +202,13 @@ struct ContainersView: View {
                         .foregroundStyle(.secondary)
                     deps.screens.ipaFilePicker { pickedURL in
                         showingImportSheet = false
-                        Task {
-                            do {
-                                let copied = try await deps.containers.importIPA(from: pickedURL)
-                                NotificationCenter.default.post(name: .klyxIPAImported, object: copied)
-                            } catch {
-                                actionError = error.localizedDescription
-                            }
+                        do {
+                            // Stage synchronously in the picker callback while Files/iCloud
+                            // still grants the security scope; inspection can then be async.
+                            let copied = try deps.containers.stageIncomingFile(from: pickedURL)
+                            NotificationCenter.default.post(name: .klyxIPAImported, object: copied)
+                        } catch {
+                            actionError = error.localizedDescription
                         }
                     }
                 } header: {

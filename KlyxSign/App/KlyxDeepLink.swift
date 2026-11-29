@@ -36,15 +36,13 @@ import Foundation
 enum KlyxDeepLink {
     static func handle(_ url: URL, workspace: KlyxWorkspace, state: AppState, deps: DependencyContainer) {
         if url.isFileURL && ["ipa", "tipa"].contains(url.pathExtension.lowercased()) {
-            // Files / AirDrop: copy while the security scope is live, then use
-            // the same inspector and consent sheet as the in-app Files picker.
-            Task {
-                do {
-                    let copy = try await deps.containers.importIPA(from: url)
-                    workspace.evaluate(copy)
-                } catch {
-                    workspace.routerError = error.localizedDescription
-                }
+            // Files / AirDrop: coordinate and stage before yielding to async work,
+            // while the incoming security scope is guaranteed to be active.
+            do {
+                let copy = try deps.containers.stageIncomingFile(from: url)
+                workspace.evaluate(copy)
+            } catch {
+                workspace.routerError = error.localizedDescription
             }
             return
         }

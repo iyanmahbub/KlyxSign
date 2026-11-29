@@ -26,6 +26,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
     private var cachedRawFeeds: [String: ParsedRepositoryFeed] = [:]
     private var sourceStatuses: [String: CatalogSourceHealthStatus] = [:]
     private var sourceCheckDates: [String: Date] = [:]
+    private var cachedSnapshot: CatalogSnapshot?
 
     init(stateProvider: @escaping () -> AppState = { AppState.shared },
          defaults: UserDefaults = .standard,
@@ -40,7 +41,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
     nonisolated private static func defaultFetch(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = 25
-        request.setValue("KlyxSign/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue(Klyx.userAgent, forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw CatalogFeedFailure.httpStatus(http.statusCode)
@@ -80,6 +81,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
             disabled.insert(id)
         }
         defaults.set(Array(disabled).sorted(), forKey: Self.disabledSourcesKey)
+        cachedSnapshot = nil
         notifyChange()
     }
 
@@ -132,6 +134,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
         cachedRawFeeds[sourceID.uuidString] = parsed
         sourceStatuses[sourceID.uuidString] = .healthy(appCount: parsed.apps.count)
         sourceCheckDates[sourceID.uuidString] = now()
+        cachedSnapshot = nil
         notifyChange()
     }
 
@@ -147,6 +150,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
         if disabled.remove(id) != nil {
             defaults.set(Array(disabled).sorted(), forKey: Self.disabledSourcesKey)
         }
+        cachedSnapshot = nil
         notifyChange()
     }
 
@@ -204,8 +208,14 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
         }
 
         applyRefreshOutcomes(outcomes, state: state)
+        cachedSnapshot = nil
+        let feeds = catalogFeeds()
+        let merged = await Task.detached(priority: .userInitiated) {
+            Self.mergeCatalogFeeds(feeds)
+        }.value
+        cachedSnapshot = CatalogSnapshot(entries: merged, sourceHealth: sourceHealth())
         notifyChange()
-        return catalogSnapshot()
+        return cachedSnapshot ?? catalogSnapshot()
     }
 
     private func applyRefreshOutcomes(_ outcomes: [SourceRefreshOutcome], state: AppState) {
@@ -239,10 +249,18 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
     }
 
     func catalogSnapshot() -> CatalogSnapshot {
+        if let cachedSnapshot { return cachedSnapshot }
+        let feeds = catalogFeeds()
+        let merged = Self.mergeCatalogFeeds(feeds)
+        let snapshot = CatalogSnapshot(entries: merged, sourceHealth: sourceHealth())
+        cachedSnapshot = snapshot
+        return snapshot
+    }
+
+    private func catalogFeeds() -> [ParsedRepositoryFeed] {
         let state = stateProvider()
         let disabled = disabledSourceIDs()
         var feeds: [ParsedRepositoryFeed] = []
-
         for repo in state.sources {
             let id = repo.id.uuidString
             guard !disabled.contains(id) else { continue }
@@ -255,9 +273,7 @@ final class RepositoryCatalogService: RepositoryCatalogPort, ObservableObject {
                 feeds.append(Self.feedFromStoredRepoSource(repo))
             }
         }
-
-        let merged = Self.mergeCatalogFeeds(feeds)
-        return CatalogSnapshot(entries: merged, sourceHealth: sourceHealth())
+        return feeds
     }
 
     func apps(from source: SourceSummary) async throws -> [RepositoryAppSummary] {

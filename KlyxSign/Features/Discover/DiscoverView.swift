@@ -19,6 +19,8 @@ struct DiscoverView: View {
 
     @State private var selectedCategory: CatalogCategory = .all
     @State private var searchQuery = ""
+    @State private var debouncedSearchQuery = ""
+    @State private var searchDebounceTask: Task<Void, Never>?
     @State private var selectedEntry: CatalogAppEntry?
     @State private var showingSourcesSheet = false
     @State private var showingRawSources = false
@@ -33,7 +35,7 @@ struct DiscoverView: View {
 
     private var filteredEntries: [CatalogAppEntry] {
         snapshot.entries.filter { entry in
-            entry.matches(category: selectedCategory, searchQuery: searchQuery)
+            entry.matches(category: selectedCategory, searchQuery: debouncedSearchQuery)
         }
     }
 
@@ -77,6 +79,17 @@ struct DiscoverView: View {
                     await refreshCatalog()
                 }
             }
+        }
+        .onChange(of: searchQuery) { value in
+            searchDebounceTask?.cancel()
+            searchDebounceTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard !Task.isCancelled else { return }
+                debouncedSearchQuery = value
+            }
+        }
+        .onDisappear {
+            searchDebounceTask?.cancel()
         }
         .sheet(item: $selectedEntry) { entry in
             CatalogAppDetailSheet(
@@ -222,7 +235,7 @@ struct DiscoverView: View {
             ContentUnavailableView {
                 Label("No repository sources yet", systemImage: "globe")
             } description: {
-                Text("Subscribe to AltStore, SideStore, ESign, or Feather JSON feeds. Duplicate bundle IDs merge automatically into one unified card.")
+                Text("Subscribe to compatible JSON catalog feeds. Duplicate bundle IDs merge automatically into one unified card.")
             } actions: {
                 Button("Add Source") { showingSourcesSheet = true }
                     .buttonStyle(.borderedProminent)
@@ -231,7 +244,7 @@ struct DiscoverView: View {
             VStack(spacing: 10) {
                 Label("No repository sources yet", systemImage: "globe")
                     .font(.headline)
-                Text("Subscribe to AltStore, SideStore, ESign, or Feather JSON feeds. Duplicate bundle IDs merge automatically into one unified card.")
+                Text("Subscribe to compatible JSON catalog feeds. Duplicate bundle IDs merge automatically into one unified card.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -269,7 +282,7 @@ struct DiscoverView: View {
                 } header: {
                     Text("Add a source")
                 } footer: {
-                    Text("Supports AltStore, SideStore, Feather, and ESign JSON feeds. Unreachable or malformed feeds are isolated per source.")
+                    Text("Compatible JSON feeds are isolated per source when unreachable or malformed.")
                 }
 
                 let healthItems = deps.repository.sourceHealth()

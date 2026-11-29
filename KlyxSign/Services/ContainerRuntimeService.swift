@@ -139,18 +139,16 @@ final class ContainerRuntimeService: ContainerRuntimePort {
 
     // MARK: - Import & In-Place Guest Refresh
 
-    func importIPA(from picked: URL) async throws -> URL {
-        let scoped = picked.startAccessingSecurityScopedResource()
-        defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
-
-        let destination = inbox.appendingPathComponent(UUID().uuidString + "-" + picked.lastPathComponent)
-        let fm = FileManager.default
+    func stageIncomingFile(from picked: URL) throws -> URL {
         do {
-            try fm.copyItem(at: picked, to: destination)
+            return try SecurityScopedInboxCopy.copy(from: picked, into: inbox)
         } catch {
             throw ContainerError.importFailed(error.localizedDescription)
         }
-        return destination
+    }
+
+    func importIPA(from picked: URL) async throws -> URL {
+        try stageIncomingFile(from: picked)
     }
 
     /// Installs an IPA as a container guest and caches its unmodified original IPA

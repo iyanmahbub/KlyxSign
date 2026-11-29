@@ -247,12 +247,8 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
         suppliedIPA: URL?
     ) throws -> StagedOriginal {
         if let suppliedIPA {
-            let scoped = suppliedIPA.startAccessingSecurityScopedResource()
-            defer { if scoped { suppliedIPA.stopAccessingSecurityScopedResource() } }
             let tempDir = KlyxPaths.work.appendingPathComponent("supplied-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-            let localCopy = tempDir.appendingPathComponent(suppliedIPA.lastPathComponent)
-            try FileManager.default.copyItem(at: suppliedIPA, to: localCopy)
+            let localCopy = try SecurityScopedInboxCopy.copy(from: suppliedIPA, into: tempDir)
             return StagedOriginal(url: localCopy, suppliedCopy: localCopy, temporaryDirectory: tempDir)
         }
 
