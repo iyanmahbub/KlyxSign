@@ -134,14 +134,14 @@ public enum KlyxAccentPreset: String, CaseIterable, Codable, Hashable, Sendable,
     }
 
     /// sRGB components in 0...1, parsed from `hex` at compile-known sites.
-    /// Keeping the tuple here means no consumer re-parses strings at runtime.
-    public var rgb: (Double, Double, Double) {
+    /// Keeping a dedicated struct here means no consumer re-parses strings at runtime.
+    public var rgb: KlyxRGB {
         let raw = hex.dropFirst()
         var value: UInt64 = 0
         Scanner(string: String(raw)).scanHexInt64(&value)
-        return (Double((value >> 16) & 0xFF) / 255.0,
-                Double((value >> 8) & 0xFF) / 255.0,
-                Double(value & 0xFF) / 255.0)
+        return KlyxRGB(red: Double((value >> 16) & 0xFF) / 255.0,
+                       green: Double((value >> 8) & 0xFF) / 255.0,
+                       blue: Double(value & 0xFF) / 255.0)
     }
 
     public static let brandDefault: KlyxAccentPreset = .klyxCrimson
@@ -237,5 +237,18 @@ public struct KlyxAppearancePreferences: Codable, Equatable, Sendable {
         var copy = order
         copy.swapAt(index, target)
         return copy
+    }
+}
+
+/// sRGB components of a `KlyxAccentPreset` in 0...1.
+public struct KlyxRGB: Hashable, Sendable {
+    public let red: Double
+    public let green: Double
+    public let blue: Double
+
+    public init(red: Double, green: Double, blue: Double) {
+        self.red = red
+        self.green = green
+        self.blue = blue
     }
 }

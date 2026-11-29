@@ -260,7 +260,6 @@ final class JobPipelineCenter: ObservableObject, PipelineProgressPort {
     }
 }
 
-
 // MARK: - String helpers
 
 private enum StringMarker {

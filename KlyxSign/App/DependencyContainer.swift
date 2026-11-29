@@ -168,13 +168,11 @@ final class DependencyContainer: ObservableObject {
         let resolvedRepository = repository ?? RepositoryCatalogService()
         self.repository = resolvedRepository
 
-        let resolvedCertificates = certificates ?? CertificateService(trustPort: resolvedTrust)
-        self.certificates = resolvedCertificates
-
-        let resolvedAppleAccount = appleAccount ?? AppleAccountEnrollmentService()
-        self.appleAccount = resolvedAppleAccount
-        self.credentialHandoff = credentialHandoff ?? CredentialHandoffService()
-        AppState.shared.appleAccountPort = resolvedAppleAccount
+        applyIdentityServices(certificates: certificates,
+                              appleAccount: appleAccount,
+                              credentialHandoff: credentialHandoff,
+                              anisetteSource: anisetteSource,
+                              trust: resolvedTrust)
 
         self.library = library ?? LibraryService(
             keptOriginals: concreteOriginals,
@@ -192,10 +190,6 @@ final class DependencyContainer: ObservableObject {
             preflight: resolvedPreflight,
             rulesProvider: { rulesPort.rules })
         self.springBoardInstall = springBoardInstall ?? SpringBoardInstallService.shared
-
-        let resolvedAnisette = anisetteSource ?? AnisetteSourceService()
-        self.anisetteSource = resolvedAnisette
-        AppState.shared.anisetteSourcePort = resolvedAnisette
 
         let resolvedDevicePairing = devicePairing ?? DevicePairingService(
             address: { AppState.shared.settings.tunnelAddress }
@@ -243,9 +237,30 @@ final class DependencyContainer: ObservableObject {
             clipboard: self.clipboard,
             sourceRules: self.sourceRules
         )
-        if let certService = resolvedCertificates as? CertificateService {
+        if let certService = self.certificates as? CertificateService {
             certService.onChange = { [weak self] in self?.objectWillChange.send() }
         }
+    }
+
+
+    /// Identity-facing adapters wired together (certificates, Apple Account,
+    /// Anisette). Split out of `init` to stay under the function-body ceiling.
+    private func applyIdentityServices(certificates: CertificatePort?,
+                                       appleAccount: AppleAccountPort?,
+                                       credentialHandoff: CredentialHandoffPort?,
+                                       anisetteSource: AnisetteSourcePort?,
+                                       trust: CertificateTrustPort) {
+        let resolvedCertificates = certificates ?? CertificateService(trustPort: trust)
+        self.certificates = resolvedCertificates
+
+        let resolvedAppleAccount = appleAccount ?? AppleAccountEnrollmentService()
+        self.appleAccount = resolvedAppleAccount
+        self.credentialHandoff = credentialHandoff ?? CredentialHandoffService()
+        AppState.shared.appleAccountPort = resolvedAppleAccount
+
+        let resolvedAnisette = anisetteSource ?? AnisetteSourceService()
+        self.anisetteSource = resolvedAnisette
+        AppState.shared.anisetteSourcePort = resolvedAnisette
     }
 
     // swiftlint:disable:next function_parameter_count

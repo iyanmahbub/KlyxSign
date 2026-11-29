@@ -66,7 +66,6 @@ extension OCSPDERCodec {
         return derTLV(tag: 0x30, value: statusTLV)
     }
 
-    // swiftlint:disable function_parameter_count
     /// Synthetic BasicOCSPResponse wrapper for tests and fixtures. Optionally
     /// carries RevokedInfo.revocationReason, SingleResponse.nextUpdate, and a
     /// responseExtensions nonce echo — the three RFC 6960 details the parser
@@ -126,7 +125,6 @@ extension OCSPDERCodec {
         let statusTLV = derTLV(tag: 0x0A, value: Data([0x00]))
         return derTLV(tag: 0x30, value: statusTLV + derTLV(tag: 0xA0, value: responseBytesSeq))
     }
-    // swiftlint:enable function_parameter_count
 
     nonisolated static func canonicalIntegerBytes(_ bytes: Data) -> Data {
         var slice = bytes[...]

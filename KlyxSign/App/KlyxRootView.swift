@@ -317,7 +317,7 @@ struct KlyxRootView: View {
             }
             return
         }
-        if (lowered.hasPrefix("https://") || lowered.hasPrefix("http://")),
+        if lowered.hasPrefix("https://") || lowered.hasPrefix("http://"),
            lowered.hasSuffix(".ipa") || lowered.hasSuffix(".tipa") {
             let encoded = code.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? code
             if let url = URL(string: "klyxsign://install?url=\(encoded)") {
