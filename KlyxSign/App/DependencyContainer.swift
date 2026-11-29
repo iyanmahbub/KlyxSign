@@ -174,31 +174,23 @@ final class DependencyContainer: ObservableObject {
                               anisetteSource: anisetteSource,
                               trust: resolvedTrust)
 
-        self.library = library ?? LibraryService(
-            keptOriginals: concreteOriginals,
-            trustPort: resolvedTrust,
-            crashGuard: resolvedCrashGuard
-        )
+        self.library = library ?? makeLibrary(keptOriginals: concreteOriginals,
+                                               trust: resolvedTrust,
+                                               crashGuard: resolvedCrashGuard)
         let resolvedDocumentPicker = documentPicker ?? DocumentPickerService()
         self.documentPicker = resolvedDocumentPicker
         self.screens = screens ?? ScreenFactory(documentPicker: resolvedDocumentPicker)
         self.lens = lens ?? ProfileLensService()
         let resolvedPreflight = ipaPreflight ?? IPAPreflightService()
         self.ipaPreflight = resolvedPreflight
-        let rulesPort = self.signingRules
-        self.installRouting = installRouting ?? SmartInstallRoutingService(
-            preflight: resolvedPreflight,
-            rulesProvider: { rulesPort.rules })
+        self.installRouting = installRouting ?? makeInstallRouting(preflight: resolvedPreflight)
         self.springBoardInstall = springBoardInstall ?? SpringBoardInstallService.shared
 
         let resolvedDevicePairing = devicePairing ?? DevicePairingService(
             address: { AppState.shared.settings.tunnelAddress }
         )
         self.devicePairing = resolvedDevicePairing
-        let resolvedDeviceInstall = deviceInstall ?? DeviceInstallService(
-            address: { AppState.shared.settings.tunnelAddress },
-            tunnelProbe: { address in await resolvedDevicePairing.probeTunnel(address: address) }
-        )
+        let resolvedDeviceInstall = deviceInstall ?? makeDeviceInstall(pairing: resolvedDevicePairing)
         self.deviceInstall = resolvedDeviceInstall
         self.deliveryRecovery = deliveryRecovery ?? DeliveryRecoveryService.shared
 
@@ -240,6 +232,28 @@ final class DependencyContainer: ObservableObject {
         if let certService = self.certificates as? CertificateService {
             certService.onChange = { [weak self] in self?.objectWillChange.send() }
         }
+    }
+
+    /// Library adapter. Split out of `init` to stay under the function-body ceiling.
+    private func makeLibrary(keptOriginals: KeptOriginalsPort,
+                             trust: CertificateTrustPort,
+                             crashGuard: TweakCrashGuardPort) -> LibraryPort {
+        LibraryService(keptOriginals: keptOriginals,
+                       trustPort: trust,
+                       crashGuard: crashGuard)
+    }
+
+    /// Install-routing adapter wired to the signing-rules port.
+    private func makeInstallRouting(preflight: IPAPreflightPort) -> InstallRoutingPort {
+        let rulesPort = self.signingRules
+        return SmartInstallRoutingService(preflight: preflight,
+                                          rulesProvider: { rulesPort.rules })
+    }
+
+    /// Device-install adapter over the pairing probe.
+    private func makeDeviceInstall(pairing: DevicePairingPort) -> DeviceInstallPort {
+        DeviceInstallService(address: { AppState.shared.settings.tunnelAddress },
+                             tunnelProbe: { address in await pairing.probeTunnel(address: address) })
     }
 
     /// Identity-facing adapters wired together (certificates, Apple Account,
