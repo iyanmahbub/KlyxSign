@@ -26,12 +26,20 @@ struct ParsedX509Certificate: Equatable, Sendable {
     let spkiKeyBytes: Data
     let notBefore: Date
     let notAfter: Date
+    /// First declared OCSP responder (AIA), for display and single-URL callers.
     let ocspResponderURL: URL?
+    /// Every declared OCSP responder, in AIA order; verification tries them in turn.
+    let ocspResponderURLs: [URL]
 }
 
 struct BuiltOCSPRequest: Equatable, Sendable {
     let derBytes: Data
+    /// Primary responder (first candidate).
     let responderURL: URL
+    /// Every responder to try, in order: AIA URLs then (when allowed) Apple's fallback.
+    let responderURLs: [URL]
+    /// The nonce the request carries, when one was embedded.
+    let nonce: Data?
     let certID: OCSPCertID
 }
 
@@ -72,6 +80,8 @@ enum OCSPDERCodec {
     static let aiaExtensionOID = Data([0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x01])
     static let ocspAccessMethodOID = Data([0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01])
     static let basicOCSPResponseOID = Data([0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01, 0x01])
+    /// id-pkix-ocsp-nonce (1.3.6.1.5.5.7.48.1.2).
+    static let ocspNonceOIDBytes = Data([0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01, 0x02])
     static let appleFallbackOCSPURL = "http://ocsp.apple.com/ocsp03-wwdrg3"
 
     // MARK: - Public Certificate Extraction (Private-Key Safe)
@@ -170,10 +180,10 @@ enum OCSPDERCodec {
         let (notBefore, notAfter) = try parseValidity(validity.value)
         let spkiKeyBytes = try parseSPKIBitString(spki.value)
 
-        var responderURL: URL?
+        var responderURLs: [URL] = []
         while let extra = tbs.nextItem() {
             if extra.tag == 0xA3 {
-                responderURL = extractOCSPURL(fromExtensionsWrapper: extra.value)
+                responderURLs.append(contentsOf: extractOCSPURLs(fromExtensionsWrapper: extra.value))
             }
         }
 
@@ -185,7 +195,8 @@ enum OCSPDERCodec {
             spkiKeyBytes: spkiKeyBytes,
             notBefore: notBefore,
             notAfter: notAfter,
-            ocspResponderURL: responderURL
+            ocspResponderURL: responderURLs.first,
+            ocspResponderURLs: responderURLs
         )
     }
 
@@ -218,19 +229,25 @@ enum OCSPDERCodec {
 
     nonisolated static func buildRequest(leafDER: Data,
                                          issuerDER: Data,
-                                         allowAppleDefaultURL: Bool = false) throws -> BuiltOCSPRequest {
+                                         allowAppleDefaultURL: Bool = false,
+                                         nonce: Data? = nil) throws -> BuiltOCSPRequest {
         let leaf = try parseCertificate(leafDER)
         let issuer = try parseCertificate(issuerDER)
         guard leaf.issuerTLV == issuer.subjectTLV else {
             throw OCSPCodecError.issuerMismatch
         }
-        let responderURL: URL
-        if let explicitURL = leaf.ocspResponderURL {
-            responderURL = explicitURL
-        } else if allowAppleDefaultURL, let fallback = URL(string: appleFallbackOCSPURL) {
-            responderURL = fallback
-        } else {
-            throw OCSPCodecError.missingResponderURL
+        var responderURLs = leaf.ocspResponderURLs
+        if responderURLs.isEmpty {
+            if allowAppleDefaultURL, let fallback = URL(string: appleFallbackOCSPURL) {
+                responderURLs = [fallback]
+            } else {
+                throw OCSPCodecError.missingResponderURL
+            }
+        } else if allowAppleDefaultURL, let fallback = URL(string: appleFallbackOCSPURL),
+                  !responderURLs.contains(fallback) {
+            // Try-next failover: the Apple default answers for Apple chains even
+            // when an AIA-listed responder is down or refuses the request.
+            responderURLs.append(fallback)
         }
 
         let nameHash = Data(Insecure.SHA1.hash(data: issuer.subjectTLV))
@@ -244,7 +261,12 @@ enum OCSPDERCodec {
         let certIDSeq = derTLV(tag: 0x30, value: certIDBody)
         let singleRequest = derTLV(tag: 0x30, value: certIDSeq)
         let requestList = derTLV(tag: 0x30, value: singleRequest)
-        let tbsRequest = derTLV(tag: 0x30, value: requestList)
+        var tbsBody = requestList
+        if let nonce {
+            // TBSRequest.requestExtensions [2] EXPLICIT Extensions OPTIONAL
+            tbsBody += derTLV(tag: 0xA2, value: nonceExtensionsTLV(nonce: nonce))
+        }
+        let tbsRequest = derTLV(tag: 0x30, value: tbsBody)
         let outerRequest = derTLV(tag: 0x30, value: tbsRequest)
 
         let certID = OCSPCertID(
@@ -253,145 +275,19 @@ enum OCSPDERCodec {
             serialBytes: leaf.serialBytes,
             serialTLV: leaf.serialTLV
         )
-        return BuiltOCSPRequest(derBytes: outerRequest, responderURL: responderURL, certID: certID)
+        return BuiltOCSPRequest(
+            derBytes: outerRequest,
+            responderURL: responderURLs[0],
+            responderURLs: responderURLs,
+            nonce: nonce,
+            certID: certID
+        )
     }
 
-    nonisolated static func parseResponse(_ data: Data,
-                                          expectedCertID: OCSPCertID? = nil) -> OCSPCertificateStatus {
-        var root = DERCursor(data: data)
-        guard let outerSeq = root.nextItem(), outerSeq.tag == 0x30 else {
-            return .unknown(diagnostic: "Malformed OCSP DER response.")
-        }
-        var respCursor = DERCursor(data: outerSeq.value)
-        guard let statusItem = respCursor.nextItem(),
-              statusItem.tag == 0x0A,
-              let statusCode = statusItem.value.first else {
-            return .unknown(diagnostic: "Malformed OCSP response status.")
-        }
-        guard statusCode == 0 else {
-            return .unknown(diagnostic: responderStatusDiagnostic(statusCode))
-        }
-        guard let responseBytesWrapper = respCursor.nextItem(), responseBytesWrapper.tag == 0xA0 else {
-            return .unknown(diagnostic: "OCSP response omitted responseBytes.")
-        }
-        var rbOuter = DERCursor(data: responseBytesWrapper.value)
-        guard let rbSeq = rbOuter.nextItem(), rbSeq.tag == 0x30 else {
-            return .unknown(diagnostic: "Malformed OCSP responseBytes sequence.")
-        }
-        var rbCursor = DERCursor(data: rbSeq.value)
-        guard let responseType = rbCursor.nextItem(),
-              responseType.tag == 0x06,
-              responseType.value == basicOCSPResponseOID,
-              let basicOctets = rbCursor.nextItem(),
-              basicOctets.tag == 0x04 else {
-            return .unknown(diagnostic: "Unsupported OCSP response type.")
-        }
-        return parseBasicResponse(basicOctets.value, expectedCertID: expectedCertID)
-    }
-
-    // MARK: - Private ASN.1 DER Helpers
-
-    nonisolated private static func parseBasicResponse(_ data: Data,
-                                                       expectedCertID: OCSPCertID?) -> OCSPCertificateStatus {
-        var basicOuter = DERCursor(data: data)
-        guard let basicSeq = basicOuter.nextItem(), basicSeq.tag == 0x30 else {
-            return .unknown(diagnostic: "Malformed BasicOCSPResponse.")
-        }
-        var basicCursor = DERCursor(data: basicSeq.value)
-        guard let tbsData = basicCursor.nextItem(), tbsData.tag == 0x30 else {
-            return .unknown(diagnostic: "Malformed OCSP ResponseData.")
-        }
-        var tbs = DERCursor(data: tbsData.value)
-        guard var field = tbs.nextItem() else {
-            return .unknown(diagnostic: "Empty OCSP ResponseData.")
-        }
-        if field.tag == 0xA0 {
-            guard let nextField = tbs.nextItem() else {
-                return .unknown(diagnostic: "Truncated OCSP ResponseData.")
-            }
-            field = nextField
-        }
-        guard field.tag == 0xA1 || field.tag == 0xA2,
-              let producedAtItem = tbs.nextItem(),
-              producedAtItem.tag == 0x18 || producedAtItem.tag == 0x17,
-              let responsesSeq = tbs.nextItem(),
-              responsesSeq.tag == 0x30 else {
-            return .unknown(diagnostic: "Malformed OCSP ResponseData fields.")
-        }
-
-        var responses = DERCursor(data: responsesSeq.value)
-        var sawAnySingle = false
-        while let single = responses.nextItem() {
-            guard single.tag == 0x30 else {
-                return .unknown(diagnostic: "Malformed OCSP SingleResponse.")
-            }
-            sawAnySingle = true
-            var singleCursor = DERCursor(data: single.value)
-            guard let certIDItem = singleCursor.nextItem(), certIDItem.tag == 0x30,
-                  let statusItem = singleCursor.nextItem() else {
-                return .unknown(diagnostic: "Truncated OCSP SingleResponse.")
-            }
-            if let expectedCertID, !certIDMatches(certIDItem.value, expected: expectedCertID) {
-                continue
-            }
-            return decodeCertStatus(statusItem)
-        }
-        if sawAnySingle && expectedCertID != nil {
-            return .unknown(diagnostic: "OCSP response CertID did not match the queried certificate.")
-        }
-        return .unknown(diagnostic: "OCSP response contained no certificate status entries.")
-    }
-
-    nonisolated private static func certIDMatches(_ certIDContent: Data, expected: OCSPCertID) -> Bool {
-        var cursor = DERCursor(data: certIDContent)
-        guard let algSeq = cursor.nextItem(), algSeq.tag == 0x30,
-              let nameHash = cursor.nextItem(), nameHash.tag == 0x04,
-              let keyHash = cursor.nextItem(), keyHash.tag == 0x04,
-              let serial = cursor.nextItem(), serial.tag == 0x02 else {
-            return false
-        }
-        guard canonicalIntegerBytes(serial.value) == expected.serialBytes else {
-            return false
-        }
-        var algCursor = DERCursor(data: algSeq.value)
-        if let algOID = algCursor.nextItem(), algOID.tag == 0x06, algOID.value == sha1OIDBytes {
-            return nameHash.value == expected.issuerNameHash && keyHash.value == expected.issuerKeyHash
-        }
-        return true
-    }
-
-    nonisolated private static func decodeCertStatus(_ statusItem: DERItem) -> OCSPCertificateStatus {
-        switch statusItem.tag {
-        case 0x80:
-            return .valid
-        case 0xA1:
-            var revCursor = DERCursor(data: statusItem.value)
-            if let timeItem = revCursor.nextItem(),
-               let parsedDate = parseASN1Time(tag: timeItem.tag, bytes: timeItem.value) {
-                return .revoked(reason: parsedDate)
-            }
-            return .revoked(reason: nil)
-        case 0x82, 0xA2:
-            return .unknown(diagnostic: "OCSP responder reported unknown status for this certificate.")
-        default:
-            return .unknown(diagnostic: "Unrecognized OCSP CertStatus tag.")
-        }
-    }
-
-    nonisolated private static func responderStatusDiagnostic(_ code: UInt8) -> String {
-        switch code {
-        case 1: return "OCSP responder rejected malformed request (malformedRequest, status 1)."
-        case 2: return "OCSP responder reported internal error (internalError, status 2)."
-        case 3: return "OCSP responder busy — try again shortly (tryLater, status 3)."
-        case 5: return "OCSP responder requires signed request (sigRequired, status 5)."
-        case 6: return "OCSP responder unauthorized for this certificate (unauthorized, status 6)."
-        default: return "OCSP responder returned status \(code)."
-        }
-    }
-
-    nonisolated private static func extractOCSPURL(fromExtensionsWrapper wrapperValue: Data) -> URL? {
+    nonisolated private static func extractOCSPURLs(fromExtensionsWrapper wrapperValue: Data) -> [URL] {
+        var found: [URL] = []
         var wrapper = DERCursor(data: wrapperValue)
-        guard let extsSeq = wrapper.nextItem(), extsSeq.tag == 0x30 else { return nil }
+        guard let extsSeq = wrapper.nextItem(), extsSeq.tag == 0x30 else { return found }
         var exts = DERCursor(data: extsSeq.value)
         while let extItem = exts.nextItem() {
             guard extItem.tag == 0x30 else { continue }
@@ -418,12 +314,13 @@ enum OCSPDERCodec {
                    let scheme = comps.scheme?.lowercased(),
                    ["http", "https"].contains(scheme),
                    let host = comps.host, !host.isEmpty,
-                   let validURL = comps.url {
-                    return validURL
+                   let validURL = comps.url,
+                   !found.contains(validURL) {
+                    found.append(validURL)
                 }
             }
         }
-        return nil
+        return found
     }
 
     nonisolated private static func parseValidity(_ content: Data) throws -> (Date, Date) {

@@ -7,136 +7,22 @@
 //  caches recent verdicts briefly so the Certificates tab opens instantaneously,
 //  and syncs revocation outcomes back into `AppState` without leaking private keys.
 //
+//  Hardened verification (all tested offline through the injectable transport):
+//    * every request carries an id-pkix-ocsp-nonce; an echoed mismatch is
+//      rejected as a possible replay, an omitted echo is recorded but accepted;
+//    * responders are tried in turn (AIA order, then Apple's default for Apple
+//      chains) and the first definitive verdict wins;
+//    * cached verdicts are keyed to the leaf's material fingerprint, never
+//      served past the responder's nextUpdate, and a revoked verdict is sticky
+//      — revocation is monotonic and must not soften because a timer elapsed.
+//
 //  All TTL cache mutations, X.509 DER parsing, and OCSP network I/O are isolated
 //  inside `actor OCSPVerificationActor` so `@MainActor` handles UI publishing only.
 //
 
+import CryptoKit
 import Foundation
 import KlyxShared
-
-actor OCSPVerificationActor {
-    private var cache: [String: CertificateTrustSnapshot] = [:]
-    private let transport: OCSPChecker.OCSPTransport
-    private let cacheTTL: TimeInterval
-    private let timeoutInterval: TimeInterval
-
-    init(transport: @escaping OCSPChecker.OCSPTransport,
-         cacheTTL: TimeInterval,
-         timeoutInterval: TimeInterval) {
-        self.transport = transport
-        self.cacheTTL = cacheTTL
-        self.timeoutInterval = timeoutInterval
-    }
-
-    func cachedSnapshot(for certificateID: String,
-                        expires: Date,
-                        now: Date) -> CertificateTrustSnapshot? {
-        guard let cached = cache[certificateID],
-              let checkedAt = cached.checkedAt,
-              now.timeIntervalSince(checkedAt) < cacheTTL else {
-            return nil
-        }
-        if expires <= now, case .valid = cached.status {
-            let expiredSnapshot = CertificateTrustSnapshot(
-                certificateID: certificateID,
-                status: .expired,
-                responderURL: cached.responderURL,
-                checkedAt: now
-            )
-            cache[certificateID] = expiredSnapshot
-            return expiredSnapshot
-        }
-        return cached
-    }
-
-    func recordSnapshot(_ snapshot: CertificateTrustSnapshot) {
-        cache[snapshot.certificateID] = snapshot
-    }
-
-    func verifyAndRecord(certificateID: String,
-                         material: OCSPP12Material,
-                         expiresAt: Date,
-                         now: Date) async -> CertificateTrustSnapshot {
-        let outcome = await verifyCertificate(
-            leafDER: material.leafDER,
-            candidateChain: material.chainDERs,
-            expiresAtOverride: expiresAt,
-            now: now
-        )
-        let snapshot = CertificateTrustSnapshot(
-            certificateID: certificateID,
-            status: outcome.status,
-            responderURL: outcome.responderURL,
-            checkedAt: now
-        )
-        cache[certificateID] = snapshot
-        return snapshot
-    }
-
-    func verifyCertificate(
-        leafDER: Data,
-        candidateChain: [Data] = [],
-        expiresAtOverride: Date? = nil,
-        now currentNow: Date
-    ) async -> (status: OCSPCertificateStatus, responderURL: String?) {
-        let parsedLeaf: ParsedX509Certificate
-        do {
-            parsedLeaf = try OCSPDERCodec.parseCertificate(leafDER)
-        } catch {
-            return (.unknown(diagnostic: error.localizedDescription), nil)
-        }
-
-        let effectiveExpiry = [parsedLeaf.notAfter, expiresAtOverride].compactMap { $0 }.min() ?? parsedLeaf.notAfter
-        if effectiveExpiry <= currentNow {
-            return (.expired, parsedLeaf.ocspResponderURL?.absoluteString)
-        }
-
-        guard let resolvedIssuer = OCSPDERCodec.resolveIssuerDER(
-            forLeaf: leafDER,
-            parsedLeaf: parsedLeaf,
-            candidateChain: candidateChain
-        ) else {
-            return (.unknown(diagnostic: OCSPCodecError.missingIssuerCertificate.localizedDescription), nil)
-        }
-
-        let builtRequest: BuiltOCSPRequest
-        do {
-            builtRequest = try OCSPDERCodec.buildRequest(
-                leafDER: leafDER,
-                issuerDER: resolvedIssuer.issuerDER,
-                allowAppleDefaultURL: resolvedIssuer.fromAppleChain
-            )
-        } catch {
-            return (.unknown(diagnostic: error.localizedDescription), nil)
-        }
-
-        var httpRequest = URLRequest(url: builtRequest.responderURL, timeoutInterval: timeoutInterval)
-        httpRequest.httpMethod = "POST"
-        httpRequest.httpBody = builtRequest.derBytes
-        httpRequest.setValue("application/ocsp-request", forHTTPHeaderField: "Content-Type")
-        httpRequest.setValue("application/ocsp-response", forHTTPHeaderField: "Accept")
-
-        do {
-            let (responseData, statusCode) = try await transport(httpRequest)
-            guard (200..<300).contains(statusCode) else {
-                return (
-                    .unknown(diagnostic: "OCSP responder returned HTTP \(statusCode)."),
-                    builtRequest.responderURL.absoluteString
-                )
-            }
-            let parsedStatus = OCSPDERCodec.parseResponse(
-                responseData,
-                expectedCertID: builtRequest.certID
-            )
-            return (parsedStatus, builtRequest.responderURL.absoluteString)
-        } catch {
-            return (
-                .unknown(diagnostic: OCSPChecker.describeTransportError(error)),
-                builtRequest.responderURL.absoluteString
-            )
-        }
-    }
-}
 
 @MainActor
 final class OCSPChecker: CertificateTrustPort, ObservableObject {
@@ -156,17 +42,20 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
     private let verifier: OCSPVerificationActor
     private let cacheTTL: TimeInterval
     private let now: () -> Date
+    private let nonceProvider: () -> Data
 
     init(stateProvider: @escaping () -> AppState = { AppState.shared },
          materialLoader: ((StoredCertificate, AppState) throws -> OCSPP12Material)? = nil,
          transport: OCSPTransport? = nil,
          cacheTTL: TimeInterval = OCSPChecker.defaultCacheTTL,
          timeoutInterval: TimeInterval = OCSPChecker.defaultTimeout,
+         nonceProvider: @escaping () -> Data = { OCSPVerificationActor.makeNonce() },
          now: @escaping () -> Date = Date.init) {
         self.stateProvider = stateProvider
         self.materialLoader = materialLoader
         self.cacheTTL = cacheTTL
         self.now = now
+        self.nonceProvider = nonceProvider
         self.verifier = OCSPVerificationActor(
             transport: transport ?? Self.makeLiveTransport(timeoutInterval: timeoutInterval),
             cacheTTL: cacheTTL,
@@ -216,19 +105,13 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
             return .unknown(diagnostic: "Certificate record not found.")
         }
 
-        if !forceRefresh,
-           let cached = await verifier.cachedSnapshot(for: certificateID, expires: stored.expires, now: currentNow) {
-            uiCache[certificateID] = cached
-            return cached.status
-        }
-
         isChecking = true
         defer {
             isChecking = false
             notifyChange()
         }
 
-        let snapshot = await evaluateAndCache(stored, state: state, currentNow: currentNow)
+        let snapshot = await evaluateAndCache(stored, state: state, currentNow: currentNow, forceRefresh: forceRefresh)
         uiCache[certificateID] = snapshot
         mirrorToStoredCertificate(id: stored.id, status: snapshot.status, checkedAt: currentNow)
         return snapshot.status
@@ -248,13 +131,7 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
         for cert in certs {
             let idString = cert.id.uuidString
             let currentNow = now()
-            if !forceRefresh,
-               let cached = await verifier.cachedSnapshot(for: idString, expires: cert.expires, now: currentNow) {
-                uiCache[idString] = cached
-                results[idString] = cached.status
-                continue
-            }
-            let snapshot = await evaluateAndCache(cert, state: stateProvider(), currentNow: currentNow)
+            let snapshot = await evaluateAndCache(cert, state: stateProvider(), currentNow: currentNow, forceRefresh: forceRefresh)
             uiCache[idString] = snapshot
             mirrorToStoredCertificate(id: cert.id, status: snapshot.status, checkedAt: currentNow)
             results[idString] = snapshot.status
@@ -270,12 +147,13 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
 
     func verifyCertificate(leafDER: Data,
                            candidateChain: [Data] = [],
-                           expiresAtOverride: Date? = nil) async -> (status: OCSPCertificateStatus, responderURL: String?) {
+                           expiresAtOverride: Date? = nil) async -> OCSPVerificationOutcome {
         await verifier.verifyCertificate(
             leafDER: leafDER,
             candidateChain: candidateChain,
             expiresAtOverride: expiresAtOverride,
-            now: now()
+            now: now(),
+            nonce: nonceProvider()
         )
     }
 
@@ -283,11 +161,12 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
 
     private func evaluateAndCache(_ cert: StoredCertificate,
                                   state: AppState,
-                                  currentNow: Date) async -> CertificateTrustSnapshot {
+                                  currentNow: Date,
+                                  forceRefresh: Bool) async -> CertificateTrustSnapshot {
         let certID = cert.id.uuidString
         if cert.expires <= currentNow {
             let status: OCSPCertificateStatus = cert.ocsp == .revoked
-                ? .revoked(reason: cert.revokedAt)
+                ? .revoked(reason: cert.revokedAt, crlReason: nil)
                 : .expired
             let snapshot = CertificateTrustSnapshot(
                 certificateID: certID,
@@ -299,6 +178,8 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
             return snapshot
         }
 
+        // Material first: the cache key includes its fingerprint, so a
+        // re-imported or renewed certificate can never inherit a stale verdict.
         let material: OCSPP12Material
         do {
             if let materialLoader {
@@ -317,18 +198,30 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
             return snapshot
         }
 
+        let fingerprint = Self.materialFingerprint(of: material)
+        if !forceRefresh,
+           let cached = await verifier.cachedSnapshot(
+               for: certID,
+               expires: cert.expires,
+               now: currentNow,
+               materialFingerprint: fingerprint
+           ) {
+            return cached
+        }
+
         return await verifier.verifyAndRecord(
             certificateID: certID,
             material: material,
             expiresAt: cert.expires,
-            now: currentNow
+            now: currentNow,
+            materialFingerprint: fingerprint
         )
     }
 
     private func seededSnapshot(from stored: StoredCertificate, now currentNow: Date) -> CertificateTrustSnapshot {
         let status: OCSPCertificateStatus
         if stored.ocsp == .revoked {
-            status = .revoked(reason: stored.revokedAt)
+            status = .revoked(reason: stored.revokedAt, crlReason: nil)
         } else if stored.expires <= currentNow {
             status = .expired
         } else if stored.ocsp == .good,
@@ -353,7 +246,7 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
         case .valid:
             state.certificates[idx].ocsp = .good
             state.certificates[idx].revokedAt = nil
-        case .revoked(let revokedDate):
+        case .revoked(let revokedDate, _):
             state.certificates[idx].ocsp = .revoked
             state.certificates[idx].revokedAt = revokedDate
         case .expired, .unknown:
@@ -366,6 +259,13 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
     private func notifyChange() {
         objectWillChange.send()
         onChange?()
+    }
+
+    /// SHA-256 of the public leaf DER — the cache identity of the material.
+    /// Re-imported or renewed certificates hash differently, so a stale verdict
+    /// can never be served for changed material.
+    nonisolated static func materialFingerprint(of material: OCSPP12Material) -> String {
+        SHA256.hash(data: material.leafDER).map { String(format: "%02x", $0) }.joined()
     }
 
     private static func loadPublicMaterial(for cert: StoredCertificate, state: AppState) throws -> OCSPP12Material {
