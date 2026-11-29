@@ -238,8 +238,8 @@ final class DependencyContainer: ObservableObject {
     /// Guest-container runtime adapter. Split out of `init` to stay under the
     /// function-body ceiling.
     private static func makeContainers(safeMode: SafeModeGuard,
-                                crashGuard: TweakCrashGuardPort,
-                                originals: KeptOriginalsStore) -> ContainerRuntimePort {
+                                       crashGuard: TweakCrashGuardPort,
+                                       originals: KeptOriginalsStore) -> ContainerRuntimePort {
         ContainerRuntimeService(safeMode: safeMode,
                                 crashGuard: crashGuard,
                                 keptOriginals: originals)
@@ -247,8 +247,8 @@ final class DependencyContainer: ObservableObject {
 
     /// Library adapter. Split out of `init` to stay under the function-body ceiling.
     private static func makeLibrary(keptOriginals: KeptOriginalsStore,
-                             trust: CertificateTrustPort,
-                             crashGuard: TweakCrashGuardPort) -> LibraryPort {
+                                    trust: CertificateTrustPort,
+                                    crashGuard: TweakCrashGuardPort) -> LibraryPort {
         LibraryService(keptOriginals: keptOriginals,
                        trustPort: trust,
                        crashGuard: crashGuard)
@@ -256,7 +256,7 @@ final class DependencyContainer: ObservableObject {
 
     /// Install-routing adapter wired to the signing-rules port.
     private static func makeInstallRouting(preflight: IPAPreflightPort,
-                                       rules: SigningRulesPort) -> InstallRoutingPort {
+                                           rules: SigningRulesPort) -> InstallRoutingPort {
         SmartInstallRoutingService(preflight: preflight,
                                    rulesProvider: { rules.rules })
     }
@@ -279,10 +279,10 @@ final class DependencyContainer: ObservableObject {
     /// Identity-facing adapters wired together (certificates, Apple Account,
     /// Anisette). Split out of `init` to stay under the function-body ceiling.
     private static func makeIdentityAdapters(certificates: CertificatePort?,
-                                      appleAccount: AppleAccountPort?,
-                                      credentialHandoff: CredentialHandoffPort?,
-                                      anisetteSource: AnisetteSourcePort?,
-                                      trust: CertificateTrustPort) -> IdentityAdapters {
+                                             appleAccount: AppleAccountPort?,
+                                             credentialHandoff: CredentialHandoffPort?,
+                                             anisetteSource: AnisetteSourcePort?,
+                                             trust: CertificateTrustPort) -> IdentityAdapters {
         let resolvedCertificates = certificates ?? CertificateService(trustPort: trust)
         let resolvedAppleAccount = appleAccount ?? AppleAccountEnrollmentService()
         let resolvedCredentialHandoff = credentialHandoff ?? CredentialHandoffService()
