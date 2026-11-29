@@ -6,10 +6,11 @@ name: CI
 # Linux checks portable components; macOS builds the iOS targets. Neither is a device run.
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   workflow_dispatch:
 
 concurrency:
