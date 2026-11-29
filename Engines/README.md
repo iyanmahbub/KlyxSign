@@ -7,14 +7,14 @@ listed under "Deliberate differences" below, every one of which is applied by a 
 
 Do not "improve" a vendored file in place, and do not edit one by hand at all: `git checkout
 -- Engines` restores upstream, and a hand edit is then silently gone. Add the change to
-`Tools/klyx-prepare.sh`, `Tools/klyx-presentation.py` or `Tools/stage-assets.py`; CI
+`Tools/klyx-prepare.sh`, `Tools/klyx-presentation.py`, `Tools/klyx-engine-patches.py` (including `Tools/credential_patches.py`) or `Tools/stage-assets.py`; CI
 re-derives the tree and fails if the result differs from what is committed.
 
 KlyxSign's own code lives outside this directory — keep integration code in `KlyxSign/`,
 adapters in `KlyxSign/Services/`, and the two shims where they already are:
 `KlyxSign/Services/KlyxSignerShim.h` (the `ZSigner` API, implemented in
 `KlyxSign/Services/KlyxSignerShim.m` on top of KlyxCoreC) and
-`KlyxSign/Services/SayoIdevStubs.c` (the pairing-tunnel stand-in). Neither lives under
+`KlyxSign/Services/SayoIdevStubs.c` (the simulator-only unavailable transport). Neither lives under
 `Engines/`: a shim is KlyxSign code and must survive `git checkout -- Engines`.
 
 ## What is here

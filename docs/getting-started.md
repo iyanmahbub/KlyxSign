@@ -1,8 +1,6 @@
 # Getting started
 
-KlyxSign signs and runs IPAs on the iPhone itself. No Mac, no Xcode, no developer
-account. This page covers the one-time setup: getting the app onto the device and
-giving it something to sign with.
+KlyxSign is an iPhone host for signing IPAs and registering guests. It must first be installed through an authorized signing and delivery workflow. A compatible identity/profile and, for paired delivery, an appropriate phone and transport are separate prerequisites.
 
 If you only read one section, read [Why KlyxSign cannot install itself](signing-limits.md#why-klyxsign-cannot-install-itself).
 It is the question every new user asks, and the answer is architectural rather than a
@@ -26,7 +24,7 @@ which the App Store does not permit.
 ## Step 1: get KlyxSign onto the device
 
 Download the `.ipa` from [Releases](https://github.com/raynmahbub/KlyxSign/releases)
-and sign it with whatever tool you already use. Any of these work:
+and use a supported signer that can provision the host and its embedded extension. Common bootstrap tools include:
 
 - **AltStore / SideStore** — pair once from a computer, then install from the app.
 - **ESign** — import the IPA and a certificate, sign, install.

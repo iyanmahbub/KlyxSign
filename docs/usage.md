@@ -10,9 +10,7 @@ first.
 
 ### Containers
 
-The guest list: apps that run inside KlyxSign's own process. A container-hosted app
-needs no install, so it does not consume a home-screen icon, does not need its own
-provisioning, and does not expire when a 7-day profile does.
+The guest list is separate from Home Screen apps. Registering a guest does not install it through iOS. A later launch still depends on a usable signed host, runtime, and compatible guest.
 
 Per guest you can toggle **tweak injection**, edit its `Info.plist`, and change its
 icon. The toggles are per-guest on purpose: one crashing tweak should not take out

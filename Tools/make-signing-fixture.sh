@@ -26,7 +26,25 @@ else
     "$ld" -arch arm64 -platform_version ios 16.0 16.0 -e _main -no_adhoc_codesign main.o -o "$app/Example"
     "$ld" -arch arm64 -platform_version ios 16.0 16.0 -dylib -no_adhoc_codesign -install_name @rpath/ExampleKit.framework/ExampleKit example.o -o "$fw/ExampleKit"
 fi
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Fixture/OU=TESTTEAM/O=KlyxSign tests' \
+# Use a code-signing end-entity, not OpenSSL's default CA certificate.
+# This is a disposable self-issued test leaf, not an Apple identity; never
+# install a trust anchor or change system policy to make this test pass.
+cat > fixture.cnf <<'EOF'
+[req]
+distinguished_name = subject
+prompt = no
+x509_extensions = leaf
+[subject]
+CN = Fixture
+OU = TESTTEAM
+O = KlyxSign tests
+[leaf]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,codeSigning
+subjectKeyIdentifier = hash
+EOF
+openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 2 -config fixture.cnf \
     -keyout key.pem -out cert.pem >/dev/null 2>&1
 openssl x509 -in cert.pem -outform DER -out "$out/leaf.der"
 openssl pkcs12 -export -inkey key.pem -in cert.pem -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES \
