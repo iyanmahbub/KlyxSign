@@ -7,7 +7,7 @@ final class CertificateSyncServiceTests: XCTestCase {
         "LCCertificateData",
         "LCCertificatePassword",
         "LCCertificateDER",
-        "LCCertificateKeyTag",
+        "LCCertificateKeyTag"
     ]
 
     func testImportedP12SyncWritesOnlyToAppGroupAndClearsAppleIDValues() throws {

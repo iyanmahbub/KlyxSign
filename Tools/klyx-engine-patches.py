@@ -58,6 +58,8 @@ from __future__ import annotations
 import os
 import sys
 
+import credential_patches
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
@@ -1131,6 +1133,29 @@ def main() -> int:
                  SIGN_C_HEAD_OLD, SIGN_C_HEAD_NEW,
                  "sayo_sign_app accepts NULL provisioning profile")]))
 
+    # A single explicit profile must not opt the user into stripping bundles.
+    # Reject before editing Info.plist; only explicit options may delete them.
+    sign = "Engines/KlyxCoreC/src/sign.c"
+    for old, new, reason in [
+        ('    if (progress) progress(pctx, 0.2, "prepare");',
+         '''    if (!wildcard) {
+        char child[4096];
+        const char *names[] = { "PlugIns", "Extensions", "Watch" };
+        for (size_t i = 0; i < 3; i++) {
+            path_join(child, sizeof child, app, names[i]);
+            if (is_dir(child) && !(i == 2 ? o->remove_watch : o->remove_plugins)) {
+                pl_free(ents);
+                sayo_set_error("explicit profile cannot provision nested %s; no bundles removed", names[i]);
+                return -1;
+            }
+        }
+    }
+    if (progress) progress(pctx, 0.2, "prepare");''', "refuse implicit removal"),
+        ("if (o->remove_plugins || (!wildcard && is_dir(pp)))", "if (o->remove_plugins)", "require explicit PlugIns removal"),
+        ("if (o->remove_watch || !wildcard)", "if (o->remove_watch)", "require explicit Watch removal"),
+    ]:
+        actions.append((reason, replace(sign, old, new, reason)))
+
     actions.append(("sign.c sayo_sign_macho_file",) + tuple(
         [replace("Engines/KlyxCoreC/src/sign.c",
                  SIGN_C_SIGN_IPA_ANCHOR, SIGN_C_MACHO_FILE_NEW,
@@ -1165,6 +1190,44 @@ def main() -> int:
         [replace("Engines/KlyxCoreC/include/sayo.h",
                  SAYO_H_OLD, SAYO_H_NEW,
                  "declare sayo_sign_macho_file")]))
+
+    actions.extend(credential_patches.apply(replace))
+
+    # UIApplication.open returns a Bool. A false result is not an OTA request.
+    installer = "Engines/KlyxSignerUI/Sources/Installer.swift"
+    actions.append(("report refused OTA requests", replace(installer,
+        'else { return false }\n        await UIApplication.shared.open(u)\n        return false',
+        'else { throw SayoError("Cannot construct the install URL") }\n        guard await UIApplication.shared.open(u) else { throw SayoError("iOS refused the install request") }\n        return false',
+        "distinguish OTA dispatch failure from user confirmation")))
+
+    # Optional Codable fields preserve existing library records. On new records
+    # delivery and reminders use the actual profile, not a guessed account tier.
+    src = "Engines/KlyxSignerUI/Sources/"
+    for name, old, new in [
+        ("Models.swift", "    var viaAppleID: Bool? = nil", """    var viaAppleID: Bool? = nil
+    var certificateID: UUID? = nil
+    var localProvision: Bool? = nil
+    var validUntil: Date? = nil"""),
+        ("AppState.swift", "        let profileData = profile", """        let profileData = profile
+        let actualProfile = SayoCore.profilePlist(profile)
+        let localProvision = actualProfile?["LocalProvision"] as? Bool
+        let validUntil = (actualProfile?["ExpirationDate"] as? Date).map { min($0, ident.details.notAfter) }"""),
+        ("AppState.swift", "                                 container: container ? true : nil)", """                                 certificateID: c.id, localProvision: localProvision, validUntil: validUntil,
+                                 container: container ? true : nil)"""),
+        ("AppState.swift", "let fire = app.signedAt.addingTimeInterval(6 * 24 * 3600).timeIntervalSinceNow",
+         "guard let expiry = app.validUntil else { return }\n            let fire = expiry.addingTimeInterval(-24 * 3600).timeIntervalSinceNow"),
+        ("Installer.swift", "    /// Whether this app goes through the pairing tunnel", """    // Host adapter: library re-installs must use the same probe and serialization as routed installs.
+    @MainActor static var pairedDelivery: ((URL, @escaping (Int, String) -> Void) async throws -> Void)?
+
+    /// Whether this app goes through the pairing tunnel"""),
+        ("Installer.swift", "        switch state.settings.installMethod {", """        if app.localProvision == true { return true }
+        switch state.settings.installMethod {"""),
+        ("Installer.swift", "        if usesPairing(app, state: state) {", """        if let expiry = app.validUntil, expiry <= Date() { throw SayoError("The signed profile or certificate has expired.") }
+        if usesPairing(app, state: state) {"""),
+        ("Installer.swift", "            try await DeviceLink.install(ipa: state.ipaURL(app), address: state.settings.tunnelAddress, port: 49152)",
+         "            guard let pairedDelivery else { throw SayoError(\"The device installer is unavailable\") }\n            try await pairedDelivery(state.ipaURL(app))"),
+    ]:
+        actions.append((name + " profile-aware delivery", replace(src + name, old, new, "profile-aware delivery")))
 
     actions.append(("LCUtils.m loadStore",) + tuple(
         [replace("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.m",

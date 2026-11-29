@@ -37,6 +37,9 @@ struct SignedApp: Codable, Identifiable, Hashable {
     var tweaks: [String]
     /// Signed with an Apple ID certificate (free profiles need the pairing install path).
     var viaAppleID: Bool? = nil
+    var certificateID: UUID? = nil
+    var localProvision: Bool? = nil
+    var validUntil: Date? = nil
     /// Prepared to run inside SayoSign (LiveContainer-style), not to be installed.
     var container: Bool? = nil
 }

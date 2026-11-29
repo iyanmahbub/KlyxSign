@@ -51,17 +51,6 @@
 	     advertisement, which we skip: the listener publishes Bonjour and the client
 	     connects to klyxsign.local, so no multicast entitlement is required. -->
 
-	<!-- ==== iOS 27 on-device pairing (KlyxIdev) ===================
-	     KlyxSignerUI/Sources/Pairing.swift calls sayo_idev_pair_host, which
-	     advertises _remotepairing-pairable-host._tcp and opens a pairing tunnel.
-	     SayoSign's own project.yml does not ship an entitlements file, so there is
-	     no upstream precedent to copy. Networking client/server are required for the
-	     tunnel; they are widely granted for sideloaded profiles. -->
-	<key>com.apple.developer.networking.networkextension</key>
-	<array>
-		<string>app-proxy-provider</string>
-	</array>
-
 	<!-- ============================================================
 	     DELIBERATELY OMITTED (requested in the brief, not supported here):
 
@@ -72,10 +61,9 @@
 	       adding a domain the app does not control would break signing.
 	       -> Add it only if a real webcredentials/applinks domain is introduced.
 
-	     com.apple.developer.networking.networkextension (kept above, but note):
-	       No NetworkExtension target exists in Engines/. A tunnel provider is a
-	       separate app extension; the entitlement alone does nothing without one.
-	       Present here only because Pairing.swift opens a proxy-style tunnel.
+	     com.apple.developer.networking.networkextension
+	       No provider target. The transport is a client of a user-configured
+	       connection, not an app proxy or VPN provider.
 
 	     com.apple.developer.healthkit / health-records / background-delivery
 	       Present in LiveContainer's LiveProcess.entitlements, but that is the

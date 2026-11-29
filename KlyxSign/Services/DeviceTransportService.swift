@@ -77,9 +77,14 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
             }
         }
 
-        let destination = KlyxPaths.inbox.appendingPathComponent(name)
+        // An earlier file may still be awaiting confirmation. Don't replace it
+        // with a different download under the same displayed name.
         let fm = FileManager.default
-        try? fm.removeItem(at: destination)
+        let filename = URL(fileURLWithPath: name).lastPathComponent
+        var destination = KlyxPaths.inbox.appendingPathComponent(filename)
+        if fm.fileExists(atPath: destination.path) {
+            destination = KlyxPaths.inbox.appendingPathComponent(UUID().uuidString + "-" + filename)
+        }
         try fm.moveItem(at: temporary, to: destination)
         return destination
     }

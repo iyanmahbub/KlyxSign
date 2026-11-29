@@ -177,24 +177,69 @@ enum KlyxJob: String, Codable {
     }
 }
 
+/// Value type the sheet renders. Mirrors the routing decision without carrying the
+/// engine's `InstallPlan` (which is declared in Services/ and therefore out of bounds
+/// for Features/).
+struct RouteDecision: Identifiable, Hashable {
+    enum Mode: String, Hashable {
+        case container
+        case springboard
+
+        var title: String { self == .container ? "Container" : "SpringBoard" }
+    }
+
+    var id = UUID()
+    var mode: Mode
+    var input: ReviewedIPA
+    var requireTunnel: Bool
+    var displayName: String
+    var bundleID: String
+    var version: String
+    var hasPush: Bool
+    var hasExtensions: Bool
+    var reasons: [String]
+
+    var summary: String {
+        switch mode {
+        case .container: return "Runs inside KlyxSign. Registration is separate from launch."
+        case .springboard: return "Installs to the home screen: " + reasons.joined(separator: ", ")
+        }
+    }
+}
+
 // MARK: - Capability ports
 
-/// Signing. Implemented by `SigningEngineService`, which is the only place that
-/// touches `KlyxSignerShim` / `sayo_*`.
+/// Identifies the exact input bytes displayed for review. The SHA-256 is a
+/// local consistency check; it does not establish origin or publisher trust.
+struct ReviewedIPA: Hashable {
+    let url: URL
+    let sha256: Data
+}
+
+/// An explicit selection, not mutable engine defaults. No secret crosses the port.
+struct ArchiveSignRequest {
+    let input: ReviewedIPA
+    let expectedBundleID: String
+    let certificateID: UUID
+}
+
+struct SignedIPAArtifact {
+    let url: URL
+    let metadata: IPAMetadataSummary
+    let certificateID: UUID
+    let certificateName: String
+    let viaAppleID: Bool
+    let localProvision: Bool
+    let validUntil: Date
+}
+
+@MainActor
 protocol SigningEnginePort: AnyObject {
-    /// False when there is no certificate the engine can unlock, so the UI can explain
-    /// instead of offering a button that cannot work.
+    var selectedID: UUID? { get }
     var isReady: Bool { get }
-    /// One sentence explaining `isReady`, produced by the engine itself. The UI shows
-    /// this verbatim rather than its own guess at why signing is unavailable.
     var readinessNote: String { get }
     var state: SigningState { get }
-    /// Signs the bundle in place with the certificate already mirrored to the engines.
-    ///
-    /// There is deliberately no `certificateID:` parameter: the C signer reads the
-    /// mirrored `.p12` from the app-group suite, and offering a selector the engine
-    /// would ignore is the kind of silent stub this codebase avoids.
-    func sign(ipa: URL) async throws -> URL
+    func sign(_ request: ArchiveSignRequest) async throws -> SignedIPAArtifact
 }
 
 /// Guest execution and container storage. Implemented by `ContainerRuntimeService`.
@@ -209,7 +254,7 @@ protocol ContainerRuntimePort: AnyObject {
     func importIPA(from picked: URL) async throws -> URL
     /// Installs an IPA as a container guest: unpacks it and registers the .app
     /// under the guest roots so `launch(_:)` can run it in-process.
-    func importGuest(from ipa: URL) async throws -> GuestAppSummary
+    func importGuest(from input: ReviewedIPA) async throws -> GuestAppSummary
     func setTweaksEnabled(_ enabled: Bool, for guest: String)
 }
 
@@ -227,43 +272,13 @@ protocol DeviceTransportPort: AnyObject {
     func downloadIPA(from remote: URL) async throws -> URL
 }
 
-/// What a tunneled install attempt concluded. A plain value type so `App/` can act on
-/// the result without naming the engine.
-enum TunnelInstallOutcome {
-    /// The router required a SpringBoard install; the tunnel delivered it.
-    case installed(message: String)
-    /// The router decided this app belongs in Containers. The downloaded IPA comes
-    /// back so the caller can hand it to the ordinary routing flow instead of
-    /// installing something to the home screen that policy says runs in-process.
-    case runsInContainer(localIPA: URL, displayName: String)
-}
-
-/// On-device install through the pairing tunnel. Implemented by `DeviceInstallService`.
-///
-/// Separate from `DeviceTransportPort`, which is the LAN uploader: that one moves files
-/// between a browser and the phone, this one puts a signed app onto the phone. Keeping
-/// them apart is what lets `App/KlyxDeepLink.swift` start a `klyxsign://install` job
-/// without reaching into `DeviceLink`.
-///
-/// `App/` is composition, not a strict layer -- `STRICT_DIRS` in
-/// `Tools/klyx-arch-check.py` covers `Features/` and `DesignSystem/` only -- so naming
-/// the engine there would not break a rule. The seam is for substitution and for
-/// reading: the deep-link handler should say *what* it wants done, and one adapter
-/// should be the only place that knows how.
+/// Delivery of a signed IPA to the paired device, distinct from LAN transfer.
+/// Routing, user confirmation and signing happen before this boundary.
 protocol DeviceInstallPort: AnyObject {
-    /// True only when the real tunnel static library is included in this build.
-    /// This is a build capability, not a promise that a device is reachable.
+    /// Build capability only; a real handshake is required before uploading.
     var isTunnelAvailable: Bool { get }
-    /// True when an RPPairing file has been imported.
     var isPaired: Bool { get }
-    /// Runs the tunnel handshake and reports what it found, without installing.
-    func probe() async throws -> String
-    /// Downloads the IPA, routes it through `SmartInstallRouter`, and signs + installs
-    /// over the tunnel only when the plan requires a SpringBoard install. Container
-    /// apps come back as `.runsInContainer` instead of being force-installed.
-    /// `progress` receives (percent, stage) on the main queue.
-    func installRemoteIPA(from remote: URL,
-                          progress: @escaping (Int, String) -> Void) async throws -> TunnelInstallOutcome
+    func install(signedIPA: URL, progress: @escaping (Int, String) -> Void) async throws
 }
 
 /// Encrypted backup. Implemented by `EncryptedVaultService`.

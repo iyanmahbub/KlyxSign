@@ -2,6 +2,8 @@
 
 This checklist records the work that simulators and source tests cannot establish. No item is marked passed without an attached run record. Fill in device model, iOS build, KlyxSign commit, identity type, source artifact hash, result, logs and date for each run. Never include passwords, private keys, pairing records or raw device identifiers in shared diagnostics.
 
+**Current handoff:** [implementation CI at `cc83924`](https://github.com/raynmahbub/KlyxSign/actions/runs/46237194573) passed the device build/link/package and independently verified the simulator's signed test output. No physical-device result is attached. Start with the [P0 run](#first-run-the-p0-decision) below, not with the self-issued CI profile.
+
 ## Required lab setup
 
 - At least one physical iPhone on the supported minimum iOS major and one on the current supported iOS release; record exact point releases/builds.
@@ -10,6 +12,14 @@ This checklist records the work that simulators and source tests cannot establis
 - A second host on a trusted isolated Wi-Fi network for LAN upload; separate tests for Wi-Fi client isolation and loss of network.
 - A Mac with Xcode for sysdiagnose, Console, device logs and companion workflow setup. Never rely on a simulator for certificate trust, APNs, installation, pairing or background scheduling conclusions.
 - Clear test data between runs. Use only apps/accounts/devices authorized for testing.
+
+## First run: the P0 decision
+
+1. Record the host commit, the CI `device-link.json` and unsigned-package SHA-256. Have a supported signer provision and sign the **host and embedded extension** for the phone. A generic unsigned build is not runnable evidence.
+2. Use your own minimal app with a framework and known bundle ID, version, entitlements, input hash and a visible launch marker. Use an Apple-issued profile for that device. **Do not install the self-issued CI test fixture.** Start with an imported pair; run the Apple-account workflow separately.
+3. In Certificates select the pair. Use **Containers → +** or open the IPA from Files; check the route sheet's bundle ID and version. Confirm signed Home Screen delivery. Save the resulting IPA from `Documents/Signed/`; compare its SHA-256, embedded profile, identifiers, nested signatures and effective entitlements with the expected artifact on the Mac (`codesign --verify --deep --strict` on the extracted app). Do not publish raw profiles, which may contain device IDs.
+4. Record the **separate** outcomes: was there a pairing record, did the probe reach the intended phone, did upload start, did the install service report completion (or was an OTA URL merely dispatched), does the device show the expected app/version, does it launch the marker? An uncertain delivery is **unknown**, not success. An IPA in Library is not installed-app inventory.
+5. Repeat with an unavailable tunnel and an interrupted install. Confirm no unintended fallback, no changed input and no replacement of a prior valid signed artifact. Reconcile the device's observed state before retrying. Record a refusal for unsupported extensions; do not strip them to manufacture a pass. Record any guest handoff/launch in a separate row.
 
 ## Workflow checklist
 
@@ -21,8 +31,8 @@ This checklist records the work that simulators and source tests cannot establis
 | Profile compatibility | Expired profile, wrong team, wildcard and explicit app ID, missing entitlement, extension profile | Current sign flow does not provide a full profile selection/compatibility matrix. Record unsupported cases rather than inferring success. |
 | IPA import | Files picker, AirDrop/Files URLs, security-scoped access, duplicate filename, low storage, cancellation | Test a valid IPA and malformed/truncated archive; hostile-archive tests must run only in a disposable environment. |
 | IPA inspection | Bundle metadata, extensions, embedded profile, minimum OS, malformed plist, FairPlay/cryptid diagnostic | Confirm displayed facts match independent inspection; no universal IPA support claim. |
-| Signing | Valid fixture, wrong certificate, missing engine material, duplicate concurrent request, large IPA, output integrity and retry | Verify failed outputs are absent or clearly quarantined. In-place `.app` signing remains a risk until staged atomically. |
-| Installation | SpringBoard install, install failure/recovery and app launch; container routing of extension-free fixture | Pairing-tunnel installation is unavailable in the default build because `SayoIdevStubs.c` intentionally fails. Record any separately built Rust-enabled artifact distinctly. |
+| Signing | Valid fixture, wrong certificate, missing engine material, duplicate concurrent request, large IPA, output integrity and retry | Verify failed outputs are absent or clearly quarantined. The routed IPA works on a private copy; sandbox in-place signing is a separate path. |
+| Installation | SpringBoard install, install failure/recovery and app launch; container routing of extension-free fixture | Record the iphoneos linker map and package hash. Simulator stubs are not a valid test. Distinguish install-service completion, OTA prompt, actual installed ID and first launch. |
 | Installed-app inventory | Verify only what the OS/API actually exposes to this app | iOS sandbox does not provide universal inventory/removal APIs. Do not infer complete device inventory. |
 | Application updates | Installed version vs source release; downgrade prevention; changed bundle ID; duplicate sources | Source cache and offline LKG workflows are not a complete first-party subsystem. |
 | Refresh and expiry | Near-expiry and expired profile behavior; manual refresh; launch behavior after profile expiry | `BGAppRefreshTask` is opportunistic; record observed execution only, never infer a guaranteed schedule. Cannot renew KlyxSign itself. |

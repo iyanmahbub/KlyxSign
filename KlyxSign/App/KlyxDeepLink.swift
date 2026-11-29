@@ -13,10 +13,7 @@
 //    klyxsign://install?url=<https url>     download then route through SmartInstallRouter
 //    klyxsign://install?path=<file path>    route a local IPA
 //    klyxsign://install?url=<https url>&tunnel=1
-//                                          tunnel-only route; explicitly rejected before
-//                                          download unless the Rust static library was
-//                                          linked with KLYX_IDEV. No iOS pairing behavior
-//                                          is claimed for the default build.
+//                                          confirm a paired install on the normal route sheet
 //    klyxsign://tab/<containers|discover|library|certificates|settings>
 //    klyxsign://transfer                    start the local uploader
 //    klyxsign://source?url=<https url>      subscribe an AltStore-style source
@@ -37,6 +34,19 @@ import Foundation
 @MainActor
 enum KlyxDeepLink {
     static func handle(_ url: URL, workspace: KlyxWorkspace, state: AppState, deps: DependencyContainer) {
+        if url.isFileURL && ["ipa", "tipa"].contains(url.pathExtension.lowercased()) {
+            // Files / AirDrop: copy while the security scope is live, then use
+            // the same inspector and consent sheet as the in-app Files picker.
+            Task {
+                do {
+                    let copy = try await deps.containers.importIPA(from: url)
+                    workspace.evaluate(copy)
+                } catch {
+                    workspace.routerError = error.localizedDescription
+                }
+            }
+            return
+        }
         guard url.scheme?.lowercased() == Klyx.urlScheme else {
             state.handleOpen(url)
             return
@@ -63,18 +73,23 @@ enum KlyxDeepLink {
             if let path = value("path") {
                 workspace.evaluate(URL(fileURLWithPath: path))
             } else if let remote = value("url") {
-                guard let remoteURL = URL(string: remote) else {
-                    workspace.routerError = "This link's url parameter is not a usable URL: \(remote)"
+                guard let target = sourceLinkTarget(remote), let remoteURL = URL(string: target) else {
+                    workspace.routerError = "The install link must contain an absolute HTTP(S) URL."
                     return
                 }
                 let wantsTunnel = ["1", "true", "yes"].contains((value("tunnel") ?? "").lowercased())
-                Task {
-                    if wantsTunnel {
-                        await installOverTunnel(remoteURL, workspace: workspace, deps: deps)
-                    } else {
-                        await downloadAndRoute(remoteURL, workspace: workspace, deps: deps)
+                if wantsTunnel {
+                    guard deps.deviceInstall?.isTunnelAvailable == true else {
+                        workspace.routerError = DeviceInstallError.unavailable.localizedDescription
+                        return
+                    }
+                    guard deps.deviceInstall?.isPaired == true else {
+                        workspace.routerError = DeviceInstallError.notPaired.localizedDescription
+                        return
                     }
                 }
+                // A link may request a route. It cannot consent to signing or installing.
+                Task { await downloadAndRoute(remoteURL, requireTunnel: wantsTunnel, workspace: workspace, deps: deps) }
             } else {
                 // A silent no-op is the worst answer to a broken link: say so instead.
                 workspace.routerError = "This install link has no ?url= or ?path= parameter."
@@ -123,65 +138,15 @@ enum KlyxDeepLink {
         return url.absoluteString
     }
 
-    /// In a tunnel-enabled build, downloads and routes before attempting a pairing
-    /// install. The default build rejects this route before downloading; container
-    /// candidates in an enabled build fall back to the ordinary routing sheet.
-    ///
-    /// Goes through the port rather than naming `DeviceLink` here: `App/` is composition
-    /// and no rule forbids it, but the routing file should not carry engine detail, and a
-    /// test needs to be able to stand in for the tunnel. Progress is reported through the
-    /// workspace so the routing sheet can show it.
-    private static func installOverTunnel(_ url: URL,
-                                          workspace: KlyxWorkspace,
-                                          deps: DependencyContainer) async {
-        deps.report(job: .install, progress: 0, subject: url.lastPathComponent)
-        do {
-            guard let device = deps.deviceInstall else {
-                workspace.routerError = "This build has no pairing tunnel wired."
-                deps.report(job: nil, progress: 1, status: "Failed")
-                return
-            }
-            guard device.isTunnelAvailable else {
-                workspace.routerError = "This build does not include the pairing tunnel (libsayoidev). Over-the-air installation may still work with a compatible profile and install method."
-                deps.report(job: nil, progress: 1, status: "Failed")
-                return
-            }
-            guard device.isPaired else {
-                workspace.routerError = "Pair this iPhone first: Settings → Installing → Pair this iPhone."
-                deps.report(job: nil, progress: 1, status: "Failed")
-                return
-            }
-            let outcome = try await device.installRemoteIPA(from: url) { percent, stage in
-                workspace.installProgress = (percent, stage)
-                if percent > 0 {
-                    deps.report(job: .install, progress: Double(percent) / 100,
-                                subject: url.lastPathComponent, status: stage)
-                }
-            }
-            workspace.installProgress = nil
-            switch outcome {
-            case .installed(let message):
-                deps.report(job: nil, progress: 1, status: message)
-            case .runsInContainer(let localIPA, let displayName):
-                deps.report(job: nil, progress: 1, status: "\(displayName): runs in KlyxSign")
-                workspace.evaluate(localIPA)
-            }
-        } catch {
-            workspace.installProgress = nil
-            workspace.routerError = error.localizedDescription
-            deps.report(job: nil, progress: 1, status: "Failed")
-        }
-    }
-
     /// Downloads an IPA through the transport port, then routes it.
-    private static func downloadAndRoute(_ url: URL,
+    private static func downloadAndRoute(_ url: URL, requireTunnel: Bool,
                                          workspace: KlyxWorkspace,
                                          deps: DependencyContainer) async {
         deps.report(job: .download, progress: 0, subject: url.lastPathComponent)
         do {
             let local = try await deps.transport.downloadIPA(from: url)
             deps.report(job: nil, progress: 1, status: "Downloaded")
-            workspace.evaluate(local)
+            workspace.evaluate(local, requireTunnel: requireTunnel)
         } catch {
             workspace.routerError = error.localizedDescription
             deps.report(job: nil, progress: 1, status: "Failed")

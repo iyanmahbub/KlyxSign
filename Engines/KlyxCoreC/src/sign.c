@@ -489,6 +489,18 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
         wildcard = strchr(prof_bid, '*') != NULL;
     }
 
+    if (!wildcard) {
+        char child[4096];
+        const char *names[] = { "PlugIns", "Extensions", "Watch" };
+        for (size_t i = 0; i < 3; i++) {
+            path_join(child, sizeof child, app, names[i]);
+            if (is_dir(child) && !(i == 2 ? o->remove_watch : o->remove_plugins)) {
+                pl_free(ents);
+                sayo_set_error("explicit profile cannot provision nested %s; no bundles removed", names[i]);
+                return -1;
+            }
+        }
+    }
     if (progress) progress(pctx, 0.2, "prepare");
     char ip[4096];
     path_join(ip, sizeof ip, app, "Info.plist");
@@ -535,12 +547,12 @@ int sayo_sign_app(const char *app, const uint8_t *provision, size_t provision_le
 
     char pp[4096];
     path_join(pp, sizeof pp, app, "PlugIns");
-    if (o->remove_plugins || (!wildcard && is_dir(pp))) {
+    if (o->remove_plugins) {
         rmtree(pp);
         path_join(pp, sizeof pp, app, "Extensions");
         rmtree(pp);
     }
-    if (o->remove_watch || !wildcard) {
+    if (o->remove_watch) {
         path_join(pp, sizeof pp, app, "Watch");
         rmtree(pp);
     }

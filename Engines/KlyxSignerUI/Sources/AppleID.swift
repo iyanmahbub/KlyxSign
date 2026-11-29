@@ -727,10 +727,9 @@ enum AppleAccount {
         return "com.klyxsign.app.appleid.key." + h
     }
 
-    static func saveSession(_ s: AppleSession, for id: UUID) {
-        if let d = try? JSONEncoder().encode(s), let str = String(data: d, encoding: .utf8) {
-            Keychain.set(str, for: "appleid.session." + id.uuidString)
-        }
+    static func saveSession(_ s: AppleSession, for id: UUID) throws {
+        let data = try JSONEncoder().encode(s)
+        try Keychain.storeVerified(String(decoding: data, as: UTF8.self), for: "appleid.session." + id.uuidString)
     }
 
     static func session(for id: UUID) -> AppleSession? {

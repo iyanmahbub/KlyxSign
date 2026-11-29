@@ -122,6 +122,15 @@ final class LocalTransferHTTPTests: XCTestCase {
 
     // MARK: - Session token
 
+    func testTransferAcceptsOnlyArchiveNamesAndZIPHeaders() {
+        let zip = Data([0x50, 0x4b, 3, 4])
+        XCTAssertTrue(LocalTransferService.acceptsIPA(named: "Example.TIPA", data: zip))
+        for name in ["identity.p12", "identity.pfx", "profile.mobileprovision", "pairing.plist"] {
+            XCTAssertFalse(LocalTransferService.acceptsIPA(named: name, data: zip))
+        }
+        XCTAssertFalse(LocalTransferService.acceptsIPA(named: "Example.ipa", data: Data([0, 1])))
+    }
+
     func testSessionTokenUsesCryptographicRandomBytesAndExpectedEncoding() throws {
         let first = try LocalTransferService.makeToken()
         let second = try LocalTransferService.makeToken()

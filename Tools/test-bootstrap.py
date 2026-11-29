@@ -102,6 +102,18 @@ def test_self_consistency():
 def main():
     test_encoding()
     test_source_links()
+    for kind, route in [('source', 'source'), ('ipa', 'install')]:
+        url = 'https://example.com/public?a=b&x=y'
+        parts = __import__('urllib.parse').parse.urlsplit(B.handoff(kind, url))
+        check('handoff ' + kind, parts.scheme == 'klyxsign' and parts.netloc == route
+              and __import__('urllib.parse').parse.parse_qs(parts.query) == {'url': [url]})
+    for bad in ['file:///private', 'https://user:pass@example.com', 'http://example.com']:
+        try:
+            B.handoff('ipa', bad)
+        except ValueError:
+            check('reject unsafe handoff', True)
+        else:
+            check('reject unsafe handoff', False)
     test_self_consistency()
     print()
     if FAILED:

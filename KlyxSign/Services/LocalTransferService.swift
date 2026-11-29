@@ -11,10 +11,10 @@
 //  A browser cannot POST to https://klyxsign.local without a trusted certificate for
 //  that name, and we cannot mint one that a random desktop trusts. Plain HTTP keeps
 //  the drag-and-drop flow working with no certificate install. The consequence is that
-//  anyone on the same network who can guess/reach the host can POST files. Mitigations
+//  anyone able to observe the session URL can POST files. Mitigations
 //  implemented below:
 //
-//    * A per-session random path token (`POST /upload/<token>`), shown as a QR code.
+//    * A per-session random path token (`POST /upload/<token>`), shown on the device.
 //    * Host header must match klyxsign.local (or the Bonjour name).
 //    * Requests and concurrent sessions are bounded.
 //    * Nothing is executed: uploads land in the Inbox and go through SmartInstallRouter.
@@ -109,10 +109,10 @@ final class LocalTransferService: ObservableObject {
             // strongly here would keep every retired listener alive forever.
             listener.stateUpdateHandler = { [weak self, weak listener] newState in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, let listener, self.listener === listener else { return }
                     switch newState {
                     case .ready:
-                        let actual = listener?.port?.rawValue ?? Klyx.transferPort
+                        let actual = listener.port?.rawValue ?? Klyx.transferPort
                         self.state = .running(port: actual, token: self.token)
                         self.resumeStartWaiters()
                     case let .failed(error):
@@ -127,9 +127,13 @@ final class LocalTransferService: ObservableObject {
                 }
             }
 
-            listener.newConnectionHandler = { [weak self] connection in
+            listener.newConnectionHandler = { [weak self, weak listener] connection in
                 Task { @MainActor in
-                    self?.accept(connection)
+                    guard let self, let listener, self.listener === listener else {
+                        connection.cancel()
+                        return
+                    }
+                    self.accept(connection)
                 }
             }
 
@@ -148,6 +152,7 @@ final class LocalTransferService: ObservableObject {
     func stop() {
         listener?.cancel()
         listener = nil
+        token = ""
         connections.forEach { $0.cancel() }
         connections.removeAll()
         state = .stopped
@@ -244,6 +249,10 @@ final class LocalTransferService: ObservableObject {
 
     nonisolated private func handle(_ request: HTTPRequest, on connection: NWConnection) {
         Task { @MainActor in
+            guard case .running = self.state, self.connections.contains(where: { $0 === connection }) else {
+                connection.cancel()
+                return
+            }
             // Host check: only answer requests addressed to our name or an IP.
             guard let host = request.headers["host"]?.split(separator: ":").first.map(String.init),
                   host == Klyx.transferHost || host.hasSuffix(".local") || Self.isIPAddress(host) else {
@@ -253,6 +262,9 @@ final class LocalTransferService: ObservableObject {
 
             switch (request.method, request.path) {
             case ("GET", "/"):
+                self.respond(connection, status: 200, body: "Open the session URL shown in KlyxSign Settings.")
+
+            case ("GET", "/upload/\(self.token)"):
                 self.respond(connection, status: 200, body: self.landingPage(), contentType: "text/html; charset=utf-8")
 
             case ("GET", "/health"):
@@ -273,7 +285,11 @@ final class LocalTransferService: ObservableObject {
                     return
                 }
 
-                let dest = KlyxPaths.inbox.appendingPathComponent(safeName)
+                guard Self.acceptsIPA(named: safeName, data: fileData) else {
+                    self.respond(connection, status: 415, body: "Only IPA archives are accepted. Import credentials locally in Files.")
+                    return
+                }
+                let dest = KlyxPaths.inbox.appendingPathComponent(UUID().uuidString + "-" + safeName)
                 do {
                     try fileData.write(to: dest, options: .atomic)
                     self.receivedFiles.append(dest)
@@ -295,7 +311,7 @@ final class LocalTransferService: ObservableObject {
         var head = "HTTP/1.1 \(status) \(HTTPRequest.reason(status))\r\n"
         head += "Content-Type: \(contentType)\r\n"
         head += "Content-Length: \(payload.count)\r\n"
-        head += "Connection: close\r\n\r\n"
+        head += "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
         var out = Data(head.utf8)
         out.append(payload)
 
@@ -307,8 +323,7 @@ final class LocalTransferService: ObservableObject {
     // MARK: - Helpers
 
     private func landingPage() -> String {
-        let url = uploadURL?.absoluteString ?? "http://\(Klyx.transferHost):\(Klyx.transferPort)"
-        return """
+        """
         <!doctype html><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <title>KlyxSign transfer</title>
@@ -320,8 +335,8 @@ final class LocalTransferService: ObservableObject {
           button{background:#f43f5e;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:16px;font-weight:600}
         </style>
         <h1>Send a file to KlyxSign</h1>
-        <p>IPA, .p12 or .mobileprovision. It lands in the Inbox; nothing runs automatically.</p>
-        <form method="post" action="\(url)" enctype="multipart/form-data">
+        <p>Send an IPA on a trusted network. Never send credentials.</p>
+        <form method="post" enctype="multipart/form-data">
           <input type="file" name="file" required><br>
           <button type="submit">Upload</button>
         </form>
@@ -335,6 +350,13 @@ final class LocalTransferService: ObservableObject {
             throw TransferError.secureRandomUnavailable(status)
         }
         return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// A cheap transport filter, not archive validation. The routing service
+    /// still has to inspect the complete archive before it can be used.
+    nonisolated static func acceptsIPA(named name: String, data: Data) -> Bool {
+        let ext = URL(fileURLWithPath: name).pathExtension.lowercased()
+        return (ext == "ipa" || ext == "tipa") && data.starts(with: [0x50, 0x4b, 0x03, 0x04])
     }
 
     /// Internal (not private) so the unit tests can pin the traversal rules.
@@ -360,130 +382,6 @@ enum TransferError: LocalizedError {
         switch self {
         case .secureRandomUnavailable(let status):
             return "Could not create a secure transfer session token (Security error \(status))."
-        }
-    }
-}
-
-// MARK: - Minimal HTTP/1.1 request parsing
-
-struct HTTPRequest {
-    var method: String
-    var path: String
-    var headers: [String: String]
-    var body: Data
-
-    /// Parses a complete request, or returns nil if more bytes are needed.
-    static func parse(_ data: Data) -> HTTPRequest? {
-        let separator = Data("\r\n\r\n".utf8)
-        guard let headerEnd = data.range(of: separator) else { return nil }
-
-        let headerData = data[data.startIndex..<headerEnd.lowerBound]
-        guard let headerText = String(data: headerData, encoding: .utf8) else { return nil }
-
-        var lines = headerText.components(separatedBy: "\r\n")
-        guard !lines.isEmpty else { return nil }
-        let requestLine = lines.removeFirst().split(separator: " ")
-        guard requestLine.count >= 2 else { return nil }
-
-        var headers: [String: String] = [:]
-        for line in lines {
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = line[line.startIndex..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            headers[key] = value
-        }
-
-        let bodyStart = headerEnd.upperBound
-        let available = data.distance(from: bodyStart, to: data.endIndex)
-
-        // Content-Length delimits the body. A negative or unparseable value is a
-        // malformed request: treat the body as empty rather than crashing in
-        // `index(_:offsetBy:)`. With no Content-Length at all, the body is
-        // whatever follows the headers (this server answers one request per
-        // connection and closes, so connection-close is a real delimiter here).
-        let body: Data
-        if let lengthString = headers["content-length"] {
-            guard let length = Int(lengthString), length >= 0 else {
-                return HTTPRequest(method: String(requestLine[0]),
-                                   path: String(requestLine[1]),
-                                   headers: headers,
-                                   body: Data())
-            }
-            guard available >= length else { return nil }  // wait for the rest
-            body = Data(data[bodyStart..<data.index(bodyStart, offsetBy: length)])
-        } else {
-            body = Data(data[bodyStart...])
-        }
-        return HTTPRequest(method: String(requestLine[0]),
-                           path: String(requestLine[1]),
-                           headers: headers,
-                           body: body)
-    }
-
-    /// The boundary token from a multipart Content-Type header: without the leading
-    /// `--`, without quotes, and without any trailing parameter.
-    static func boundaryToken(from contentType: String) -> String? {
-        guard let boundaryRange = contentType.range(of: "boundary=") else { return nil }
-        var token = String(contentType[boundaryRange.upperBound...])
-        if let semicolon = token.firstIndex(of: ";") {
-            token = String(token[token.startIndex..<semicolon])
-        }
-        token = token.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
-        return token.isEmpty ? nil : token
-    }
-
-    /// Extracts the first file part of a multipart/form-data body.
-    var multipartFilename: String? {
-        guard let contentType = headers["content-type"],
-              let token = Self.boundaryToken(from: contentType) else { return nil }
-        let open = Data(("--" + token).utf8)
-        guard let start = body.range(of: open) else { return nil }
-
-        // Within the first part's headers, find filename="...".
-        let rest = body[start.upperBound...]
-        guard let headersEnd = rest.range(of: Data("\r\n\r\n".utf8)),
-              let partHeaders = String(data: rest[rest.startIndex..<headersEnd.lowerBound], encoding: .utf8) else { return nil }
-
-        for line in partHeaders.components(separatedBy: "\r\n") {
-            guard let fnRange = line.range(of: "filename=\"") else { continue }
-            let after = line[fnRange.upperBound...]
-            guard let close = after.firstIndex(of: "\"") else { continue }
-            return String(after[after.startIndex..<close])
-        }
-        return nil
-    }
-
-    /// Body bytes of the first multipart part.
-    var multipartFileData: Data? {
-        guard let contentType = headers["content-type"],
-              let token = Self.boundaryToken(from: contentType) else { return nil }
-        let open = Data(("--" + token).utf8)
-        guard let start = body.range(of: open),
-              let headersEnd = body.range(of: Data("\r\n\r\n".utf8), in: start.upperBound..<body.endIndex) else { return nil }
-
-        let contentStart = headersEnd.upperBound
-        // The part *delimiter* is CRLF + "--" + boundary. Searching for the bare
-        // boundary (the earlier behaviour) truncated any file whose bytes happened
-        // to contain that string; only the delimited form ends the content.
-        let delimiter = Data(("\r\n--" + token).utf8)
-        guard let closing = body.range(of: delimiter, in: contentStart..<body.endIndex) else { return nil }
-        guard contentStart <= closing.lowerBound else { return nil }
-        return Data(body[contentStart..<closing.lowerBound])
-    }
-
-    static func reason(_ status: Int) -> String {
-        switch status {
-        case 200: return "OK"
-        case 400: return "Bad Request"
-        case 403: return "Forbidden"
-        case 404: return "Not Found"
-        case 408: return "Request Timeout"
-        case 413: return "Payload Too Large"
-        case 421: return "Misdirected Request"
-        case 431: return "Request Header Fields Too Large"
-        case 500: return "Internal Server Error"
-        case 503: return "Service Unavailable"
-        default: return "Error"
         }
     }
 }

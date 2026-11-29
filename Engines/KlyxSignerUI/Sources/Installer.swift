@@ -460,9 +460,13 @@ enum Installer {
         return u
     }
 
+    // Host adapter: library re-installs must use the same probe and serialization as routed installs.
+    @MainActor static var pairedDelivery: ((URL, @escaping (Int, String) -> Void) async throws -> Void)?
+
     /// Whether this app goes through the pairing tunnel instead of an over-the-air install.
     @MainActor
     static func usesPairing(_ app: SignedApp, state: AppState) -> Bool {
+        if app.localProvision == true { return true }
         switch state.settings.installMethod {
         case 1: return false
         case 2: return true
@@ -480,10 +484,12 @@ enum Installer {
         if let own = Bundle.main.bundleIdentifier, own.caseInsensitiveCompare(app.bundleID) == .orderedSame {
             throw SayoError(LF("This app got KlyxSign's own bundle ID (%@), so installing it would replace KlyxSign and iOS refuses. Sign KlyxSign with another certificate, or use an Apple ID or a wildcard certificate for this app.", own))
         }
+        if let expiry = app.validUntil, expiry <= Date() { throw SayoError("The signed profile or certificate has expired.") }
         if usesPairing(app, state: state) {
             state.busy = L("Connecting to this iPhone")
             defer { state.busy = nil }
-            try await DeviceLink.install(ipa: state.ipaURL(app), address: state.settings.tunnelAddress, port: 49152) { pct, stage in
+            guard let pairedDelivery else { throw SayoError("The device installer is unavailable") }
+            try await pairedDelivery(state.ipaURL(app)) { pct, stage in
                 switch stage {
                 case "tunnel": state.busy = L("Connecting to this iPhone")
                 case "upload": state.busy = L("Uploading")
@@ -531,8 +537,8 @@ enum Installer {
         server.clearLog()
         server.note(service != nil ? "Manifest from \(service!.host ?? "service"), IPA over \(server.httpBase)" : "Manifest from local HTTPS server")
         let enc = manifest.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=?"))) ?? manifest
-        guard let u = URL(string: "itms-services://?action=download-manifest&url=\(enc)") else { return false }
-        await UIApplication.shared.open(u)
+        guard let u = URL(string: "itms-services://?action=download-manifest&url=\(enc)") else { throw SayoError("Cannot construct the install URL") }
+        guard await UIApplication.shared.open(u) else { throw SayoError("iOS refused the install request") }
         return false
     }
 

@@ -1,4 +1,6 @@
-# Sideloading ecosystem survey
+# Sideloading ecosystem survey (historical discovery notes)
+
+**Superseded for implementation and readiness by the [A–P source audit](../audit/feature-matrix.md) and [pinned file ledger](../audit/upstreams.md).** “Present” below is a historical comparison of roles, not a working integration, current host contract, license clearance or test result.
 
 A working survey of the projects KlyxSign's brief listed: what each one is,
 what it offers, and what KlyxSign did with the offer. Every entry is grounded
@@ -50,7 +52,7 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | Project | Verdict | Notes |
 |---|---|---|
 | [altstoreio/AltStore](https://github.com/altstoreio/AltStore) | present | The original: personal-certificate sideloading + periodic background refresh. KlyxSign's `BackgroundRenewalService` + `CertificatePort.refresh()` are the refresh story. |
-| [SideStore/SideStore](https://github.com/SideStore/SideStore) | present | Untethered AltStore fork: on-device re-signing + VPN trick + refresh. KlyxSign has a pairing-tunnel port, but its default build uses explicit failure stubs; do not count it as an available no-computer install route. |
+| [SideStore/SideStore](https://github.com/SideStore/SideStore) | present | Compare its paired install and refresh operations. KlyxSign’s PR #5 baseline linked stubs; this branch links Rust on iphoneos. Neither upstream behavior nor that link proves a physical install. |
 | [NexSideloading/NexStore](https://github.com/NexSideloading/NexStore) | present | Feather-style store ("install and manage applications in a single app"). |
 | [Lolendor/LBox](https://github.com/Lolendor/LBox) | present | Repository manager + downloader with LiveContainer integration. `RepositoryCatalogPort.apps(from:)` + the container bridge cover this. |
 | [barismd/BariStore](https://github.com/barismd/BariStore) | present | Install/refresh/update sideloaded apps with a free Apple ID. |

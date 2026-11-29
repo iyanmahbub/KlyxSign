@@ -111,7 +111,7 @@ def open_archive(archive: bytes, password: str, *, authenticate_header: bool = T
 
     (rounds,) = struct.unpack_from("<I", archive, cursor)
     cursor += 4
-    if rounds < 10_000:
+    if not 10_000 <= rounds <= 1_000_000:
         raise VaultError("wrong password or corrupt")
 
     salt = archive[cursor : cursor + SALT_LEN]
@@ -123,7 +123,7 @@ def open_archive(archive: bytes, password: str, *, authenticate_header: bool = T
 
     if cursor != HEADER_LEN:
         raise VaultError("truncated")
-    if len(archive) < cursor + length:
+    if len(archive) != cursor + length or len(archive) > 16*1024*1024:
         raise VaultError("truncated")
     if length <= TAG_LEN:
         raise VaultError("truncated")

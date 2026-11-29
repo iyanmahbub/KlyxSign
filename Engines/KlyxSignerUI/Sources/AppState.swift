@@ -123,7 +123,8 @@ final class AppState: ObservableObject {
             content.title = LF("%@ expires tomorrow", app.name)
             content.body = L("Re-sign it in KlyxSign with your Apple ID to keep it working.")
             content.sound = .default
-            let fire = app.signedAt.addingTimeInterval(6 * 24 * 3600).timeIntervalSinceNow
+            guard let expiry = app.validUntil else { return }
+            let fire = expiry.addingTimeInterval(-24 * 3600).timeIntervalSinceNow
             guard fire > 60 else { return }
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: fire, repeats: false)
             center.add(UNNotificationRequest(identifier: "expiry." + app.id.uuidString, content: content, trigger: trigger))
@@ -337,15 +338,24 @@ final class AppState: ObservableObject {
         let identity = try SayoCore.importP12(p12, password: password)
         guard let pd = SayoCore.profileDetails(profile) else { throw SayoError(L("Invalid provisioning profile")) }
         let devCerts = SayoCore.profileCertificates(profile)
-        if !devCerts.isEmpty && !devCerts.contains(identity.certificate) {
+        if !devCerts.contains(identity.certificate) {
             throw SayoError(L("This profile was not made for this certificate"))
         }
         let id = UUID()
         let dir = Paths.certificates.appendingPathComponent(id.uuidString, isDirectory: true)
         try Paths.fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        try p12.write(to: dir.appendingPathComponent("cert.p12"))
-        try profile.write(to: dir.appendingPathComponent("profile.mobileprovision"))
-        Keychain.set(password, for: "p12." + id.uuidString)
+        let passwordKey = "p12." + id.uuidString
+        do {
+            let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+            try p12.write(to: dir.appendingPathComponent("cert.p12"), options: options)
+            try profile.write(to: dir.appendingPathComponent("profile.mobileprovision"), options: options)
+            try Keychain.storeVerified(password, for: passwordKey)
+        } catch {
+            // Only this new UUID. Never replace, unselect or delete another identity.
+            Keychain.delete(passwordKey)
+            try? Paths.fm.removeItem(at: dir)
+            throw error
+        }
         let cert = StoredCertificate(id: id, nickname: nickname.isEmpty ? identity.details.organization : nickname,
                                      details: identity.details, profile: pd, p12File: "cert.p12",
                                      profileFile: "profile.mobileprovision", added: Date(), ocsp: .unchecked,
@@ -378,8 +388,9 @@ final class AppState: ObservableObject {
     func certificateFiles(_ c: StoredCertificate) -> (p12: Data, profile: Data, password: String)? {
         let dir = Paths.certificates.appendingPathComponent(c.id.uuidString)
         guard let p = try? Data(contentsOf: dir.appendingPathComponent(c.p12File)),
-              let m = try? Data(contentsOf: dir.appendingPathComponent(c.profileFile)) else { return nil }
-        return (p, m, Keychain.get("p12." + c.id.uuidString) ?? "")
+              let m = try? Data(contentsOf: dir.appendingPathComponent(c.profileFile)),
+              let password = Keychain.get("p12." + c.id.uuidString) else { return nil }
+        return (p, m, password)
     }
 
     func identity(for c: StoredCertificate) throws -> Identity {
@@ -475,6 +486,9 @@ final class AppState: ObservableObject {
         }
         let finalOpts = opts
         let profileData = profile
+        let actualProfile = SayoCore.profilePlist(profile)
+        let localProvision = actualProfile?["LocalProvision"] as? Bool
+        let validUntil = (actualProfile?["ExpirationDate"] as? Date).map { min($0, ident.details.notAfter) }
         do {
             let result: SignedApp = try await Task.detached(priority: .userInitiated) {
                 let fm = FileManager.default
@@ -521,6 +535,7 @@ final class AppState: ObservableObject {
                 return SignedApp(id: UUID(), libraryID: libID, name: finalName, bundleID: finalID, version: finalVersion,
                                  certificateName: certName, signedAt: Date(), ipaFile: fileName, size: size,
                                  tweaks: tweaks.map { $0.lastPathComponent }, viaAppleID: viaAppleID,
+                                 certificateID: c.id, localProvision: localProvision, validUntil: validUntil,
                                  container: container ? true : nil)
             }.value
             signed.insert(result, at: 0)

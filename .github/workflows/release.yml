@@ -35,8 +35,10 @@ jobs:
   release:
     name: Build & publish
     runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # changelog needs history
           ref: ${{ inputs.tag || github.ref }}
@@ -68,18 +70,21 @@ jobs:
         if: inputs.tag != ''
         run: git fetch --tags --force
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Install verification dependencies
-        run: python3 -m pip install pillow cryptography
+        run: python3 -m pip install pillow numpy cryptography
 
       - name: Verify repository
         run: make verify
 
       - name: Install tools
         run: brew install xcodegen
+
+      - name: Fetch locked iPhone transport dependencies
+        run: make prepare-device
 
       - name: Prepare & generate
         run: |
@@ -104,6 +109,9 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build
 
+      - name: Verify Rust transport linked into device executable
+        run: python3 Tools/verify-idev-link.py build
+
       - name: Package IPA
         id: package
         run: |
@@ -115,6 +123,9 @@ jobs:
           rm -rf Payload/KlyxSign.app/_CodeSignature
           rm -f  Payload/KlyxSign.app/embedded.mobileprovision
           zip -qry "$NAME" Payload
+          # The binary in Payload must be the arm64 executable whose link map passed.
+          xcrun lipo "$APP/KlyxSign" -verify_arch arm64
+          unzip -p "$NAME" Payload/KlyxSign.app/KlyxSign | cmp - "$APP/KlyxSign"
           SHA=$(shasum -a 256 "$NAME" | cut -d' ' -f1)
           SIZE=$(stat -f%z "$NAME")
           echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
@@ -348,7 +359,7 @@ jobs:
           fi
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: KlyxSign ${{ steps.version.outputs.version }}

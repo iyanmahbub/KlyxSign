@@ -42,9 +42,7 @@
 // Reached through HEADER_SEARCH_PATHS ("$(SRCROOT)/Engines/KlyxCoreC/include").
 #include "sayo.h"
 
-// ---- Engines/KlyxSignerUI: pairing tunnel -----------------------------------
-// Declaration-only; the link is satisfied by KlyxSign/Services/SayoIdevStubs.c
-// until a real libsayoidev.a is provided (see that file's header).
+// Pairing ABI: Rust on iphoneos, unavailable stubs on iphonesimulator.
 #include "sayoidev.h"
 
 // ---- Engines/KlyxSandbox: runtime -------------------------------------------

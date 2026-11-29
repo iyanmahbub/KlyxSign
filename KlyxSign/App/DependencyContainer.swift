@@ -39,7 +39,7 @@ final class DependencyContainer: ObservableObject {
 
     /// Optional pairing-tunnel adapter for `klyxsign://install?...&tunnel=1`.
     /// Availability is separately reported by the port; a preview or test may omit it,
-    /// and the default production build includes only failure stubs for the tunnel API.
+    /// and a simulator build cannot perform device pairing.
     let deviceInstall: DeviceInstallPort?
 
     /// Concrete, because `ContainerRuntimeService` needs the launch-bookkeeping half that
@@ -81,19 +81,7 @@ final class DependencyContainer: ObservableObject {
         self.library = library ?? LibraryService()
         self.screens = screens ?? ScreenFactory()
         self.lens = lens ?? ProfileLensService()
-        // Built from the adapters that were just resolved, so the tunnel uses the same
-        // download and signing path the deep link already relies on.
-        let resolvedTransport = self.transport
-        let resolvedDeviceInstall = deviceInstall
-            ?? DeviceInstallService(transport: resolvedTransport, signing: resolvedSigning)
-        if let installService = resolvedDeviceInstall as? DeviceInstallService {
-            // The signer's settings are the single source of truth for the tunnel
-            // address (SpringBoardInstallService reads `state.settings.tunnelAddress`).
-            // Wiring this here keeps the deep-link tunnel path from silently using the
-            // hardcoded default when the user has configured a different address.
-            installService.addressProvider = { AppState.shared.settings.tunnelAddress }
-        }
-        self.deviceInstall = resolvedDeviceInstall
+        self.deviceInstall = deviceInstall ?? DeviceInstallService { AppState.shared.settings.tunnelAddress }
 
         // Forward the engine's real progress to the Live Activity while a job is
         // active — the concrete engine exposes the hook; a substituted port has none.
@@ -112,6 +100,10 @@ final class DependencyContainer: ObservableObject {
     func start() {
         guard !didStart else { return }
         didStart = true
+        Installer.pairedDelivery = { [weak self] ipa, progress in
+            guard let device = self?.deviceInstall else { throw DeviceInstallError.unavailable }
+            try await device.install(signedIPA: ipa, progress: progress)
+        }
         BackgroundRenewalService.shared.register()
         BackgroundRenewalService.shared.schedule()
         // Files uploaded over the local transfer listener land in Inbox/; route

@@ -1,0 +1,42 @@
+import CryptoKit
+import Foundation
+
+/// Bind review and use to the same bytes. This is a local receipt, not a
+/// publisher checksum. Only the private snapshot, never the mutable source,
+/// goes to the extractor. The caller owns the scratch directory and cleanup.
+enum ArchiveSnapshot {
+    private static let limit = 2 * 1024 * 1024 * 1024 // same compressed limit as zip.c
+
+    static func extract(_ source: URL, into tree: URL, expected: Data? = nil) throws -> ReviewedIPA {
+        let fm = FileManager.default
+        let snapshot = tree.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".ipa")
+        guard source.isFileURL,
+              try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw SayoError("Choose a regular IPA file.")
+        }
+        guard fm.createFile(atPath: snapshot.path, contents: nil) else { throw SayoError("Cannot stage the IPA for inspection.") }
+        defer { try? fm.removeItem(at: snapshot) }
+        let digest = try copyAndHash(source, to: snapshot)
+        if let expected, expected != digest { throw SayoError("The IPA changed after review. Inspect it again.") }
+        try SayoCore.unzip(snapshot, to: tree)
+        return ReviewedIPA(url: source, sha256: digest)
+    }
+
+    private static func copyAndHash(_ source: URL, to destination: URL) throws -> Data {
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let output = try FileHandle(forWritingTo: destination)
+        defer { try? output.close() }
+        var hash = SHA256()
+        var size = 0
+        while let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+            try Task.checkCancellation()
+            size += chunk.count
+            guard size <= limit else { throw SayoError("This IPA exceeds the 2 GiB compressed input limit.") }
+            try output.write(contentsOf: chunk)
+            hash.update(data: chunk)
+        }
+        try output.synchronize()
+        return Data(hash.finalize())
+    }
+}

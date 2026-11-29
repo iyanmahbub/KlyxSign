@@ -3,8 +3,7 @@ name: CI
 # Verifies that the merged XcodeGen target still builds, that the vendored-tree
 # assumptions hold, and that commits follow Conventional Commits.
 #
-# IMPORTANT: this builds on macos-15 because the target is iOS + Swift + Mach-O.
-# Nothing here can run on ubuntu.
+# Linux checks portable components; macOS builds the iOS targets. Neither is a device run.
 
 on:
   push:
@@ -19,6 +18,55 @@ concurrency:
 
 jobs:
 
+  signer-output:
+    name: Sign and verify app + framework (${{ matrix.os }}, host only)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install cryptography
+      - name: Install freestanding cross-linker (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y clang-18 lld-18 zlib1g-dev
+          echo 'MACHO_CLANG=clang-18' >> "$GITHUB_ENV"
+          echo 'MACHO_LD=ld64.lld-18' >> "$GITHUB_ENV"
+      - name: Verify generated ARM64 IPA, including negative control
+        run: |
+          set -o pipefail
+          if ! python3 Tools/test-signing-core.py 2>&1 | tee "$RUNNER_TEMP/signer.log"; then
+            tail -24 "$RUNNER_TEMP/signer.log" | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+      - run: python3 Tools/klyx-vault-vector.py
+
+  transport-abi:
+    name: Rust transport ABI (host only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 Tools/test-idev-link.py
+      - name: Link and call the bridge through the Swift import's C header
+        run: |
+          cargo build --locked --manifest-path Engines/KlyxIdev/Cargo.toml --target-dir "$RUNNER_TEMP/idev"
+          cc -Werror -IEngines/KlyxSignerUI/Sources Tools/idev-abi-smoke.c \
+            "$RUNNER_TEMP/idev/debug/libsayoidev.a" -lpthread -ldl -lm -o "$RUNNER_TEMP/idev-smoke"
+          "$RUNNER_TEMP/idev-smoke"
+      - name: Record locked crate versions, sources and declared licenses for review
+        run: |
+          cargo metadata --locked --format-version 1 --manifest-path Engines/KlyxIdev/Cargo.toml \
+            | jq '[.packages[] | {name, version, source, license, license_file}]' > "$RUNNER_TEMP/crates.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: transport-dependencies
+          path: ${{ runner.temp }}/crates.json
+
   # ---------------------------------------------------------------------------
   # Conventional Commits
   # ---------------------------------------------------------------------------
@@ -27,7 +75,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -68,7 +116,7 @@ jobs:
     name: Repo budget
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check repository size
         run: |
@@ -98,13 +146,13 @@ jobs:
     # SwiftLint's Linux release links libxml2.so.2, shipped on 24.04.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # klyx-prepare.sh renders the brand icon and render-icon.py imports PIL.
       # Without pillow/numpy the render step silently falls back to "no icon",
       # which is exactly the failure mode this workflow exists to catch.
       - name: Install Python dependencies
-        run: python3 -m pip install pillow numpy
+        run: python3 -m pip install pillow numpy cryptography
 
       # Before prepare, prove every delta to the vendored trees is scripted.
       #
@@ -380,7 +428,8 @@ jobs:
 
           FILES = ["README.md", "docs/getting-started.md", "docs/usage.md",
                    "docs/signing-limits.md", "docs/site/vendor/README.md",
-                   "Platform/README.md", "Engines/README.md"]
+                   "Platform/README.md", "Engines/README.md", "docs/audit/feature-matrix.md",
+                   "docs/audit/external-handoffs.md", "docs/audit/upstreams.md"]
 
           def slug(heading: str) -> str:
               text = heading.strip().lower()
@@ -519,35 +568,16 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
             https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip
           unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
-          find "$RUNNER_TEMP/swiftlint" -maxdepth 2 -type f -print
-          # The violation report goes to stdout. Echo it into the job summary as
-          # well: the checks API caps annotations at ten entries, so without this
-          # a failing lint run is impossible to diagnose from the GitHub UI or API
-          # (the annotation list is all "Linting 'x' (n/45)" progress lines).
-          set +e
-          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --config .swiftlint.yml \
-            > "$RUNNER_TEMP/swiftlint-out" 2> "$RUNNER_TEMP/swiftlint-error"
-          status=$?
-          set -e
-          cat "$RUNNER_TEMP/swiftlint-out"
-          cat "$RUNNER_TEMP/swiftlint-error"
-          {
-            echo "## SwiftLint"
-            echo '```'
-            grep -v "^Linting '" "$RUNNER_TEMP/swiftlint-out" || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          # Annotate each violation at its position. The checks API caps stored
-          # annotations at ten, so progress chatter is not annotated and the full
-          # report additionally rides in the first annotation.
-          violations="$(grep -E ':[0-9]+:[0-9]+: (warning|error):' "$RUNNER_TEMP/swiftlint-out" || true)"
-          echo "::error title=SwiftLint::$(echo "$violations" | grep -c ':' || true) violation(s). Full report: job summary. $(echo "$violations" | head -9 | tr '\n' ' | ')"
-          while IFS= read -r line; do
-            if [[ "$line" =~ ^([^:]+):([0-9]+):([0-9]+):\ (warning|error):\ (.*)$ ]]; then
-              echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[5]}"
-            fi
-          done <<< "$violations"
-          while IFS= read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/swiftlint-error"
+          # The native Actions reporter emits file/line annotations only for
+          # findings. Keep stderr in the log; progress isn't a diagnostic.
+          report="$RUNNER_TEMP/swiftlint-report"
+          status=0
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --quiet --config .swiftlint.yml \
+            --reporter github-actions-logging > "$report" || status=$?
+          cat "$report"
+          if [ "$status" -ne 0 ] && [ -s "$report" ]; then
+            { echo '## SwiftLint findings'; echo '```'; cat "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
           exit "$status"
 
   # ---------------------------------------------------------------------------
@@ -556,14 +586,14 @@ jobs:
   build:
     name: Build (unsigned IPA)
     runs-on: macos-15
-    needs: [integrity]
+    needs: [integrity, signer-output, transport-abi]
     # The engines use iOS 26 SDK APIs (glassEffect and friends); Xcode 16.4's
     # iOS 18.5 SDK cannot compile them. macos-15 ships Xcode 26.3 next to the
     # 16.4 default, with the iOS 26.2 SDK and simulators.
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -583,6 +613,9 @@ jobs:
 
       - name: Prepare vendored trees
         run: ./Tools/klyx-prepare.sh
+
+      - name: Fetch locked iPhone transport dependencies
+        run: make prepare-device
 
       - name: Generate project
         run: xcodegen generate
@@ -664,8 +697,94 @@ jobs:
           fi
           exit "$status"
 
-      # The unit tests were compiled but never executed anywhere: this is the
-      # first place KlyxSignTests actually runs. Simulator, unsigned, Debug.
+      - name: Verify Rust transport linked into device executable
+        run: python3 Tools/verify-idev-link.py build --receipt device-link.json
+
+      - name: Upload xcodebuild logs
+        # The checks API cannot read job logs or summaries; the artifact is the
+        # one reliable read-back channel when a build fails without diagnostics.
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-build-logs
+          path: |
+            ${{ runner.temp }}/build.log
+            build/**/*LinkMap*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Package unsigned IPA
+        run: |
+          APP="build/Build/Products/Release-iphoneos/KlyxSign.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::KlyxSign.app was not produced"; exit 1
+          fi
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          # Unsigned: no _CodeSignature, no embedded profile. The user signs on-device
+          # or with their own certificate.
+          rm -rf Payload/KlyxSign.app/_CodeSignature
+          rm -f  Payload/KlyxSign.app/embedded.mobileprovision
+          zip -qry KlyxSign-unsigned.ipa Payload
+          # The binary in Payload must be the arm64 executable whose link map passed.
+          xcrun lipo "$APP/KlyxSign" -verify_arch arm64
+          unzip -p KlyxSign-unsigned.ipa Payload/KlyxSign.app/KlyxSign | cmp - "$APP/KlyxSign"
+          shasum -a 256 KlyxSign-unsigned.ipa | tee KlyxSign-unsigned.ipa.sha256
+          ls -lh KlyxSign-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KlyxSign-unsigned-ipa
+          path: |
+            KlyxSign-unsigned.ipa
+            KlyxSign-unsigned.ipa.sha256
+            device-link.json
+          retention-days: 14
+          if-no-files-found: error
+
+  simulator:
+    name: Routed signing and XCTest (simulator)
+    timeout-minutes: 35
+    runs-on: macos-15
+    needs: integrity
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # prepare renders the brand icon via render-icon.py, which imports PIL and
+      # numpy. Homebrew's Python on the macOS runners is PEP 668 externally
+      # managed, so plain `pip install` is refused; install into a venv and put
+      # it first on PATH so `python3` inside the scripts finds them.
+      - name: Install Python dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow numpy
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare vendored trees
+        run: ./Tools/klyx-prepare.sh
+
+      - run: xcodegen generate
+      - name: Select an installed iPhone simulator
+        run: |
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          python3 - "$RUNNER_TEMP/devices.json" >> "$GITHUB_ENV" <<'PYCODE'
+          import json, sys
+          devices = json.load(open(sys.argv[1]))['devices']
+          choices = [(tuple(map(int, runtime.split('.iOS-')[1].split('-'))), d['udid'])
+                     for runtime, entries in devices.items() if '.iOS-' in runtime
+                     for d in entries if d['name'].startswith('iPhone') and d['isAvailable']]
+          if not choices: sys.exit('No iPhone simulator available for this Xcode')
+          print('SIMULATOR_ID=' + max(choices)[1])
+          PYCODE
       - name: Test on the iOS Simulator
         run: |
           set +e
@@ -674,22 +793,12 @@ jobs:
             -project KlyxSign.xcodeproj \
             -scheme KlyxSign \
             -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -parallel-testing-enabled NO \
             -derivedDataPath build-test \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY="-" \
             test 2>&1 | tee "$RUNNER_TEMP/test.log" | xcpretty
           status=$?
-          if [ "$status" -ne 0 ]; then
-            xcodebuild \
-              -project KlyxSign.xcodeproj \
-              -scheme KlyxSign \
-              -configuration Debug \
-              -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
-              -derivedDataPath build-test \
-              CODE_SIGNING_ALLOWED=NO \
-              test 2>&1 | tee "$RUNNER_TEMP/test.log"
-            status=$?
-          fi
           if [ "$status" -ne 0 ]; then
             grep -E ':[0-9]+:([0-9]+:)? error:' "$RUNNER_TEMP/test.log" \
               | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -40 > "$RUNNER_TEMP/test-errors"
@@ -718,41 +827,26 @@ jobs:
           fi
           exit "$status"
 
-      - name: Upload xcodebuild logs
-        # The checks API cannot read job logs or summaries; the artifact is the
-        # one reliable read-back channel when a build fails without diagnostics.
+      - name: Verify the routed simulator signing result outside the app
+        run: |
+          result=$(find build-test/Logs/Test -name '*.xcresult' -type d | sort | tail -1)
+          xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/attachments"
+          fixture=$(find build-test/Build/Products -type d -path '*/KlyxSignTests.xctest/SigningFixture' | head -1)
+          set -o pipefail
+          if ! python3 Tools/verify-signing-fixture.py "$RUNNER_TEMP/attachments" "$fixture" 2>&1 | tee "$RUNNER_TEMP/routed-verify.log"; then
+            echo "::error title=Routed IPA verifier::$(tail -20 "$RUNNER_TEMP/routed-verify.log" | tr '\n' ' ')"
+            exit 1
+          fi
+
+      - name: Record public fixture verification (no identity files)
+        run: cat "$RUNNER_TEMP/routed-verify.log" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
-        uses: actions/upload-artifact@v4
         with:
-          name: xcodebuild-logs
+          name: simulator-logs
           path: |
-            ${{ runner.temp }}/build.log
             ${{ runner.temp }}/test.log
+            ${{ runner.temp }}/routed-verify.log
           if-no-files-found: ignore
           retention-days: 7
-
-      - name: Package unsigned IPA
-        run: |
-          APP="build/Build/Products/Release-iphoneos/KlyxSign.app"
-          if [ ! -d "$APP" ]; then
-            echo "::error::KlyxSign.app was not produced"; exit 1
-          fi
-          mkdir -p Payload
-          cp -R "$APP" Payload/
-          # Unsigned: no _CodeSignature, no embedded profile. The user signs on-device
-          # or with their own certificate.
-          rm -rf Payload/KlyxSign.app/_CodeSignature
-          rm -f  Payload/KlyxSign.app/embedded.mobileprovision
-          zip -qry KlyxSign-unsigned.ipa Payload
-          shasum -a 256 KlyxSign-unsigned.ipa | tee KlyxSign-unsigned.ipa.sha256
-          ls -lh KlyxSign-unsigned.ipa
-
-      - name: Upload unsigned IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: KlyxSign-unsigned-ipa
-          path: |
-            KlyxSign-unsigned.ipa
-            KlyxSign-unsigned.ipa.sha256
-          retention-days: 14
-          if-no-files-found: error

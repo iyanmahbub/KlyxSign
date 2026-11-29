@@ -1,8 +1,6 @@
 # Getting started
 
-KlyxSign signs and runs IPAs on the iPhone itself. No Mac, no Xcode, no developer
-account. This page covers the one-time setup: getting the app onto the device and
-giving it something to sign with.
+KlyxSign is an iPhone host for signing IPAs and registering guests. It must first be installed through an authorized signing and delivery workflow. A compatible identity/profile and, for paired delivery, an appropriate phone and transport are separate prerequisites.
 
 If you only read one section, read [Why KlyxSign cannot install itself](signing-limits.md#why-klyxsign-cannot-install-itself).
 It is the question every new user asks, and the answer is architectural rather than a
@@ -26,7 +24,7 @@ which the App Store does not permit.
 ## Step 1: get KlyxSign onto the device
 
 Download the `.ipa` from [Releases](https://github.com/raynmahbub/KlyxSign/releases)
-and sign it with whatever tool you already use. Any of these work:
+and use a supported signer that can provision the host and its embedded extension. Common bootstrap tools include:
 
 - **AltStore / SideStore** — pair once from a computer, then install from the app.
 - **ESign** — import the IPA and a certificate, sign, install.
@@ -45,28 +43,9 @@ expired.
 
 ## Step 2: give it a signing identity
 
-Open **Certificates**. The status bar at the top tells you whether the container
-engine can currently sign anything:
+Open **Certificates**. For imported material, select the `.p12`, its password and the provisioning profile made for that identity. For an Apple account, complete the interactive enrollment and select the resulting identity. Free provisioning usually gives short-lived app profiles; read the actual expiration rather than treating all Apple-account certificates as seven-day credentials.
 
-- 🔴 *Container engine has no certificate* — nothing will install yet.
-- 🟢 *Container engine has a signing certificate* — you are ready.
-
-There are two ways to satisfy it:
-
-**A `.p12` you already have.** Export one from a developer account, or from a signing
-service. Import it in the Certificates tab. This is the only path that produces
-signatures that last longer than 7 days, and the only one that keeps the app's own
-entitlements.
-
-**An Apple ID.** The bundled certificate manager can request a free 7-day certificate
-for you. This is convenient and completely sufficient for running apps in container
-mode, but the certificate expires weekly.
-
-Either way, the certificate has to be **mirrored to the engines** before it does
-anything. The tab has a **Sync** button for exactly this; the app also syncs on launch
-when it finds a certificate the engines have not seen. If Sync fails, the status bar
-stays red and an alert explains why — a certificate the container engine cannot read is
-indistinguishable from no certificate at all.
+For profiles limited to listed devices, configure the intended device's UDID. The routed signer checks the real key, leaf, identifier and associated profile before it signs. It does not promise to preserve capabilities the profile lacks. The **Sync** indicator reports a separate legacy mirror used by the guest runtime, not device reachability or a verified installation. See [security notes](security.md).
 
 ---
 
@@ -76,15 +55,13 @@ Put an IPA on the device by any route:
 
 1. **AirDrop or Files** — share it to KlyxSign. It lands in the app's `Inbox/`.
 2. **Wi-Fi uploader** — the app advertises itself as `klyxsign` over Bonjour. From any
-   browser on the same network, open `http://klyxsign.local:8080` and drop the file in.
+   browser on the same trusted network, open the **full upload URL** shown in Settings. The anonymous root does not display the form.
    See [the uploader notes](usage.md#wi-fi-upload).
-3. **Discover** — add a repository source and install straight from the catalogue.
+3. **Discover** — add a repository source and download into the embedded signer library.
 4. **A deep link** — `klyxsign://install?url=<https url>`. See
    [deep links](usage.md#deep-links).
 
-Imported IPAs appear in **Library**. Tapping one shows the routing sheet, which says
-which mode it chose and why. If it says SpringBoard, the app genuinely cannot run in a
-container; see [routing](signing-limits.md#how-routing-decides).
+For the reviewed path use **Containers → +** or open the file from Files. Confirm the guest or signed Home Screen route. The embedded signer library is a separate flow. See [routing](signing-limits.md#how-routing-decides) and the [physical acceptance checks](device-validation.md).
 
 ---
 

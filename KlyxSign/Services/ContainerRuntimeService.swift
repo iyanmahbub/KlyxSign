@@ -86,9 +86,8 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         let scoped = picked.startAccessingSecurityScopedResource()
         defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
 
-        let destination = inbox.appendingPathComponent(picked.lastPathComponent)
+        let destination = inbox.appendingPathComponent(UUID().uuidString + "-" + picked.lastPathComponent)
         let fm = FileManager.default
-        try? fm.removeItem(at: destination)
         do {
             try fm.copyItem(at: picked, to: destination)
         } catch {
@@ -101,21 +100,17 @@ final class ContainerRuntimeService: ContainerRuntimePort {
     /// .app under the guest roots and registers it with the shared model, so the
     /// very next `guests()` / `launch(_:)` sees it. This is what "Add to
     /// Containers" promises — no SpringBoard install, no provisioning profile.
-    func importGuest(from ipa: URL) async throws -> GuestAppSummary {
-        let scoped = ipa.startAccessingSecurityScopedResource()
-        defer { if scoped { ipa.stopAccessingSecurityScopedResource() } }
+    func importGuest(from input: ReviewedIPA) async throws -> GuestAppSummary {
 
         let work = KlyxPaths.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
-        try SayoCore.unzip(ipa, to: work)
-
-        let payload = work.appendingPathComponent("Payload", isDirectory: true)
-        guard let appBundle = (try? FileManager.default.contentsOfDirectory(at: payload,
-                                                                          includingPropertiesForKeys: nil))?
-            .first(where: { $0.pathExtension == "app" }) else {
-            throw ContainerError.importFailed("The IPA has no Payload/*.app inside it.")
-        }
+        let tree = work.appendingPathComponent("guest", isDirectory: true)
+        let appBundle = try await Task.detached(priority: .userInitiated) {
+            _ = try ArchiveSnapshot.extract(input.url, into: tree, expected: input.sha256)
+            return try SmartInstallRouter.rootApp(in: tree)
+        }.value
+        try Task.checkCancellation()
         return try register(appBundle: appBundle)
     }
 
@@ -135,7 +130,9 @@ final class ContainerRuntimeService: ContainerRuntimePort {
             suffix += 1
         }
         do {
-            try fm.copyItem(at: appBundle, to: destination)
+            // Both locations are in the app sandbox. Publish a complete tree when
+            // the guest root is on the same volume, without an observable half-copy.
+            try fm.moveItem(at: appBundle, to: destination)
         } catch {
             throw ContainerError.importFailed(error.localizedDescription)
         }

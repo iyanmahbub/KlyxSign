@@ -550,14 +550,22 @@ struct AppleIDView: View {
                 step = 3
                 return
             }
-            Keychain.set(tag, for: "appleid.keytag." + id.uuidString)
+            // Publish the account record only after its credentials have been read back.
             add(L("Certificate ready"))
             guard let details = SayoCore.certDetails(der) else { throw SayoError(L("Invalid certificate")) }
             let dir = Paths.certificates.appendingPathComponent(id.uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try der.write(to: dir.appendingPathComponent("cert.der"))
-            AppleAccount.saveSession(s, for: id)
-            Keychain.set(password, for: "appleid.password." + id.uuidString)
+            do {
+                try der.write(to: dir.appendingPathComponent("cert.der"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                try Keychain.storeVerified(tag, for: "appleid.keytag." + id.uuidString)
+                try AppleAccount.saveSession(s, for: id)
+                try Keychain.storeVerified(password, for: "appleid.password." + id.uuidString)
+            } catch {
+                for prefix in ["appleid.keytag.", "appleid.session.", "appleid.password."] { Keychain.delete(prefix + id.uuidString) }
+                try? FileManager.default.removeItem(at: dir)
+                // The account's signing key can belong to other enrollments; keep it.
+                throw error
+            }
             let pd = ProfileDetails(name: "Apple ID: " + s.email, teamName: team["name"] as? String ?? "", teamID: teamID,
                                     appID: teamID + ".*", expiration: details.notAfter, creation: Date(),
                                     devices: [state.settings.udid], allDevices: false, getTaskAllow: true,

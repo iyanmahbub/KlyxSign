@@ -10,9 +10,7 @@ first.
 
 ### Containers
 
-The guest list: apps that run inside KlyxSign's own process. A container-hosted app
-needs no install, so it does not consume a home-screen icon, does not need its own
-provisioning, and does not expire when a 7-day profile does.
+The guest list is separate from Home Screen apps. Registering a guest does not install it through iOS. A later launch still depends on a usable signed host, runtime, and compatible guest.
 
 Per guest you can toggle **tweak injection**, edit its `Info.plist`, and change its
 icon. The toggles are per-guest on purpose: one crashing tweak should not take out
@@ -25,7 +23,7 @@ leave it off.
 ### Discover
 
 Repository browsing. Add a source URL and KlyxSign fetches its catalogue. Installs from
-here go through the same router as manual imports.
+here use the embedded signer library; this is not the host Files routing sheet.
 
 **Adding KlyxSign itself as a source.** A repository feed is published at
 `https://raynmahbub.github.io/KlyxSign/source.json`, so AltStore, SideStore and
@@ -51,8 +49,7 @@ that app installed.
 
 ### Library
 
-Everything KlyxSign knows about, installed or not, and the entry point for importing an
-IPA from Files/AirDrop. Tapping an entry opens the routing sheet.
+The embedded library of imported and signed files is not an inventory of apps installed by iOS. Use **Containers → +** or open an IPA from Files for the host routing sheet.
 
 ### Certificates
 
@@ -66,8 +63,7 @@ Two different things can be wrong with a certificate, and the UI distinguishes t
 | Expired | Past its `notAfter`. Re-issue it. |
 | Revoked | The issuing authority invalidated it. Re-issue it; do not reuse it. |
 
-Revocation is checked over OCSP before an automatic renewal, so a revoked identity is
-never silently reused.
+A cached revocation check can be stale or unknown. The routed signer rejects a known-revoked identity; that is not an online trust verdict.
 
 ### Settings
 
@@ -77,20 +73,18 @@ Service status, encrypted backup, Siri & Automation, and About.
 
 ## The routing sheet
 
-Every IPA gets routed before anything is signed or installed. The sheet shows the
-chosen mode and the reasons, and it never guesses:
+On the host Files path the sheet shows a recommendation based on bundle layout and Info.plist:
 
 | Mode | Chosen when | What happens |
 |---|---|---|
-| **Container** | no `remote-notification`, no extensions | Runs inside KlyxSign. No install, no profile expiry. |
-| **SpringBoard** | `remote-notification` in `UIBackgroundModes`, or `.appex` bundles present, or the IPA *is* an extension | Signed and installed to the home screen. |
+| **Container** | no `remote-notification`, no extensions | Can register a guest or choose signed Home Screen delivery. The host must remain usable. |
+| **SpringBoard** | `remote-notification` in `UIBackgroundModes`, or `.appex` bundles present, or the IPA *is* an extension | Requests installed delivery; unsupported nested targets are refused. |
 
 Push and extensions are hard requirements, not preferences. APNs registration is keyed
 to an installed bundle identity, and the system only discovers widgets and other
 extensions from an installed bundle. A container-hosted app would start, look fine, and
 then have a dead notification feature or no widget at all. Rewriting the app to remove
-them would strip a feature you wanted, so the router installs instead and tells you
-why.
+them would strip a feature you wanted, so the router recommends installed delivery instead. That recommendation does not provision an extension.
 
 See [Signing and routing limits](signing-limits.md) for the reasoning in full.
 
@@ -112,14 +106,11 @@ on the same network:
 http://klyxsign.local:8080
 ```
 
-The app shows a QR code containing the exact upload URL. **Scan it rather than typing the
-URL** — the URL carries a per-session token, and it is the primary defence:
+Start the server in **Settings → Background & Transfer**, then open the full **Upload URL** shown on the device. The bare host does not reveal the token.
 
-- **A token is required.** Files go to `POST /upload/<token>`, where the token is
-  generated per session and shown only in the QR code. A request to any other path gets
-  `403`. Being on the same Wi-Fi is not enough to upload.
+- **A token is required.** GET the session URL for the form; POST the IPA to that same URL. Only `.ipa` / `.tipa` archives are accepted. Import certificates/profiles locally, not over HTTP. Stop the session when finished; starting another produces a different token.
 - **Host header is checked.** A request must name `klyxsign.local` or the Bonjour name,
-  which stops a malicious page from rebinding DNS to reach the uploader.
+  or an accepted local address. This is a filter, not proof of peer identity.
 - **Requests are bounded**, and **nothing is executed**: a file lands in the Inbox
   and goes through the same routing as any other import. The current implementation
   buffers one request at a time, with a 256 MiB request ceiling and 32 KiB header cap.
@@ -147,18 +138,9 @@ These are what make Shortcuts automations possible without a Shortcuts-specific 
 
 ## Automation
 
-### Automatic renewal
+### Expiry checks
 
-A `BGAppRefreshTask` re-signs before expiry, sweeping when a certificate has
-**2 days left**.
-
-Be clear about what this is: iOS decides when background refresh runs, based on how
-often you use the app and whether Low Power Mode is on. It is best-effort by design.
-If a certificate must not expire, attach a Shortcut to a daily automation — that is the
-only path iOS does not deprioritise.
-
-Certificates obtained from an Apple ID need interaction to renew, so the sweep reports
-them as needing you rather than pretending it renewed them.
+`BGAppRefreshTask` asks iOS for an opportunity to check certificates. It flags approaching expiry, can check revocation and refreshes the guest certificate mirror. It does **not** issue a replacement certificate, renew a provisioned app, or reinstall it. Use the actual profile expiry to plan a foreground re-sign and install. Neither a background request nor a Shortcuts automation guarantees a run time.
 
 ### Siri Shortcuts
 

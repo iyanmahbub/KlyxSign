@@ -57,7 +57,7 @@ struct ServicesSettingsView: View {
             } footer: {
                 Text("iOS decides when background refresh runs; it is a request, not a "
                      + "schedule. Certificates that expire within two days are checked when "
-                     + "it fires. For a guaranteed nightly run, use the Shortcuts "
+                     + "it fires. You can also request a check using the Shortcuts "
                      + "automation below.")
             }
 
@@ -88,7 +88,7 @@ struct ServicesSettingsView: View {
             } footer: {
                 Text("Listens on port \(String(Klyx.transferPort)) over plain HTTP on your "
                      + "local network. Anyone who can reach this device and knows the "
-                     + "session URL can upload a file; uploads are never run automatically.")
+                     + "session URL can upload an IPA. Import certificates only from Files.")
             }
         }
         .navigationTitle("Background & Transfer")

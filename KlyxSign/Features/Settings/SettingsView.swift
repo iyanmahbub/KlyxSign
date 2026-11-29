@@ -86,7 +86,7 @@ struct SiriAutomationSection: View {
                 .font(.subheadline.weight(.semibold))
 
             Text("Two Shortcuts actions are available. Add them to a Personal Automation "
-                 + "to renew certificates nightly while the phone is on power.")
+                 + "to request an expiry or update check. iOS controls execution.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
