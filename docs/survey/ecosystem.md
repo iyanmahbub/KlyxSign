@@ -42,7 +42,7 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | [korboybeats/KorSign](https://github.com/korboybeats/KorSign) | present | RyukSign fork (itself Feather-derived). |
 | [Nyasami/Ksign](https://github.com/Nyasami/Ksign) | present | "Feather + ESign had a child": Feather base with ESign-style UI. No capability KlyxSign lacks. |
 | [8yy/BatSign](https://github.com/8yy/BatSign) | present | "An on-device signer that behaves like the App Store" — store-style presentation of the same signing flow. (`AdGanamey/BatSign` from the brief does not resolve.) |
-| [Mesutcydev/ForgeSign-iOS](https://github.com/Mesutcydev/ForgeSign-iOS) | vendored | On-device signer wrapping **zsign** in SwiftUI. KlyxSign already carries a ZSign engine at `Engines/KlyxSandbox/ZSign` (Feather's modified copy) behind `SigningEngineService`. |
+| [Mesutcydev/ForgeSign-iOS](https://github.com/Mesutcydev/ForgeSign-iOS) | vendored | On-device signer wrapping **zsign** in SwiftUI. KlyxSign vendors the same API surface at `Engines/KlyxSandbox/ZSign` (Feather's modified copy) — uncompiled, with `KlyxSign/Services/KlyxSignerShim.m` implementing `ZSigner` on KlyxCoreC instead (see `Engines/README.md`). |
 | [SternXD/SideSign](https://github.com/SternXD/SideSign) | out of scope | Swift package pinned to a personal SideStore fork; not a signer capability. |
 
 ## Stores, refresh and install
