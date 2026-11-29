@@ -163,8 +163,8 @@ public struct CertificateTrustSnapshot: Identifiable, Equatable, Hashable, Senda
 
     public init(certificateID: String,
                 status: OCSPCertificateStatus,
-                responderURL: String?,
-                checkedAt: Date?) {
+                responderURL: String? = nil,
+                checkedAt: Date? = nil) {
         self.certificateID = certificateID
         self.status = status
         self.responderURL = responderURL
@@ -195,12 +195,12 @@ public struct CertificateSummary: Identifiable, Hashable, Sendable {
                 nickname: String,
                 teamName: String = "",
                 serialNumber: String = "",
-                expiresAt: Date?,
-                daysLeft: Int?,
+                expiresAt: Date? = nil,
+                daysLeft: Int? = nil,
                 isMirroredToEngines: Bool,
                 isSelected: Bool = false,
                 trustStatus: OCSPCertificateStatus = .unknown(diagnostic: "Not checked yet"),
-                lastCheckedAt: Date?) {
+                lastCheckedAt: Date? = nil) {
         self.id = id
         self.nickname = nickname
         self.teamName = teamName
@@ -250,7 +250,7 @@ public struct AppleDevelopmentCertificateSummary: Identifiable, Hashable, Sendab
 
     public init(serialNumber: String,
                 machineName: String,
-                expiresAt: Date?) {
+                expiresAt: Date? = nil) {
         self.serialNumber = serialNumber
         self.machineName = machineName
         self.expiresAt = expiresAt
@@ -266,7 +266,7 @@ public struct LocalSigningIdentitySummary: Hashable, Sendable {
 
     public init(certificateID: UUID,
                 serialNumber: String,
-                expiresAt: Date?,
+                expiresAt: Date? = nil,
                 hasPrivateKey: Bool) {
         self.certificateID = certificateID
         self.serialNumber = serialNumber
@@ -300,7 +300,7 @@ public struct CertificateConflictPrompt: Identifiable, Hashable, Sendable {
     }
 
     public init(activeCertificates: [AppleDevelopmentCertificateSummary],
-                matchingIdentityID: UUID?,
+                matchingIdentityID: UUID? = nil,
                 options: [CertificateConflictAction] = CertificateConflictAction.allCases) {
         self.activeCertificates = activeCertificates
         self.matchingIdentityID = matchingIdentityID
@@ -347,7 +347,7 @@ public struct CredentialHandoffRequest: Sendable {
 
     public init(pkcs12URL: URL,
                 provisioningProfileURL: URL,
-                pairingRecordURL: URL?,
+                pairingRecordURL: URL? = nil,
                 password: String,
                 nickname: String) {
         self.pkcs12URL = pkcs12URL
@@ -367,7 +367,7 @@ public struct CredentialHandoffReport: Equatable, Sendable {
     public init(certificateNickname: String,
                 certificateExpiresAt: Date,
                 pairingImported: Bool,
-                pairingWarning: String?) {
+                pairingWarning: String? = nil) {
         self.certificateNickname = certificateNickname
         self.certificateExpiresAt = certificateExpiresAt
         self.pairingImported = pairingImported
@@ -444,9 +444,9 @@ public struct SignedAppSummary: Identifiable, Hashable, Sendable {
                 name: String,
                 bundleID: String,
                 version: String,
-                signedAt: Date?,
-                expiresAt: Date?,
-                certificateID: String?,
+                signedAt: Date? = nil,
+                expiresAt: Date? = nil,
+                certificateID: String? = nil,
                 certificateName: String = "",
                 trustStatus: OCSPCertificateStatus = .unknown(diagnostic: "Not checked yet"),
                 isContainerApp: Bool = false,
@@ -521,7 +521,7 @@ public struct ProvisioningSummary: Hashable, Sendable {
                 teamName: String,
                 appIDName: String,
                 entitlementKeys: [String],
-                expiresAt: Date?) {
+                expiresAt: Date? = nil) {
         self.name = name
         self.teamName = teamName
         self.appIDName = appIDName
@@ -668,7 +668,7 @@ public struct RouteDecision: Identifiable, Hashable, Sendable {
                 hasPush: Bool,
                 hasExtensions: Bool,
                 reasons: [String],
-                preflight: IPAPreflightReport?) {
+                preflight: IPAPreflightReport? = nil) {
         self.id = id
         self.mode = mode
         self.input = input
@@ -763,12 +763,12 @@ public struct CertificateCompatibilityReport: Hashable, Sendable {
     }
 
     public init(hasSelectedCertificate: Bool,
-                certificateNickname: String?,
-                profileName: String?,
+                certificateNickname: String? = nil,
+                profileName: String? = nil,
                 bundleIDMatches: Bool,
                 deviceUDIDIncluded: Bool,
                 isExpired: Bool,
-                expiresAt: Date?,
+                expiresAt: Date? = nil,
                 grantedAppGroups: [String],
                 missingAppGroups: [String],
                 issues: [String]) {
@@ -1079,8 +1079,8 @@ public struct AnisetteHealthReport: Equatable, Hashable, Sendable {
     public init(source: AnisetteSource,
                 isReachable: Bool,
                 resolvedEndpoint: String,
-                latencyMilliseconds: Int?,
-                clientInfo: AnisetteClientInfo?,
+                latencyMilliseconds: Int? = nil,
+                clientInfo: AnisetteClientInfo? = nil,
                 detail: String,
                 checkedAt: Date) {
         self.source = source
@@ -1214,7 +1214,7 @@ public struct SavedAppSigningRecipe: Codable, Equatable, Hashable, Sendable {
     public var updatedAt: Date
 
     public init(appID: String,
-                originalSHA256Hex: String?,
+                originalSHA256Hex: String? = nil,
                 originalBundleID: String,
                 effectiveBundleID: String,
                 displayName: String,
@@ -1222,7 +1222,7 @@ public struct SavedAppSigningRecipe: Codable, Equatable, Hashable, Sendable {
                 injectedTweaks: [String],
                 targetMode: RefreshTargetMode,
                 requireTunnel: Bool,
-                guestRelativePath: String?,
+                guestRelativePath: String? = nil,
                 updatedAt: Date) {
         self.appID = appID
         self.originalSHA256Hex = originalSHA256Hex
@@ -1254,7 +1254,7 @@ public struct AppRefreshResult: Equatable, Hashable, Sendable {
                 bundleID: String,
                 targetMode: RefreshTargetMode,
                 certificateName: String,
-                validUntil: Date?,
+                validUntil: Date? = nil,
                 appliedOverrides: SigningOverrides,
                 appliedTweaks: [String],
                 outcomeMessage: String) {
@@ -1582,9 +1582,9 @@ public struct DevicePairingSnapshot: Equatable, Sendable {
     public init(tunnelStatus: DeviceTunnelStatus = .unchecked,
                 pairingStatus: DevicePairingStatus = .notPaired,
                 developerMode: DeveloperModeReadiness = .unverified,
-                pairingCode: String?,
-                tunnelEndpoint: String?,
-                detail: String?) {
+                pairingCode: String? = nil,
+                tunnelEndpoint: String? = nil,
+                detail: String? = nil) {
         self.tunnelStatus = tunnelStatus
         self.pairingStatus = pairingStatus
         self.developerMode = developerMode
@@ -1918,7 +1918,7 @@ public struct CatalogSourceHealth: Identifiable, Codable, Equatable, Hashable, S
                 name: String,
                 url: String,
                 isEnabled: Bool,
-                lastCheckedAt: Date?,
+                lastCheckedAt: Date? = nil,
                 status: CatalogSourceHealthStatus) {
         self.id = id
         self.name = name
@@ -1953,7 +1953,7 @@ public struct CatalogAppOffering: Identifiable, Codable, Equatable, Hashable, Se
                 releaseDate: String,
                 sizeBytes: Int64,
                 downloadURL: String,
-                sha256: String?,
+                sha256: String? = nil,
                 releaseNotes: String) {
         self.id = id
         self.sourceID = sourceID
@@ -2013,8 +2013,8 @@ public struct CatalogAppEntry: Identifiable, Codable, Equatable, Hashable, Senda
                 developerName: String,
                 subtitle: String,
                 localizedDescription: String,
-                iconURL: String?,
-                tintColorHex: String?,
+                iconURL: String? = nil,
+                tintColorHex: String? = nil,
                 screenshotURLs: [String],
                 category: CatalogCategory,
                 offerings: [CatalogAppOffering]) {
@@ -2187,9 +2187,9 @@ public struct TweakCrashGuardRecord: Codable, Equatable, Hashable, Sendable {
                 hasInjectedTweaks: Bool,
                 tweakSafeModeEnabled: Bool = false,
                 consecutiveRapidCrashCount: Int = 0,
-                activeLaunchStartedAt: Date?,
+                activeLaunchStartedAt: Date? = nil,
                 skipTweaksForNextLaunch: Bool = false,
-                lastCrashAt: Date?) {
+                lastCrashAt: Date? = nil) {
         self.appIdentifier = appIdentifier
         self.bundleID = bundleID
         self.displayName = displayName
