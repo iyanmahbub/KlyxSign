@@ -100,6 +100,10 @@ final class DependencyContainer: ObservableObject {
     func start() {
         guard !didStart else { return }
         didStart = true
+        Installer.pairedDelivery = { [weak self] ipa, progress in
+            guard let device = self?.deviceInstall else { throw DeviceInstallError.unavailable }
+            try await device.install(signedIPA: ipa, progress: progress)
+        }
         BackgroundRenewalService.shared.register()
         BackgroundRenewalService.shared.schedule()
         // Files uploaded over the local transfer listener land in Inbox/; route

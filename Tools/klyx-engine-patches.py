@@ -1196,6 +1196,35 @@ def main() -> int:
         'else { throw SayoError("Cannot construct the install URL") }\n        guard await UIApplication.shared.open(u) else { throw SayoError("iOS refused the install request") }\n        return false',
         "distinguish OTA dispatch failure from user confirmation")))
 
+    # Optional Codable fields preserve existing library records. On new records
+    # delivery and reminders use the actual profile, not a guessed account tier.
+    src = "Engines/KlyxSignerUI/Sources/"
+    for name, old, new in [
+        ("Models.swift", "    var viaAppleID: Bool? = nil", """    var viaAppleID: Bool? = nil
+    var certificateID: UUID? = nil
+    var localProvision: Bool? = nil
+    var validUntil: Date? = nil"""),
+        ("AppState.swift", "        let profileData = profile", """        let profileData = profile
+        let actualProfile = SayoCore.profilePlist(profile)
+        let localProvision = actualProfile?["LocalProvision"] as? Bool
+        let validUntil = (actualProfile?["ExpirationDate"] as? Date).map { min($0, ident.details.notAfter) }"""),
+        ("AppState.swift", "                                 container: container ? true : nil)", """                                 certificateID: c.id, localProvision: localProvision, validUntil: validUntil,
+                                 container: container ? true : nil)"""),
+        ("AppState.swift", "let fire = app.signedAt.addingTimeInterval(6 * 24 * 3600).timeIntervalSinceNow",
+         "guard let expiry = app.validUntil else { return }\n            let fire = expiry.addingTimeInterval(-24 * 3600).timeIntervalSinceNow"),
+        ("Installer.swift", "    /// Whether this app goes through the pairing tunnel", """    // Host adapter: library re-installs must use the same probe and serialization as routed installs.
+    @MainActor static var pairedDelivery: ((URL, @escaping (Int, String) -> Void) async throws -> Void)?
+
+    /// Whether this app goes through the pairing tunnel"""),
+        ("Installer.swift", "        switch state.settings.installMethod {", """        if app.localProvision == true { return true }
+        switch state.settings.installMethod {"""),
+        ("Installer.swift", "        if usesPairing(app, state: state) {", """        if let expiry = app.validUntil, expiry <= Date() { throw SayoError("The signed profile or certificate has expired.") }
+        if usesPairing(app, state: state) {"""),
+        ("Installer.swift", "            try await DeviceLink.install(ipa: state.ipaURL(app), address: state.settings.tunnelAddress, port: 49152)",
+         "            guard let pairedDelivery else { throw SayoError(\"The device installer is unavailable\") }\n            try await pairedDelivery(state.ipaURL(app))"),
+    ]:
+        actions.append((name + " profile-aware delivery", replace(src + name, old, new, "profile-aware delivery")))
+
     actions.append(("LCUtils.m loadStore",) + tuple(
         [replace("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.m",
                  LCUTILS_LOAD_OLD, LCUTILS_LOAD_NEW,

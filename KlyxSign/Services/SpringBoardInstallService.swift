@@ -53,19 +53,18 @@ final class SpringBoardInstallService {
                                ipaFile: ipa.lastPathComponent,
                                size: size,
                                tweaks: [],
-                               viaAppleID: viaAppleID)
+                               viaAppleID: viaAppleID, certificateID: artifact.certificateID,
+                               localProvision: artifact.localProvision, validUntil: artifact.validUntil)
         state.signed.insert(record, at: 0)
         state.save()
 
-        if viaAppleID {
-            // Free profiles expire in 7 days: the same reminder the signer's own
-            // flow installs (AppState.remindBeforeExpiry).
+        if artifact.localProvision {
             AppState.remindBeforeExpiry(record)
         }
 
         // Profile type, not the enrollment method: an imported P12 can also
         // have a free (LocalProvision) profile. Never silently try OTA for it.
-        let requiresPairing = requireTunnel || artifact.localProvision || Installer.usesPairing(record, state: state)
+        let requiresPairing = requireTunnel || Installer.usesPairing(record, state: state)
         if requiresPairing {
             guard let device else { throw DeviceInstallError.unavailable }
             try await device.install(signedIPA: ipa, progress: progress)

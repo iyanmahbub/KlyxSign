@@ -68,14 +68,14 @@ struct InstallPlan {
 
 enum SmartInstallRouter {
     /// Analyses an IPA without side effects other than the scratch directory.
-    static func plan(for ipa: URL) throws -> InstallPlan {
+    static func plan(for ipa: URL) throws -> (plan: InstallPlan, input: ReviewedIPA) {
         let work = KlyxPaths.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
 
-        try SayoCore.unzip(ipa, to: work)
-
-        return try inspect(appBundle: rootApp(in: work))
+        let tree = work.appendingPathComponent("review", isDirectory: true)
+        let receipt = try ArchiveSnapshot.extract(ipa, into: tree)
+        return (try inspect(appBundle: rootApp(in: tree)), receipt)
     }
 
     static func rootApp(in extracted: URL) throws -> URL {

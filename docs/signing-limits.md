@@ -1,8 +1,6 @@
 # Signing and routing limits
 
-Why KlyxSign cannot do certain things, and what to do instead. Every limit here is
-structural — imposed by iOS, codesigning, or the certificate model — not a feature that
-was skipped. Where a workaround exists, it is named.
+Why KlyxSign cannot do certain things, and what to do instead. Some restrictions are imposed by iOS and profiles; others are limitations of the current implementation.
 
 ---
 
@@ -15,7 +13,7 @@ Installing an app on iOS is not a file copy. iOS will only launch a binary whose
 signature is valid and whose signing identity the device trusts. That means:
 
 1. To install KlyxSign, something must sign KlyxSign.
-2. The thing doing the signing must already be running on the device.
+2. Before KlyxSign can run, another authorized tool must deliver that signed host. Signing may take place on a Mac.
 
 If KlyxSign were that thing, it would have to be running before it was installed. So
 some other signer has to go first — AltStore, SideStore, ESign, Sideloadly, or a paid
@@ -50,8 +48,7 @@ bundles and the system validates them at install. It cannot refresh its own sign
 place: the code pages of a running process are already mapped and validated, and no app
 may rewrite its own executable and have the system accept it.
 
-Automatic renewal therefore applies to the apps and certificates it manages, never to
-KlyxSign itself.
+Background checks do not reissue identities or reinstall apps, including KlyxSign.
 
 ---
 

@@ -42,7 +42,7 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
         defer { try? fm.removeItem(at: work) }
 
         let input = try await Task.detached(priority: .userInitiated) {
-            try SayoCore.unzip(request.ipa, to: tree)
+            _ = try ArchiveSnapshot.extract(request.input.url, into: tree, expected: request.input.sha256)
             return try RoutedArchive(extracted: tree)
         }.value
         try Task.checkCancellation()
@@ -75,6 +75,6 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
         try fm.moveItem(at: staged, to: url)
         return SignedIPAArtifact(url: url, metadata: metadata, certificateID: context.certificate.id,
                                  certificateName: context.certificate.nickname, viaAppleID: context.certificate.fromAppleID,
-                                 localProvision: context.localProvision)
+                                 localProvision: context.localProvision, validUntil: context.validUntil)
     }
 }

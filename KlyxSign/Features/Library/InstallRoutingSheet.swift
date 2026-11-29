@@ -11,7 +11,7 @@
 //
 //    * "Add to Containers" unpacks the IPA and registers the .app as a guest
 //      that runs inside KlyxSign (no SpringBoard install, no profile expiry).
-//    * "Sign & Install" signs the IPA with the mirrored certificate and asks the
+//    * "Sign & Install" signs the IPA with the selected identity and profile and asks the
 //      existing installer to route it. Compatible profiles may use OTA; routes that
 //      require the pairing tunnel fail clearly when the backend is unavailable.
 //
@@ -22,7 +22,7 @@ import SwiftUI
 /// Closures, not protocols: the sheet is a leaf view and needs no substitution.
 struct InstallActions {
     /// Unpacks the IPA and registers the guest; returns an outcome line.
-    var addToContainers: (URL) async throws -> String
+    var addToContainers: (ReviewedIPA) async throws -> String
     /// Signs and installs to SpringBoard; `onProgress` reports (fraction 0...1, stage).
     var signAndInstall: (ArchiveSignRequest, _ onProgress: @escaping (Double, String) -> Void) async throws -> String
 }
@@ -129,6 +129,7 @@ struct InstallRoutingSheet: View {
                 }
             }
         }
+        .interactiveDismissDisabled(running)
     }
 
     private var actionTitle: String {
@@ -136,7 +137,6 @@ struct InstallRoutingSheet: View {
     }
 
     private func start() async {
-        let ipa = plan.ipa
         running = true
         progress = 0
         defer {
@@ -146,10 +146,10 @@ struct InstallRoutingSheet: View {
         }
         do {
             if !deviceRoute {
-                outcome = try await actions.addToContainers(ipa)
+                outcome = try await actions.addToContainers(plan.input)
             } else {
                 guard let id = deps.signing.selectedID else { outcome = deps.signing.readinessNote; return }
-                let request = ArchiveSignRequest(ipa: ipa, expectedBundleID: plan.bundleID, certificateID: id)
+                let request = ArchiveSignRequest(input: plan.input, expectedBundleID: plan.bundleID, certificateID: id)
                 outcome = try await actions.signAndInstall(request) { fraction, stage in
                     progress = fraction
                     progressStage = stage

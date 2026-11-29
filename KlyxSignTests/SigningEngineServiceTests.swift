@@ -22,7 +22,8 @@ final class SigningEngineServiceTests: XCTestCase {
         state.settings.selectedCertificate = cert.id
         state.settings.udid = "fixture-device"
         let service = SigningEngineService()
-        let request = ArchiveSignRequest(ipa: ipa, expectedBundleID: "org.example.fixture", certificateID: cert.id)
+        let (plan, input) = try SmartInstallRouter.plan(for: ipa)
+        let request = ArchiveSignRequest(input: input, expectedBundleID: plan.bundleID, certificateID: cert.id)
         let artifact = try await service.sign(request)
         defer { try? FileManager.default.removeItem(at: artifact.url) }
         XCTAssertEqual(service.state, .finished(output: artifact.url))
@@ -47,8 +48,8 @@ final class SigningEngineServiceTests: XCTestCase {
     }
 
     func testNoImplicitFallbackToAnotherIdentity() async throws {
-        let request = try ArchiveSignRequest(ipa: fixture().appendingPathComponent("input.ipa"),
-                                             expectedBundleID: "org.example.fixture", certificateID: UUID())
+        let (plan, input) = try SmartInstallRouter.plan(for: fixture().appendingPathComponent("input.ipa"))
+        let request = ArchiveSignRequest(input: input, expectedBundleID: plan.bundleID, certificateID: UUID())
         let service = SigningEngineService()
         do {
             _ = try await service.sign(request)
@@ -56,6 +57,24 @@ final class SigningEngineServiceTests: XCTestCase {
         } catch {
             guard case .failed = service.state else { return XCTFail("The failure must reach the UI") }
         }
+    }
+
+    func testAChangedArchiveCannotReuseItsReview() throws {
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+        let ipa = work.appendingPathComponent("input.ipa")
+        try fm.copyItem(at: fixture().appendingPathComponent("input.ipa"), to: ipa)
+        let (_, input) = try SmartInstallRouter.plan(for: ipa)
+        var changed = try Data(contentsOf: ipa)
+        changed.append(0) // Same path and bundle ID, different bytes.
+        try changed.write(to: ipa)
+        let tree = work.appendingPathComponent("new")
+        XCTAssertThrowsError(try ArchiveSnapshot.extract(ipa, into: tree, expected: input.sha256)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("changed after review"))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: tree.path))
     }
 
     func testRejectsWatchOrExtensionBeforeSigningAndAmbiguousRoot() throws {

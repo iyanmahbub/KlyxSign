@@ -87,6 +87,9 @@ def verify(ipa, fixture):
             target = tmp/name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(z.read(name))
+            if name in {app_path+'/Example', fw_path+'/ExampleKit'}:
+                require(z.getinfo(name).external_attr >> 16 & 0o111, 'archive lost executable mode')
+                target.chmod(0o755)
         app = tmp/app_path
         require((app/'embedded.mobileprovision').read_bytes() == (fixture/'fixture.mobileprovision').read_bytes(), 'wrong embedded profile')
         pem = tmp/'leaf.pem'

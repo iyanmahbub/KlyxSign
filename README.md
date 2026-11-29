@@ -52,44 +52,22 @@ else's certificate and die with it. You sign it once with your own identity; see
 
 ## ✨ What it is
 
-KlyxSign is a complete iOS signing and runtime stack in one app. It reads each
-IPA's own manifest, routes it to the cheapest path that will actually work, and
-tells you when a path is closed instead of failing quietly.
-
-Two open-source engines do the heavy lifting — a signing core and a guest sandbox.
-They are vendored verbatim under `Engines/` and unified behind a host layer of
-**9 protocol ports**, so the UI never touches an engine type or the filesystem
-directly.
+KlyxSign combines SayoSign's IPA signer and LiveContainer's guest runtime in an iOS host. The host uses ports for routing, storage and device delivery; some vendored screens call the engines directly. The [feature audit](docs/audit/feature-matrix.md) distinguishes the implementation from independent tests and physical-device evidence.
 
 ---
 
 ## 🚀 Features
 
-### 🧭 Smart routing — the right path, chosen for you
+### 🧭 Smart routing
 
-`SmartInstallRouter` reads each IPA's `Info.plist` and picks a mode instead of
-guessing:
+Import an IPA with **Containers → +** or open it from Files. The sheet identifies the app and recommends guest registration or a Home Screen install. A `remote-notification` background mode or bundled extension suggests that the app needs an installed identity. This is a heuristic, not a compatibility guarantee. The routed signer currently refuses extension/Watch targets: they need separate provisioning. Registering a guest is not a successful launch.
 
-| Mode | Chosen when | What you get |
-|:--|:--|:--|
-| 🟢 **Container** | no push, no extensions | runs in-process — **no install, no expiry** |
-| 🔵 **Free Apple ID** | you have a 7-day certificate | signs with it, auto-renews at 2 days left |
-| 🟣 **Paid `.p12`** | you have a full identity | signs in place, keeps the app's own entitlements |
+### 🔏 Signing identities and profiles
 
-Push notifications and extensions force a real install. Rewriting them away would
-silently break a feature you asked for, so the router installs — and explains why
-in the routing sheet.
-
-### 🔏 Signing — every identity path
-
-- **`.p12` import** — the only route to signatures that outlive 7 days and keep the
-  app's own entitlements
-- **Apple ID sign-in** — Anisette-backed, for a free 7-day certificate
-- **Certificate sync** — pushes the identity to both engines so neither signs blind
-- **OCSP re-check before every renewal** — a revoked certificate is never reused
-- **FairPlay probe** — reads `cryptid` from the Mach-O `encryption_info_command` so
-  you know an encrypted binary before you spend time on it
-- **`.mobileprovision` support** — profile inspection and handling for Apple ID flows; per-bundle extension profiles are not yet supported by the routed signer
+- **Imported identity:** select a `.p12`, its password and a matching `.mobileprovision`. Import alone doesn't establish trust, entitlements or duration.
+- **Apple account:** interactive enrollment creates a certificate/key and requests a profile for the target app. Free and paid profiles have different restrictions; check the actual dates and device list.
+- **Signing:** the route checks the selected key, certificate, profile and bundle ID. It works on a private copy, signs supported nested code before the app, and reopens the IPA before publishing it. Profile-derived entitlements may differ from the input app's.
+- **Certificate sync** is for the guest runtime's legacy mirror. The host's routed signer uses the selected identity directly. See [security notes](docs/security.md) before importing sensitive material.
 
 ### 🪄 Tweaks & customisation
 
@@ -102,18 +80,18 @@ in the routing sheet.
 
 ### 🤖 Automation & recovery
 
-- **7-day auto-renewal** via `BGAppRefreshTask`
+- **Expiry checks** via an opportunistic `BGAppRefreshTask`; it does not renew credentials or reinstall apps
 - **Siri Shortcuts** — *Refresh Certificates*, *Check App Updates* — built on
   `AppIntents`
 - **Safe mode** — `SafeModeGuard` starts a guest with tweaks bypassed when its last
   launch never reported healthy
-- **Deep links** — `klyxsign://` routes straight to a tab, a guest or a URL
+- **Deep links** — `klyxsign://` routes to a tab, source, IPA review or transfer session
 
 ### 🔐 Storage & transfer
 
 - **`.klyxbackup` vault** — PBKDF2-HMAC-SHA256, 310 000 rounds, AES-GCM; metadata
-  only, **private keys never leave the Keychain**
-- **LAN uploader** on `http://klyxsign.local:8080` with a per-session QR token
+  only; **no signing keys or passwords are included in the backup**
+- **LAN uploader** on `http://klyxsign.local:8080` with a per-session token in the upload URL
 - **Repository browsing** with real newer-version detection, not just a version string
 - **Device transport** — device builds require the Rust library; pairing, reachability and actual delivery still require a compatible phone
 
@@ -252,8 +230,7 @@ you encode it like the others.
 
 ## ⚡ Bootstrap — get KlyxSign onto the phone
 
-Installing an app requires a signer that is **already running on the device**. So
-KlyxSign cannot install itself; a self-installing app would have to be trusted
+KlyxSign needs a separately signed and installed host before its own routes can run; a self-installing app would have to be trusted
 before it was trusted. This is architectural, not a missing feature — see
 [signing limits](docs/signing-limits.md#why-klyxsign-cannot-install-itself) for the
 full argument.
@@ -276,13 +253,8 @@ on-device work only while its own profile, identity and required transport remai
 
 Either way, finish with:
 
-1. **Add an identity** — *Certificates* → import a `.p12`, or sign in with an Apple
-   ID for a 7-day certificate. Press **Sync** so the engines can see it. Certificates
-   are held under the engines' `LCCertificateData` contract in `UserDefaults`, not in
-   the Keychain — see [security notes](docs/security.md#signing-certificates-p12--stored-not-sealed)
-   before importing anything sensitive.
-2. **Install something** — import an IPA into *Library*. The routing sheet names
-   the mode it picked and why.
+1. **Add an identity** in *Certificates*. Select the matching certificate/profile or complete Apple-account setup. A successful guest mirror sync isn't profile validation.
+2. **Inspect an owned IPA** from *Containers → +* or Files. Confirm the route. A tunnel report or OTA prompt is not proof of launch; follow the [device checklist](docs/device-validation.md).
 
 A signed copy is never shipped on purpose: it would be tied to someone else's
 certificate and die with it.

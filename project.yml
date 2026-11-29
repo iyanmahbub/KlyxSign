@@ -423,9 +423,8 @@ targets:
       # in the SDK.
       - sdk: libarchive.tbd
       # The Live Activity extension, embedded in PlugIns/. `codeSign: false` keeps the
-      # unsigned-IPA build working in CI: the extension is not signed independently, the
-      # app's signature covers the bundle, and a signed build only needs the app's
-      # identity. Removing this dependency would silently disable every Live Activity.
+      # CI host package unsigned. A signed distribution must provision and sign
+      # the extension as a separate target; the host profile alone is not sufficient.
       - target: KlyxSignLiveActivity
         embed: true
         codeSign: false

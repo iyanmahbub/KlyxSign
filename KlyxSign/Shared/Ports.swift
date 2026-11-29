@@ -190,7 +190,7 @@ struct RouteDecision: Identifiable, Hashable {
 
     var id = UUID()
     var mode: Mode
-    var ipa: URL
+    var input: ReviewedIPA
     var requireTunnel: Bool
     var displayName: String
     var bundleID: String
@@ -209,9 +209,16 @@ struct RouteDecision: Identifiable, Hashable {
 
 // MARK: - Capability ports
 
+/// Identifies the exact input bytes displayed for review. The SHA-256 is a
+/// local consistency check; it does not establish origin or publisher trust.
+struct ReviewedIPA: Hashable {
+    let url: URL
+    let sha256: Data
+}
+
 /// An explicit selection, not mutable engine defaults. No secret crosses the port.
 struct ArchiveSignRequest {
-    let ipa: URL
+    let input: ReviewedIPA
     let expectedBundleID: String
     let certificateID: UUID
 }
@@ -223,6 +230,7 @@ struct SignedIPAArtifact {
     let certificateName: String
     let viaAppleID: Bool
     let localProvision: Bool
+    let validUntil: Date
 }
 
 @MainActor
@@ -246,7 +254,7 @@ protocol ContainerRuntimePort: AnyObject {
     func importIPA(from picked: URL) async throws -> URL
     /// Installs an IPA as a container guest: unpacks it and registers the .app
     /// under the guest roots so `launch(_:)` can run it in-process.
-    func importGuest(from ipa: URL) async throws -> GuestAppSummary
+    func importGuest(from input: ReviewedIPA) async throws -> GuestAppSummary
     func setTweaksEnabled(_ enabled: Bool, for guest: String)
 }
 

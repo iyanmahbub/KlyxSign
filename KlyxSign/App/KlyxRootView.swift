@@ -37,11 +37,11 @@ final class KlyxWorkspace: ObservableObject {
             defer { inspecting = false }
             routerError = nil
             do {
-                let plan = try await Task.detached(priority: .userInitiated) {
-                        try SmartInstallRouter.plan(for: ipa)
-                    }.value
+                let (plan, input) = try await Task.detached(priority: .userInitiated) {
+                    try SmartInstallRouter.plan(for: ipa)
+                }.value
                 decision = RouteDecision(mode: plan.mode == .container ? .container : .springboard,
-                                         ipa: ipa,
+                                         input: input,
                                          requireTunnel: requireTunnel,
                                          displayName: plan.displayName,
                                          bundleID: plan.bundleID,
@@ -87,12 +87,12 @@ struct KlyxRootView: View {
             InstallRoutingSheet(
                 plan: decision,
                 actions: InstallActions(
-                    addToContainers: { ipa in
+                    addToContainers: { input in
                         // Container guests are signed at launch (LCAppModel does it
                         // before handing over); installing is unpack + register.
                         deps.report(job: .install, progress: 0, subject: decision.displayName)
                         do {
-                            let guest = try await deps.containers.importGuest(from: ipa)
+                            let guest = try await deps.containers.importGuest(from: input)
                             deps.report(job: nil, progress: 1, status: "Added to Containers")
                             return "\(guest.displayName) was added. Open it from Containers to test launch."
                         } catch {

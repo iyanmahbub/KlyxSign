@@ -9,6 +9,7 @@ struct ArchiveSigningContext {
     let profile: Data
     let bundleID: String
     let localProvision: Bool
+    let validUntil: Date
     let compression: Int32
 }
 
@@ -94,11 +95,12 @@ struct SelectedSigningProfile {
               SecKeyIsAlgorithmSupported(identity.key, .sign, .rsaSignatureMessagePKCS1v15SHA256) else {
             throw SayoError("This signer needs a matching RSA private key and leaf certificate.")
         }
-        guard let plist = SayoCore.profilePlist(profile) else { throw SayoError("Cannot read the selected provisioning profile.") }
+        guard let plist = SayoCore.profilePlist(profile), let expiry = plist["ExpirationDate"] as? Date else { throw SayoError("Cannot read the selected provisioning profile.") }
         let target = ProfileTarget(bundleID: bundleID, udid: settings.udid.trimmingCharacters(in: .whitespacesAndNewlines), needsPush: app.hasPush)
         try target.validate(profile: plist, leaf: identity.certificate, team: identity.details.team)
         guard bundleID.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "") != .orderedSame else { throw SayoError("Unsupported target bundle identifier.") }
         return ArchiveSigningContext(certificate: cert, identity: identity, profile: profile, bundleID: bundleID,
-                                     localProvision: plist["LocalProvision"] as? Bool == true, compression: Int32(settings.compressionLevel))
+                                     localProvision: plist["LocalProvision"] as? Bool == true, validUntil: min(expiry, identity.details.notAfter),
+                                     compression: Int32(settings.compressionLevel))
     }
 }
