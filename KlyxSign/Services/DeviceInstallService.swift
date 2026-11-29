@@ -6,11 +6,11 @@
 //
 //  Why the shell needs this at all
 //  ------------------------------
-//  The no-computer install route is `klyxsign://install?url=<ipa>&tunnel=1`. The app
-//  already owns every piece of it: `KlyxDeepLink` routes the scheme, `DeviceTransportService`
-//  downloads, `SmartInstallRouter` decides how the app should run, and `DeviceLink.install`
-//  performs the tunnel install through `sayo_idev_install` — the same call `Installer`
-//  makes when a user picks an app from the Library.
+//  The optional tunnel route is `klyxsign://install?url=<ipa>&tunnel=1`. The app has
+//  the routing and adapter code, but the default build links `SayoIdevStubs.c`, so the
+//  route is rejected before downloading unless `KLYX_IDEV` and the Rust static library
+//  are both configured. `DeviceLink.install` then shares the engine API used by
+//  `Installer`; that tunnel-enabled configuration is not validated here.
 //
 //  THE SEQUENCE, AND WHY THE ROUTER IS IN IT
 //  -----------------------------------------
@@ -23,9 +23,9 @@
 //  (the tunnel expects a signed IPA — `SpringBoardInstallService` follows the same
 //  sign-then-install order) and then delivered over the tunnel.
 //
-//  Deliberately reusing `DeviceLink` rather than reimplementing pairing: the tunnel,
-//  the RPPairing file handling and the 49152 endpoint already work, and a second copy
-//  would be a second thing to get wrong.
+//  Reuses the vendored `DeviceLink` and pairing-file handling rather than cloning the
+//  protocol. Their runtime behavior is not claimed until the Rust library is linked and
+//  a tunnel-enabled build is validated on supported devices.
 //
 //  NOTE ON THE TUNNEL ITSELF: `sayo_idev_*` links against `SayoIdevStubs.c` in the
 //  default build (Engines/KlyxIdev's Rust staticlib is not built by XcodeGen), so
@@ -42,8 +42,8 @@ final class DeviceInstallService: ObservableObject, DeviceInstallPort {
     /// Signs SpringBoard candidates before the tunnel upload. Injected rather than
     /// fetched so a preview or a test can stand in for the engine.
     private let signing: SigningEnginePort?
-    /// LocalDevVPN's address of this iPhone. `DeviceLink.check` and `Installer` both
-    /// default to this; kept in one place here rather than repeated as a literal.
+    /// Configured tunnel address for a tunnel-enabled build. Its reachability is not
+    /// inferred from the value and must be validated on the target device/network.
     private let address: String
     private let port: Int
 
@@ -62,11 +62,21 @@ final class DeviceInstallService: ObservableObject, DeviceInstallPort {
         self.port = port
     }
 
+    static var pairingTunnelAvailableInThisBuild: Bool {
+        #if KLYX_IDEV
+        true
+        #else
+        false
+        #endif
+    }
+
+    var isTunnelAvailable: Bool { Self.pairingTunnelAvailableInThisBuild }
     var isPaired: Bool { DeviceLink.isPaired }
 
     private var tunnelAddress: String { addressProvider?() ?? address }
 
     func probe() async throws -> String {
+        guard isTunnelAvailable else { throw DeviceInstallError.tunnelUnavailableInBuild }
         guard isPaired else {
             throw DeviceInstallError.notPaired
         }
@@ -77,6 +87,7 @@ final class DeviceInstallService: ObservableObject, DeviceInstallPort {
     /// decided a real install is required.
     func installRemoteIPA(from remote: URL,
                           progress: @escaping (Int, String) -> Void) async throws -> TunnelInstallOutcome {
+        guard isTunnelAvailable else { throw DeviceInstallError.tunnelUnavailableInBuild }
         guard isPaired else { throw DeviceInstallError.notPaired }
 
         progress(5, "Downloading")
@@ -118,10 +129,13 @@ final class DeviceInstallService: ObservableObject, DeviceInstallPort {
 /// Failures this adapter can produce before the engine is involved. Engine-side errors
 /// arrive as `SayoError` and are passed through with their own messages.
 enum DeviceInstallError: LocalizedError {
+    case tunnelUnavailableInBuild
     case notPaired
 
     var errorDescription: String? {
         switch self {
+        case .tunnelUnavailableInBuild:
+            return "This build does not include the pairing tunnel (libsayoidev). Over-the-air installation may still work with a compatible profile and install method."
         case .notPaired:
             return "Pair this iPhone first: Settings → Installing → Pair this iPhone."
         }

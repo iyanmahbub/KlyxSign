@@ -120,12 +120,12 @@ URL** — the URL carries a per-session token, and it is the primary defence:
   `403`. Being on the same Wi-Fi is not enough to upload.
 - **Host header is checked.** A request must name `klyxsign.local` or the Bonjour name,
   which stops a malicious page from rebinding DNS to reach the uploader.
-- **Requests are size-capped**, and **nothing is executed**: a file lands in the Inbox
-  and goes through the same routing as any other import.
-- **Plain HTTP on 8080 is the point.** A browser would not trust a self-signed
-  certificate for `klyxsign.local`, so TLS would produce a warning screen instead of a
-  working uploader. There is an optional TLS listener on port 8081 for clients that
-  can accept the generated certificate; the QR code points at 8080.
+- **Requests are bounded**, and **nothing is executed**: a file lands in the Inbox
+  and goes through the same routing as any other import. The current implementation
+  buffers one request at a time, with a 256 MiB request ceiling and 32 KiB header cap.
+- **The listener is HTTP only.** The session token controls who may upload, but the
+  upload is not encrypted in transit. Use it only on a trusted local network; TLS is
+  not implemented and there is no listener on port 8081.
 - Some networks block Bonjour or client-to-client traffic. If `klyxsign.local` does not
   resolve, use the device's IP address with the same token path — the server listens on
   all interfaces.

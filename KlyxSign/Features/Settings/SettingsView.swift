@@ -38,6 +38,19 @@ struct HostSettingsView: View {
                 Text("Signing")
             }
 
+            Section("Device installation") {
+                Label(deps.deviceInstall?.isTunnelAvailable == true
+                      ? "Pairing tunnel included in this build"
+                      : "Pairing tunnel unavailable in this build",
+                      systemImage: deps.deviceInstall?.isTunnelAvailable == true
+                        ? "checkmark.circle" : "exclamationmark.triangle")
+                    .foregroundStyle(deps.deviceInstall?.isTunnelAvailable == true
+                                     ? SemanticColor.positive.color : SemanticColor.warning.color)
+                Text("Tunnel reachability still requires pairing and a compatible device. Over-the-air installation remains available only when the profile and install-method setting support it.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             Section {
                 NavigationLink {
                     VaultBackupView()

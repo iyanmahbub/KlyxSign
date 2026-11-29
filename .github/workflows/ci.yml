@@ -447,6 +447,12 @@ jobs:
           # build; this step is the one that works on a runner without a toolchain.
           python3 Tools/klyx-arch-check.py
 
+      - name: Archive extraction safety
+        run: |
+          # Compiles the patched C ZIP reader and exercises traversal, symlink,
+          # malformed local headers, duplicate paths, expansion limits and CRC failures.
+          python3 Tools/test-archive-safety.py
+
       - name: Every .swift file is in a target's sources
         run: |
           # A new file under KlyxSign/ or Platform/ that no target compiles is invisible:

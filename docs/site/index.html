@@ -55,13 +55,6 @@
           <a class="btn" id="download-btn" href="#" hidden>Download IPA</a>
         </div>
 
-        <!-- First-party route: hands the build to KlyxSign's own pairing tunnel.
-             Hidden until a release exists, because the link needs a real .ipa URL. -->
-        <div class="actions" id="tunnel-row" hidden>
-          <a class="btn" id="tunnel-btn" href="#">
-            Install with KlyxSign&nbsp;· no computer
-          </a>
-        </div>
         <p class="muted" id="tunnel-note" hidden style="margin-top:8px;font-size:13px"></p>
 
         <dl class="meta" id="release-meta" hidden>
@@ -282,26 +275,13 @@ function updateInstallPanel(source) {
     installBtn.disabled = false;
     installBtn.onclick = () => { location.href = 'installer.html?' + params.toString(); };
 
-    // Our own scheme. klyxInstallLink() returns null when there is no usable URL, so
-    // the row stays hidden rather than offering a dead tap.
-    const tunnelLink = window.Klyx.klyxInstallLink(source);
-    const tunnelRow = $('#tunnel-row');
+    // Do not advertise a no-computer/tunnel CTA: the default app links explicit
+    // failure stubs for the pairing API. Keep this notice beside available releases.
     const tunnelNote = $('#tunnel-note');
-    if (tunnelLink) {
-      const tunnelBtn = $('#tunnel-btn');
-      tunnelBtn.href = tunnelLink;
-      tunnelRow.hidden = false;
-      tunnelNote.hidden = false;
-      // No version number in this string on purpose: R8b pins every published floor in
-      // this file to project.yml's deploymentTarget, and this route's requirement is a
-      // pairing capability rather than a different app floor. Any version written here
-      // would read as a contradiction of the stated minimum, and the gate treats a
-      // mismatch in this file as an error.
-      tunnelNote.textContent =
-        'KlyxSign installs this itself through its pairing tunnel — no other app and no ' +
-        'computer. Pair once: import a pairing file, or let a self-pairing device pair ' +
-        'with itself.';
-    }
+    tunnelNote.hidden = false;
+    tunnelNote.textContent =
+      'Pairing-tunnel installation is unavailable in the default build. Use the ' +
+      'download/OTA route only when your profile and install method support it.';
 
     // The QR carries the OTA generator link, so scanning it on a phone lands
     // straight on the page that can hand the build to iOS.

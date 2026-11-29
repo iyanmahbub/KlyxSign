@@ -89,7 +89,7 @@ in the routing sheet.
 - **OCSP re-check before every renewal** — a revoked certificate is never reused
 - **FairPlay probe** — reads `cryptid` from the Mach-O `encryption_info_command` so
   you know an encrypted binary before you spend time on it
-- **`.mobileprovision` support** — pairing and profile handling for Apple ID flows
+- **`.mobileprovision` support** — profile inspection and handling for Apple ID flows; pairing-tunnel installation is unavailable in the default build
 
 ### 🪄 Tweaks & customisation
 
@@ -115,7 +115,7 @@ in the routing sheet.
   only, **private keys never leave the Keychain**
 - **LAN uploader** on `http://klyxsign.local:8080` with a per-session QR token
 - **Repository browsing** with real newer-version detection, not just a version string
-- **Device transport** — pairing-file handling for the on-device install path
+- **Device transport** — pairing-file UI/source is present; tunnel install calls fail clearly in the default build until the Rust static library is separately linked
 
 ### 📺 Live Activities
 
@@ -137,8 +137,8 @@ Static, offline, and it uploads nothing:
 - **OTA generator** — builds the `itms-services://` link and the `manifest.plist`
   iOS needs
 - **One-tap sources** — AltStore, SideStore, LiveContainer
-- **One-tap install** — `klyxsign://install`, for the no-computer route
-- **QR hand-off** — move a feed or an install link to the phone without typing
+- **Tunnel install URI support** — recognized by the app but not advertised; the default build lacks the pairing library
+- **QR hand-off** — move a feed or the OTA installer link to the phone without typing
 
 ### 🧱 Engineering
 
@@ -258,38 +258,21 @@ before it was trusted. This is architectural, not a missing feature — see
 [signing limits](docs/signing-limits.md#why-klyxsign-cannot-install-itself) for the
 full argument.
 
-There are two ways to get past that once.
+The default build's pairing tunnel is not available, so the supported bootstrap path is the classic sideload route below. Tunnel support remains an optional, separately built capability.
 
-### 🍎 The no-computer route (iOS 27+)
+### 🔌 Pairing-tunnel install (unavailable in the default build)
 
-From **iOS 27 the iPhone can pair with itself**, which removes the only step that
-used to need a desktop. KlyxSign already owns every piece of that route — the URL
-scheme, the pairing tunnel and the installer — so the link is first-party:
+The app recognizes a tunnel install deep link, but the default target links
+`SayoIdevStubs.c`, whose pairing and install functions return an explicit
+unavailable error. The UI now reports this before attempting a tunnel operation.
+The static-library integration steps in [Engines/README.md](Engines/README.md)
+are build instructions, **not evidence that a tunnel-enabled build or device flow
+has been validated**. iOS-version-specific pairing behavior and any VPN prerequisite
+remain unverified here.
 
-```
-klyxsign://install?url=<percent-encoded https .ipa URL>
-```
-
-`KlyxDeepLink` routes it: the IPA is downloaded, run through `SmartInstallRouter`,
-and — when the plan says the app needs the home screen — signed and installed over
-the pairing tunnel via `DeviceLink` and `sayo_idev_*`. (Apps the router picks for
-Containers open the normal routing sheet instead.) The portal shows the button
-whenever a release exists — none is tagged yet; the release workflow publishes the
-first one — and that is the whole bootstrap: no other app, no computer.
-
-This route is currently exercised end-to-end only on iOS 27 with a real pairing
-file; in the default build `sayo_idev_*` is stubbed (see
-[Engines/README.md](Engines/README.md)) until the Rust static library is
-built and linked.
-
-| Your iOS | What the route needs |
-|:--|:--|
-| **27 or later** | nothing — the device pairs with itself |
-| **17.4 – 26.7** | one pairing file, made once on a desktop, then *Settings → Pair this iPhone* |
-| below 17.4 | not supported — use the route below |
-
-The one prerequisite on every version is a **loopback VPN** (LocalDevVPN or
-equivalent): the install travels over `127.0.0.1`, and iOS needs that tunnel to exist.
+Use the classic sideload route below to bootstrap KlyxSign. The ordinary over-the-air
+installer may work for compatible profiles and install-method settings, but it is not
+a replacement for a required pairing-tunnel route.
 
 ### 🧰 The classic route
 

@@ -16,14 +16,14 @@
 //
 //    * A per-session random path token (`POST /upload/<token>`), shown as a QR code.
 //    * Host header must match klyxsign.local (or the Bonjour name).
-//    * Requests are size-capped.
+//    * Requests and concurrent sessions are bounded.
 //    * Nothing is executed: uploads land in the Inbox and go through SmartInstallRouter.
 //
 //  "klyxsign.local" resolves over Bonjour only if we advertise it. We publish a
 //  _http._tcp service named "klyxsign" so <name>.local resolves on macOS/iOS peers;
-//  we also listen on all interfaces so raw-IP access works. A generated local
-//  certificate is used for the optional TLS listener on port 8081, for clients that
-//  want it (see `startTLS`).
+//  we also listen on all interfaces so raw-IP access works. This listener is HTTP,
+//  not TLS: the session token limits who can upload but does not encrypt traffic.
+//  Users should use it only on a trusted local network.
 //
 //  This is a deliberately small HTTP/1.1 implementation: iOS has no built-in server,
 //  and adding one would mean another vendored dependency.
@@ -31,6 +31,7 @@
 
 import Foundation
 import Network
+import Security
 
 @MainActor
 final class LocalTransferService: ObservableObject {
@@ -89,9 +90,8 @@ final class LocalTransferService: ObservableObject {
         }
         state = .starting
 
-        token = Self.makeToken()
-
         do {
+            token = try Self.makeToken()
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
             params.includePeerToPeer = true
@@ -158,6 +158,7 @@ final class LocalTransferService: ObservableObject {
 
     private func accept(_ connection: NWConnection) {
         guard connections.count < Self.maxConcurrentConnections else {
+            connection.start(queue: queue)
             respond(connection, status: 503, body: "Too many concurrent transfers.")
             return
         }
@@ -198,6 +199,24 @@ final class LocalTransferService: ObservableObject {
                 return
             }
 
+            // Bound headers separately so an unterminated header block cannot grow
+            // toward the larger upload limit.
+            let headerSeparator = Data("\r\n\r\n".utf8)
+            if let headerEnd = data.range(of: headerSeparator) {
+                guard data.distance(from: data.startIndex, to: headerEnd.lowerBound) <= Self.maxHeaderBytes else {
+                    self.respond(connection, status: 431, body: "Request headers are too large.")
+                    return
+                }
+            } else if data.count > Self.maxHeaderBytes {
+                self.respond(connection, status: 431, body: "Request headers are too large.")
+                return
+            }
+
+            if data.count > Self.maxRequestBytes {
+                self.respond(connection, status: 413, body: "Upload too large.")
+                return
+            }
+
             if let request = HTTPRequest.parse(data) {
                 self.handle(request, on: connection)
                 return
@@ -208,20 +227,17 @@ final class LocalTransferService: ObservableObject {
                 return
             }
 
-            if data.count > Self.maxRequestBytes {
-                self.respond(connection, status: 413, body: "Upload too large (limit \(Self.maxRequestBytes / (1024 * 1024)) MB).")
-                return
-            }
-
             self.receive(on: connection, buffer: data)
         }
     }
 
-    static let maxRequestBytes = 512 * 1024 * 1024  // 512 MB
-    /// How many connections may buffer a request at once. Each can hold up to
-    /// `maxRequestBytes`, so without a cap the listener is a memory-exhaustion
-    /// button for anything on the LAN.
-    private static let maxConcurrentConnections = 8
+    /// Whole-request cap. This intentionally bounds buffering until multipart
+    /// uploads are streamed directly to disk; the limit includes HTTP framing.
+    static let maxRequestBytes = 256 * 1024 * 1024
+    static let maxHeaderBytes = 32 * 1024
+    /// The current parser buffers a complete request in memory, so only one upload
+    /// is accepted at a time. This prevents concurrent large buffers multiplying.
+    private static let maxConcurrentConnections = 1
     /// A request that has not completed within this many seconds is dropped, so a
     /// slow or stalled client cannot hold its buffer and its slot indefinitely.
     private static let requestDeadline: TimeInterval = 120
@@ -312,9 +328,12 @@ final class LocalTransferService: ObservableObject {
         """
     }
 
-    private static func makeToken() -> String {
+    static func makeToken() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else {
+            throw TransferError.secureRandomUnavailable(status)
+        }
         return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
@@ -331,6 +350,17 @@ final class LocalTransferService: ObservableObject {
     nonisolated static func isIPAddress(_ host: String) -> Bool {
         host.split(separator: ".").count == 4
             && host.split(separator: ".").allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
+    }
+}
+
+enum TransferError: LocalizedError {
+    case secureRandomUnavailable(OSStatus)
+
+    var errorDescription: String? {
+        switch self {
+        case .secureRandomUnavailable(let status):
+            return "Could not create a secure transfer session token (Security error \(status))."
+        }
     }
 }
 
@@ -450,6 +480,7 @@ struct HTTPRequest {
         case 408: return "Request Timeout"
         case 413: return "Payload Too Large"
         case 421: return "Misdirected Request"
+        case 431: return "Request Header Fields Too Large"
         case 500: return "Internal Server Error"
         case 503: return "Service Unavailable"
         default: return "Error"
