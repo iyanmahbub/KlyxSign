@@ -156,7 +156,7 @@ final class DependencyContainer: ObservableObject {
 
         let resolvedSigning = signing ?? SigningEngineService(keptOriginals: concreteOriginals)
         self.signing = resolvedSigning
-        let resolvedContainers = containers ?? makeContainers(safeMode: guardService,
+        let resolvedContainers = containers ?? Self.makeContainers(safeMode: guardService,
                                                                crashGuard: resolvedCrashGuard,
                                                                originals: concreteOriginals)
         self.containers = resolvedContainers
@@ -165,7 +165,7 @@ final class DependencyContainer: ObservableObject {
         let resolvedRepository = repository ?? RepositoryCatalogService()
         self.repository = resolvedRepository
 
-        let identity = makeIdentityAdapters(certificates: certificates,
+        let identity = Self.makeIdentityAdapters(certificates: certificates,
                                             appleAccount: appleAccount,
                                             credentialHandoff: credentialHandoff,
                                             anisetteSource: anisetteSource,
@@ -175,7 +175,7 @@ final class DependencyContainer: ObservableObject {
         self.credentialHandoff = identity.credentialHandoff
         self.anisetteSource = identity.anisetteSource
 
-        self.library = library ?? makeLibrary(keptOriginals: concreteOriginals,
+        self.library = library ?? Self.makeLibrary(keptOriginals: concreteOriginals,
                                                trust: resolvedTrust,
                                                crashGuard: resolvedCrashGuard)
         let resolvedDocumentPicker = documentPicker ?? DocumentPickerService()
@@ -184,14 +184,14 @@ final class DependencyContainer: ObservableObject {
         self.lens = lens ?? ProfileLensService()
         let resolvedPreflight = ipaPreflight ?? IPAPreflightService()
         self.ipaPreflight = resolvedPreflight
-        self.installRouting = installRouting ?? makeInstallRouting(preflight: resolvedPreflight)
+        self.installRouting = installRouting ?? Self.makeInstallRouting(preflight: resolvedPreflight, rules: self.signingRules)
         self.springBoardInstall = springBoardInstall ?? SpringBoardInstallService.shared
 
         let resolvedDevicePairing = devicePairing ?? DevicePairingService(
             address: { AppState.shared.settings.tunnelAddress }
         )
         self.devicePairing = resolvedDevicePairing
-        let resolvedDeviceInstall = deviceInstall ?? makeDeviceInstall(pairing: resolvedDevicePairing)
+        let resolvedDeviceInstall = deviceInstall ?? Self.makeDeviceInstall(pairing: resolvedDevicePairing)
         self.deviceInstall = resolvedDeviceInstall
         self.deliveryRecovery = deliveryRecovery ?? DeliveryRecoveryService.shared
 
@@ -237,7 +237,7 @@ final class DependencyContainer: ObservableObject {
 
     /// Guest-container runtime adapter. Split out of `init` to stay under the
     /// function-body ceiling.
-    private func makeContainers(safeMode: SafeModeGuard,
+    private static func makeContainers(safeMode: SafeModeGuard,
                                 crashGuard: TweakCrashGuardPort,
                                 originals: KeptOriginalsStore) -> ContainerRuntimePort {
         ContainerRuntimeService(safeMode: safeMode,
@@ -246,7 +246,7 @@ final class DependencyContainer: ObservableObject {
     }
 
     /// Library adapter. Split out of `init` to stay under the function-body ceiling.
-    private func makeLibrary(keptOriginals: KeptOriginalsStore,
+    private static func makeLibrary(keptOriginals: KeptOriginalsStore,
                              trust: CertificateTrustPort,
                              crashGuard: TweakCrashGuardPort) -> LibraryPort {
         LibraryService(keptOriginals: keptOriginals,
@@ -255,14 +255,14 @@ final class DependencyContainer: ObservableObject {
     }
 
     /// Install-routing adapter wired to the signing-rules port.
-    private func makeInstallRouting(preflight: IPAPreflightPort) -> InstallRoutingPort {
-        let rulesPort = self.signingRules
-        return SmartInstallRoutingService(preflight: preflight,
-                                          rulesProvider: { rulesPort.rules })
+    private static func makeInstallRouting(preflight: IPAPreflightPort,
+                                       rules: SigningRulesPort) -> InstallRoutingPort {
+        SmartInstallRoutingService(preflight: preflight,
+                                   rulesProvider: { rules.rules })
     }
 
     /// Device-install adapter over the pairing probe.
-    private func makeDeviceInstall(pairing: DevicePairingPort) -> DeviceInstallPort {
+    private static func makeDeviceInstall(pairing: DevicePairingPort) -> DeviceInstallPort {
         DeviceInstallService(address: { AppState.shared.settings.tunnelAddress },
                              tunnelProbe: { address in await pairing.probeTunnel(address: address) })
     }
@@ -278,7 +278,7 @@ final class DependencyContainer: ObservableObject {
 
     /// Identity-facing adapters wired together (certificates, Apple Account,
     /// Anisette). Split out of `init` to stay under the function-body ceiling.
-    private func makeIdentityAdapters(certificates: CertificatePort?,
+    private static func makeIdentityAdapters(certificates: CertificatePort?,
                                       appleAccount: AppleAccountPort?,
                                       credentialHandoff: CredentialHandoffPort?,
                                       anisetteSource: AnisetteSourcePort?,
