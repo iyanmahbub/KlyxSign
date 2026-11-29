@@ -82,6 +82,18 @@ Unsigned builds are the norm here: code signing needs a certificate and a profil
 produces an unsigned IPA and signing happens on the user's device or with their own
 certificate.
 
+## Tests
+
+```bash
+make test     # xcodegen + xcodebuild test on the iOS Simulator, the CI invocation
+make verify   # the scripted integrity checks CI runs before the build
+```
+
+`make test` is deliberately the same `xcodebuild` command the pipeline uses (Debug,
+iOS Simulator, unsigned) so a green local run predicts CI. The suite is
+`KlyxSignTests/`; every `.swift` file in that directory joins the test target
+automatically (`project.yml` globs it), so new tests need no project edit.
+
 ### The C core alone
 
 `Engines/KlyxCoreC` builds on any POSIX host and is the one piece testable without macOS:

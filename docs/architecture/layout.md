@@ -26,12 +26,12 @@ paths present and in exact case.
 │   ├── System/
 │   └── Resources/
 │       └── Brand/            every image the brand owns
-│           ├── Brandmaster.png       master artwork — the only non-generated image
-│           ├── AppIcon1024.png       generated · Light · opaque RGB
-│           ├── AppIcon1024Dark.png   generated · Dark · transparent background
-│           ├── AppIcon1024Tinted.png generated · Tinted · grayscale
-│           ├── AppIconDrawn.png      recovered · the previous icon, not staged
-│           └── Brandmark.png         generated · plate baked in
+│           ├── Brand.png            master artwork — the Light appearance at master size
+│           ├── AppIcon.png          generated · Light · full-bleed opaque
+│           ├── AppIconDark.png      generated · Dark · full-bleed opaque
+│           ├── AppIconTinted.png    generated · Tinted · silver on charcoal
+│           ├── AppIconClear.png     generated · Clear · RGBA frosted glass
+│           └── Brandmark.png        generated · transparent K emblem
 │
 ├── Platform/                 the Live Activity extension target's root
 │   ├── KlyxSignLiveActivity.swift   WidgetKit extension

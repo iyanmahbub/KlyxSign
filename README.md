@@ -270,9 +270,17 @@ scheme, the pairing tunnel and the installer — so the link is first-party:
 klyxsign://install?url=<percent-encoded https .ipa URL>
 ```
 
-`KlyxDeepLink` routes it, `DeviceLink` performs the install through `sayo_idev_*`
-over its pairing tunnel. The portal shows the button whenever a release exists, and
-that is the whole bootstrap: no other app, no computer.
+`KlyxDeepLink` routes it: the IPA is downloaded, run through `SmartInstallRouter`,
+and — when the plan says the app needs the home screen — signed and installed over
+the pairing tunnel via `DeviceLink` and `sayo_idev_*`. (Apps the router picks for
+Containers open the normal routing sheet instead.) The portal shows the button
+whenever a release exists — none is tagged yet; the release workflow publishes the
+first one — and that is the whole bootstrap: no other app, no computer.
+
+This route is currently exercised end-to-end only on iOS 27 with a real pairing
+file; in the default build `sayo_idev_*` is stubbed (see
+[Engines/README.md](Engines/README.md)) until the Rust static library is
+built and linked.
 
 | Your iOS | What the route needs |
 |:--|:--|
@@ -293,7 +301,10 @@ rest on-device and never needs one again.
 Either way, finish with:
 
 1. **Add an identity** — *Certificates* → import a `.p12`, or sign in with an Apple
-   ID for a 7-day certificate. Press **Sync** so the engines can see it.
+   ID for a 7-day certificate. Press **Sync** so the engines can see it. Certificates
+   are held under the engines' `LCCertificateData` contract in `UserDefaults`, not in
+   the Keychain — see [security notes](docs/security.md#signing-certificates-p12--stored-not-sealed)
+   before importing anything sensitive.
 2. **Install something** — import an IPA into *Library*. The routing sheet names
    the mode it picked and why.
 

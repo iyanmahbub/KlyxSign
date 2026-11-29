@@ -77,6 +77,12 @@ targets:
     deploymentTarget: "15.0"   # vendored C: builds at the old floor unchanged
     sources:
       - path: Engines/KlyxHook/SayoHook.c
+    # SayoHook.c implements MSHookMessageEx with the Objective-C runtime
+    # (class_/method_ functions). The file is pure C, so nothing auto-links
+    # libobjc and the framework fails to link with undefined _class_addMethod,
+    # _method_setImplementation & friends.
+    dependencies:
+      - sdk: libobjc.tbd
     # No Info.plist is vendored for this framework: Engines/KlyxHook/Info.plist is
     # the *hook dylib's* plist (CFBundlePackageType is not FMWK), so XcodeGen
     # generates a correct one instead of reusing it.
@@ -119,8 +125,8 @@ targets:
         excludes:
           # Brand/ is the artwork's source of truth, not a bundled resource. The
           # catalog below carries the derivatives it needs (AppIcon.*, Logo), so
-          # letting this path sweep Brand/ would ship the 2.9 MB master, the archived
-          # AppIconDrawn.png and every intermediate that never reaches a screen.
+          # letting this path sweep Brand/ would ship the master art and every
+          # appearance that never reaches a screen.
           #
           # This exclusion is not cosmetic and it is not hypothetical: XcodeGen's
           # options have no .gitignore integration (SpecOptions.swift has no such
@@ -214,8 +220,12 @@ targets:
       #
       # The .lproj trees do not collide: KlyxSandbox ships 39 languages that carry
       # only InfoPlist.strings (CFBundleName), KlyxSignerUI 11 different ones that
-      # carry NSLocalNetworkUsageDescription, and neither set contains Localizable
-      # .strings in a language the other also uses.
+      # carry NSLocalNetworkUsageDescription, and the eight shared languages are
+      # reconciled below (their signer copy excluded here, its permission string
+      # merged into the sandbox file). The signer's localization table is named
+      # Signer.strings, not Localizable: Tools/klyx-prepare.sh renames it, because
+      # Xcode 16 refuses to compile Localizable.xcstrings beside .strings tables
+      # of the same name and the sandbox's catalog owns Localizable.
       - path: Engines/KlyxSandbox/Resources
         buildPhase: resources
         excludes:
@@ -243,16 +253,16 @@ targets:
           # These eight languages also exist in KlyxSandbox and would collide at
           # <lang>.lproj/InfoPlist.strings. Tools/klyx-presentation.py merges this
           # tree's NSLocalNetworkUsageDescription into the sandbox copy, which
-          # then owns the language. Both files are still copied for the other
-          # eleven languages, which do not overlap.
-          - "ar.lproj/**"
-          - "de.lproj/**"
-          - "es.lproj/**"
-          - "fr.lproj/**"
-          - "it.lproj/**"
-          - "ja.lproj/**"
-          - "ru.lproj/**"
-          - "tr.lproj/**"
+          # then owns the language. Only the colliding file is excluded -- the
+          # signer's Signer.strings ships for every language.
+          - "ar.lproj/InfoPlist.strings"
+          - "de.lproj/InfoPlist.strings"
+          - "es.lproj/InfoPlist.strings"
+          - "fr.lproj/InfoPlist.strings"
+          - "it.lproj/InfoPlist.strings"
+          - "ja.lproj/InfoPlist.strings"
+          - "ru.lproj/InfoPlist.strings"
+          - "tr.lproj/InfoPlist.strings"
 
       # ---- KlyxSign: host layers -------------------------------------------
       # The hexagonal split. `KlyxSign` is listed as a folder, which includes
@@ -400,6 +410,13 @@ targets:
       - sdk: UniformTypeIdentifiers.framework
       - sdk: Intents.framework
       - sdk: ActivityKit.framework
+      # Private framework; its tbd ships in the iOS SDK. LCUtils.m's JIT
+      # detection reads IODeviceTree:/chosen/memory-map through it.
+      - sdk: IOKit.framework
+      # libarchive, declared by the vendored Utilities/archive.h shims that
+      # unarchive.m uses for .ipa extraction. /usr/lib/libarchive.tbd ships
+      # in the SDK.
+      - sdk: libarchive.tbd
       # The Live Activity extension, embedded in PlugIns/. `codeSign: false` keeps the
       # unsigned-IPA build working in CI: the extension is not signed independently, the
       # app's signature covers the bundle, and a signed build only needs the app's
@@ -469,6 +486,25 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
+        # @testable import KlyxSign makes the explicit-module scanner re-scan
+        # the app's bridging header with this target's include paths, so the
+        # test bundle needs the same list as KlyxSign to resolve it.
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/Engines/KlyxCoreC/include"
+          - "$(SRCROOT)/Engines/KlyxCoreC/src"
+          - "$(SRCROOT)/Engines/KlyxSandbox"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainer"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/Models"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/MultitaskSupport"
+          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainer/LivePlugInSupport"
+          - "$(SRCROOT)/Engines/KlyxSandbox/ZSign"
+          - "$(SRCROOT)/Engines/KlyxSandbox/litehook/src"
+          - "$(SRCROOT)/Engines/KlyxSandbox/litehook/external/include"
+          - "$(SRCROOT)/Engines/KlyxSignerUI/Sources"
+          - "$(SRCROOT)/KlyxSign/Services"
+          - "$(SRCROOT)/KlyxSign/Shared"
 
 # =============================================================================
 #  Schemes

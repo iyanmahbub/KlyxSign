@@ -53,6 +53,9 @@ struct InstallPlan {
     var reasons: [String]
     var hasPush: Bool
     var hasExtensions: Bool
+    /// What the embedded provisioning profile says, when the bundle carries one:
+    /// an expired profile is worth telling the user *before* signing, not after.
+    var provisioningNote: String?
 
     var summary: String {
         switch mode {
@@ -131,7 +134,27 @@ enum SmartInstallRouter {
                            version: version,
                            reasons: decision.reasons,
                            hasPush: hasPush(in: backgroundModes),
-                           hasExtensions: isExtensionItself || !extensionBundles.isEmpty)
+                           hasExtensions: isExtensionItself || !extensionBundles.isEmpty,
+                           provisioningNote: provisioningNote(in: appBundle))
+    }
+
+    /// Reads the bundle's embedded profile through the lens. Kept off `reasons`:
+    /// reasons answer "why SpringBoard", this answers "what will I be signing with",
+    /// and a container-mode app deserves the warning too.
+    static func provisioningNote(in appBundle: URL) -> String? {
+        let profile = appBundle.appendingPathComponent("embedded.mobileprovision")
+        guard let blob = try? Data(contentsOf: profile),
+              let summary = ProfileLensService().summary(fromProvisioning: blob) else {
+            return nil
+        }
+        if summary.isExpired() {
+            return "The embedded provisioning profile \"\(summary.name)\" has expired."
+        }
+        if let expires = summary.expiresAt {
+            let when = expires.formatted(date: .abbreviated, time: .omitted)
+            return "Signing with profile \"\(summary.name)\" (\(summary.teamName)), valid until \(when)."
+        }
+        return "Signing with profile \"\(summary.name)\" (\(summary.teamName))."
     }
 
     /// Reason string used when push forced SpringBoard. Kept as a constant because the

@@ -1,201 +1,101 @@
-# Brand artwork
+# Design
 
-The mark is a **geometric K**: a rounded stem with two diagonal legs. Thin stem,
-upper arm from the shoulder, lower arm from the foot, arms never crossing the stem.
+The KlyxSign icon system, its appearance modes, and the pipeline that keeps
+every surface on one mark.
 
-## Folder structure
+## The mark
 
-Artwork lives in one place — the app's own resource tree. `docs/` holds the
-documentation for it and nothing else, so the brand has a single home instead of
-being split between the docs and the source.
+The brand is a single letterform: an overlapping rounded-pill **K** built
+from three capsules with a deliberate stacking order.
 
-```
-KlyxSign/Resources/Brand/          ← every image the brand owns
-├── Brandmaster.png                the master · 2048 · the source of truth
-├── AppIcon1024.png                generated · 1024 · Light appearance, opaque RGB
-├── AppIcon1024Dark.png            generated · 1024 · Dark appearance, transparent
-├── AppIcon1024Tinted.png          generated · 1024 · Tinted appearance, grayscale
-├── AppIconDrawn.png               recovered · 1024 · the previous icon, kept
-└── Brandmark.png                  generated · 512 · the master, plate baked in
+- the **stem** is a vertical pill on the left third;
+- the **upper-right diagonal** crosses cleanly *over* the stem;
+- the **lower-right leg** tucks *beneath* the diagonal's tail.
 
-docs/site/assets/                  ← the site's copy (Pages serves this, not Brand/)
-├── favicon.png                    generated · 64 · the brandmark, scaled
-└── logo.png                       generated · 512 · the brandmark, byte-identical
+Depth comes from two restrained treatments, never plastic gloss: a soft
+ambient-occlusion seam where an upper bar crosses a lower one, and a thin
+specular rim along the upper-left of every stroke -- the surface a Liquid
+Glass specular would catch. The canvas is full bleed with generous optical
+margins. No squircle, no corner radius, no frame and no watermark is ever
+baked into the art: iOS and Icon Composer apply the system enclosure.
 
-docs/design/                       ← documentation only, no images except history
-├── README.md                      this file
-└── archive/key-artwork.png        retired artwork, kept for provenance
-```
+## The appearances
 
-The rule: **an image the build or the site serves lives under a `Resources/` or
-`assets/` directory; `docs/design/` holds prose and retired files.** The master used
-to sit in `docs/design/archive/`, which meant the source of the brand lived in the
-documentation tree and the documentation described a file it did not own.
+iOS asks an app icon for four appearances. Each one keeps the mark identical
+and carries its own field and ink.
 
-## iOS 26/27: three appearances, one artwork
+| Appearance | Field | Mark | Where it lives |
+|---|---|---|---|
+| **Light** | sky-to-royal blue `#18B4FF -> #0A66F5` | pure white `#FFFFFF` | `Brand/AppIcon.png` |
+| **Dark** | midnight-obsidian `#131722 -> #0A0D14` | electric cyan-to-blue `#4CC9FF -> #1D8CFF` | `Brand/AppIconDark.png` |
+| **Tinted** | neutral charcoal `#141416` | silver `#F2F4F8 -> #D4D8E0` | `Brand/AppIconTinted.png` |
+| **Clear** | transparent (RGBA) | frosted white, translucent | `Brand/AppIconClear.png` |
 
-The Home Screen can render an app icon six ways, and the asset catalog expresses
-three of them as files: **Light** (the default), **Dark** and **Tinted**. All three
-here are derived from `Brandmaster.png`, so the mark cannot drift between them.
+- **Dark** is a full-bleed opaque field: the system owns the dock and the
+  home-screen backdrop, so the art brings its own midnight surface rather
+  than leaving the mark floating on whatever is behind it.
+- **Tinted** stays deliberately hue-free -- silver on charcoal -- so the
+  system's user tint maps onto the luminance cleanly instead of fighting a
+  colour of its own.
+- **Clear** is the frosted-glass appearance: the translucent mark carries a
+  dark glass contour and a soft contact shadow so it stays legible composited
+  over bright *and* dark wallpapers. It is RGBA brand source; the system
+  renders its own clear mode from the icon art.
 
-| Variant | Encoding | Why it is what it is |
-|:--|:--|:--|
-| `AppIcon1024.png` | RGB, opaque | An alpha channel is ITMS-90717. Also full bleed — iOS applies its own mask. |
-| `AppIcon1024Dark.png` | RGBA, transparent | Apple requires a transparent background so the system draws its own backdrop. Alpha comes from the master's own luminance, so the bloom stays a soft glow instead of flattening to a silhouette. |
-| `AppIcon1024Tinted.png` | RGB, R=G=B | The system infuses the user's tint, so the artwork must carry no hue of its own. |
+Two transparent assets support everything that is not an app icon:
 
-Omitting Dark and Tinted is legal — Xcode synthesises both. But the synthesised Dark
-flattens the bloom, which is the one thing this artwork is actually doing, so all
-three are supplied explicitly.
+- `Brand/Brandmark.png` -- the K emblem with no field, Dark ink, for the
+  README, the in-app logo and the favicon, wherever art is shown unmasked;
+- `Brand/Brand.png` -- the master artwork, the Light appearance at master
+  resolution. It is the reference canvas the system derives from.
 
-Every rule in that table is asserted by `Tools/render-icon.py`, not assumed: a
-flattened dark icon and a colourised tinted icon both fail the build, verified by
-breaking each one deliberately.
-
-## The previous icon, kept
-
-`AppIconDrawn.png` is the icon the project shipped before the master was adopted: a
-single continuous K drawn from geometry. It is not wired into the app and not staged
-into any asset catalog — it is kept because the artwork existed and the code that
-produced it is what makes the file reproducible.
-
-That code lives in `Tools/brand/render-drawn.py`, recovered from commit `c38d92b`.
-Regenerating from it reproduces `AppIconDrawn.png` **pixel for pixel** (verified by
-hashing the rendered pixels against the historical blob), so the old icon is not a
-frozen binary of unknown provenance. It is also the only artwork in the repository
-that passes `--strict`: one connected piece, and contrast well above threshold.
-
-Two icons, one shipped, one archived, both reproducible:
+## The pipeline
 
 ```
-python3 Tools/render-icon.py        # all three appearances, from the master
-python3 Tools/brand/render-drawn.py # the archived icon, from geometry
+Tools/render-icon.py     geometry + palette -> every raster and SVG deliverable
+Tools/stage-assets.py    Brand/ -> KlyxSign/Resources/Assets.xcassets (build input)
+Tools/render-hero.py     App Store screenshots; hero art, not brand
 ```
 
-## The master
+Everything in `Brand/` is generated. `Tools/render-icon.py` holds the glyph
+geometry (three capsule strokes in a unit square), the appearance palettes
+and the layer pipeline (field, occlusion, mark, rim), so the PNGs and the
+SVG masters in `docs/brand/` cannot drift from each other:
 
-`Brandmaster.png` is the artwork. It is the only file here that is not generated, and
-it is what ships:
-
-- the app icon is `Brandmaster.png` resampled 2048 → 1024 (exact 2:1, Lanczos)
-- the brandmark is the same file at 512 with the plate applied
-- the favicon is the brandmark at 64
-- the README, the in-app logo and the site header all read one of those
-
-One image, four sizes. Nothing is redrawn.
-
-## The generated files
-
-| File | Size | Used by |
-|---|---|---|
-| `Brand/AppIcon1024.png` | 1024 | App icon, release artwork |
-| `Brand/Brandmark.png` | 512 | README, in-app logo |
-| `docs/site/assets/favicon.png` | 64 | Site favicon and header mark |
-
-```
-python3 Tools/render-icon.py           # regenerate all three
-python3 Tools/render-icon.py --check   # verify without rewriting
+```bash
+python3 Tools/render-icon.py              # regenerate every deliverable
+python3 Tools/render-icon.py --check      # verify without rewriting
+python3 Tools/render-icon.py --check --strict   # + contrast legibility gates
 ```
 
-`Tools/klyx-prepare.sh` runs it on every pass, so the committed files cannot drift.
-Rendering is deterministic: repeated runs are byte-identical. `--check` also fails
-if `Brandmaster.png` is missing, so the derivatives cannot quietly detach from the
-master they claim to come from.
+`--strict` gates the two legibility properties the design promises: the
+Light mark must pop off its field, and the Clear mark must separate from both
+bright and dark wallpaper (measured on the glass edge, where the signal
+actually lives). `make verify` runs the `--check` gate.
 
-## Why the icon and the brandmark differ
+### Staging
 
-These are not stale duplicates, and neither should replace the other.
+`Tools/stage-assets.py` copies `Brand/` into `KlyxSign/Resources/Assets.xcassets`
+and writes the `Contents.json` for the icon set (default, Dark and Tinted
+slots) and the logo set. The brand folder is excluded from the app target
+(`project.yml`), so the catalog is always a staged copy and the source of
+truth stays in `Brand/`. The pipeline copies only what its manifest names and
+names only what it copies: a stale catalog cannot survive `stage-assets
+--check`, and the consistency tests pin the brand files.
 
-iOS applies **its own** mask to the app icon. If the artwork also contains a plate
-and rounded corners, those corners are masked a second time — a frame inside a
-frame. So the icon is square, full bleed and opaque.
+## SVG masters
 
-Everything else — a Markdown `<img>`, a SwiftUI `Image`, a browser tab — draws the
-raw pixels with no mask at all. Handing those the full-bleed square produces a
-hard-edged tile. So the brandmark carries the plate in its pixels.
+`docs/brand/` holds the vector master for each appearance -- `icon-light.svg`,
+`icon-dark.svg`, `icon-tinted.svg`, `icon-clear.svg`. They share the exact
+capsule geometry of the raster pipeline, on a clean unit viewBox, and are the
+right source for anything that needs to scale further than a raster ever
+should.
 
-One artwork, two renderings, one source.
+## Notes on the system enclosure
 
-## How the master measures at small sizes
-
-The master ships as the icon, so its numbers are worth knowing — and worth checking
-before believing. Measured on `Brandmaster.png` (2048 px) and on the shipped 1024 px
-derivative:
-
-| Property | Value | Reading |
-|---|---|---|
-| Mark vs far-field background | **5.94:1** | comfortably above the 3:1 floor, and above the 4.5:1 body-text level |
-| Brightest vs darkest pixel | **19.2:1** | wide dynamic range |
-| Substantial pieces | **3** | the three capsules, by design |
-| Bright coverage | **~10%** of canvas | small mark, large dark field |
-| Lit pixels at 60 px | **345** | still a recognisable K, shown below |
-
-At 60 px and 40 px the three capsules still read as one letter, because the gaps
-between them are narrower than their bodies. The earlier claim that it "reads as
-noise at 32 px" was not measured — it was assumed from the piece count. The piece
-count does not predict legibility; the *size* of each piece does.
-
-Two numbers that used to appear here were artefacts of the measurement, not
-properties of the artwork, and are recorded so nobody re-derives them:
-
-- **`1.03:1` contrast.** The metric compared each mark pixel to a 32 px Gaussian blur
-  of the whole image. That blur contains the mark's own bloom, so the comparison
-  target brightens exactly where the mark is bright and the ratio collapses toward
-  1:1. Measured against the background the mark actually sits on, it is **5.94:1**.
-- **`17` pieces** (and `114` at full resolution). Raw connected components counts a
-  single stray highlight pixel as a piece. Only pieces above 1% of the lit area
-  matter, and there are **3**.
-
-The lesson is general: a metric that scores good artwork as failing is a broken
-metric, not a finding. Both are now measured correctly, and `--strict` still enforces
-them so a genuinely fragmented mark cannot slip through:
-
-```
-python3 Tools/render-icon.py --check           # hard gates only
-python3 Tools/render-icon.py --check --strict  # also contrast + connectivity
-```
-
-Non-destructive improvements, if small-size clarity ever needs tightening — none of
-these touch `Brandmaster.png`, which stays the source of truth:
-
-1. **Bake the plate, not the mark** — the brandmark already bakes a plate for
-   non-masked surfaces; the icon must not, because iOS masks it again.
-2. **Raise the mark's size within the canvas** by ~8% — the current margins are
-   symmetric (332/331/290/287 at 1024 px), so there is room, and a larger mark reads
-   better at 40-60 px without changing a single colour.
-3. **If separation ever becomes a problem**, thicken the bloom-side rim highlight
-   rather than deleting the bloom; the bloom is what makes the mark feel lit, and
-   the rim is what carries the silhouette.
-
-Any of these can be applied as a post-process to a *copy*; resampling the master
-whole, unchanged, is what ships today.
-
-## What the generator asserts
-
-**Hard** — always fail the build:
-
-- 1024×1024 and PNG colour type 2 — **iOS rejects an app icon with an alpha channel**
-- no bright pixel on the canvas border — catches a plate or corner baked in
-- safe margins on all four sides — a mark that runs to the edge is a crop error
-- the master exists and is a PNG
-
-**Measured** — reported every run, fail only under `--strict`:
-
-- contrast of the mark against the far-field background
-- how many *substantial* pieces (≥1% of lit area) the mark has
-
-The split is deliberate. The shipped artwork is the master, whose mark is three
-capsules rather than one stroke; asserting single-piece connectivity would fail the
-build for a design choice rather than a defect. Measuring the shipped file — rather
-than a reference drawing — matters too: the previous version reported the old
-drawing's margins for a file that was no longer shipped, and its contrast metric
-scored the master's own bloom as the background.
-
-Each of those failed for real at some point, which is why they are assertions rather
-than a style guide.
-
-## Archive
-
-`archive/key-artwork.png` is the coral key on obsidian, retired because its lower half
-fell to 1.69:1 contrast against its own glow and it dissolved at small sizes. It is a
-record, not an asset.
+- The raster pipeline emits full-bleed squares. iOS applies its own mask;
+  nothing here pre-bakes a squircle or corners.
+- The default icon is opaque RGB -- an alpha channel there is ITMS-90717.
+- The system slices the icon set for in-app needs (the engine's
+  `AppIcon60x60@2x` lookup), which is why the marketing art is the one true
+  source for every size.

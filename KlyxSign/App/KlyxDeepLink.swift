@@ -13,11 +13,17 @@
 //    klyxsign://install?url=<https url>     download then route through SmartInstallRouter
 //    klyxsign://install?path=<file path>    route a local IPA
 //    klyxsign://install?url=<https url>&tunnel=1
-//                                          also install over the pairing tunnel, which
-//                                          is the no-computer route: KlyxSign pairs with
-//                                          itself on iOS 27 and needs no other app
+//                                          route through SmartInstallRouter, then sign
+//                                          and install over the pairing tunnel (the
+//                                          no-computer route: KlyxSign pairs with
+//                                          itself on iOS 27) when the plan needs
+//                                          SpringBoard. Container apps open the normal
+//                                          routing sheet instead of being force-installed
 //    klyxsign://tab/<containers|discover|library|certificates|settings>
 //    klyxsign://transfer                    start the local uploader
+//    klyxsign://source?url=<https url>      subscribe an AltStore-style source
+//                                          (the altdirect.app hand-off shape) and
+//                                          open Discover
 //    anything else                          AppState.handleOpen(url)
 //
 
@@ -51,12 +57,18 @@ enum KlyxDeepLink {
         case "tab":
             if let tab = KlyxTab.allCases.first(where: { $0.title.lowercased() == component }) {
                 workspace.tab = tab
+            } else {
+                workspace.routerError = "Unknown tab \"\(component)\" in the link."
             }
 
         case "install":
             if let path = value("path") {
                 workspace.evaluate(URL(fileURLWithPath: path))
-            } else if let remote = value("url"), let remoteURL = URL(string: remote) {
+            } else if let remote = value("url") {
+                guard let remoteURL = URL(string: remote) else {
+                    workspace.routerError = "This link's url parameter is not a usable URL: \(remote)"
+                    return
+                }
                 let wantsTunnel = ["1", "true", "yes"].contains((value("tunnel") ?? "").lowercased())
                 Task {
                     if wantsTunnel {
@@ -65,6 +77,9 @@ enum KlyxDeepLink {
                         await downloadAndRoute(remoteURL, workspace: workspace, deps: deps)
                     }
                 }
+            } else {
+                // A silent no-op is the worst answer to a broken link: say so instead.
+                workspace.routerError = "This install link has no ?url= or ?path= parameter."
             }
 
         case "transfer":
@@ -77,12 +92,42 @@ enum KlyxDeepLink {
                 }
             }
 
+        case "source":
+            guard let raw = value("url"), let target = Self.sourceLinkTarget(raw) else {
+                // A silent no-op is the worst answer to a broken link: say so instead.
+                workspace.routerError = "This source link has no usable ?url= parameter (http or https)."
+                return
+            }
+            Task {
+                do {
+                    try await deps.repository.addSource(target)
+                    workspace.tab = .discover
+                } catch {
+                    workspace.routerError = error.localizedDescription
+                }
+            }
+
         default:
             state.handleOpen(url)
         }
     }
 
-    /// Downloads and installs over the pairing tunnel.
+    /// Validates a `?url=` parameter for the source route: absolute http(s) only,
+    /// so a crafted link cannot point the catalog loader at a file URL or a
+    /// custom scheme. Returns the normalised absolute string, or nil.
+    nonisolated static func sourceLinkTarget(_ raw: String) -> String? {
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespaces)),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              url.host() != nil else {
+            return nil
+        }
+        return url.absoluteString
+    }
+
+    /// Downloads, routes, and installs over the pairing tunnel when the router says
+    /// the app needs the home screen. Container candidates fall back to the ordinary
+    /// routing sheet ("Add to Containers") rather than being force-installed.
     ///
     /// Goes through the port rather than naming `DeviceLink` here: `App/` is composition
     /// and no rule forbids it, but the routing file should not carry engine detail, and a
@@ -103,7 +148,7 @@ enum KlyxDeepLink {
                 deps.report(job: nil, progress: 1, status: "Failed")
                 return
             }
-            try await device.installRemoteIPA(from: url) { percent, stage in
+            let outcome = try await device.installRemoteIPA(from: url) { percent, stage in
                 workspace.installProgress = (percent, stage)
                 if percent > 0 {
                     deps.report(job: .install, progress: Double(percent) / 100,
@@ -111,7 +156,13 @@ enum KlyxDeepLink {
                 }
             }
             workspace.installProgress = nil
-            deps.report(job: nil, progress: 1, status: "Installed")
+            switch outcome {
+            case .installed(let message):
+                deps.report(job: nil, progress: 1, status: message)
+            case .runsInContainer(let localIPA, let displayName):
+                deps.report(job: nil, progress: 1, status: "\(displayName): runs in KlyxSign")
+                workspace.evaluate(localIPA)
+            }
         } catch {
             workspace.installProgress = nil
             workspace.routerError = error.localizedDescription

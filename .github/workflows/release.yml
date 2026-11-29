@@ -129,9 +129,9 @@ jobs:
       # instead of pointing at a path inside a compiled catalog.
       - name: Stage release artwork
         run: |
-          SRC="KlyxSign/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png"
+          SRC="KlyxSign/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
           [ -f "$SRC" ] || { echo "::error::app icon missing at $SRC"; exit 1; }
-          cp "$SRC" KlyxSign-1024.png
+          cp "$SRC" KlyxSign-icon.png
           # Read the PNG IHDR directly: width, height and colour type are the first
           # fields after the signature and chunk header. Deliberately dependency-free --
           # the macos runner has no Pillow, and `pip install` in a release job is a
@@ -139,7 +139,7 @@ jobs:
           python3 - <<'PY'
           import struct, sys
 
-          with open("KlyxSign-1024.png", "rb") as fh:
+          with open("KlyxSign-icon.png", "rb") as fh:
               data = fh.read(33)
 
           if data[:8] != b"\x89PNG\r\n\x1a\n":
@@ -148,13 +148,13 @@ jobs:
           bit_depth, colour_type = data[24], data[25]
           # 2 = truecolour, 6 = truecolour + alpha. GitHub's social preview wants one
           # of these; palette (3) and greyscale are rejected by some renderers.
-          if (width, height) != (1024, 1024):
-              sys.exit(f"::error::icon is {width}x{height}, expected 1024x1024")
+          if width != height:
+              sys.exit(f"::error::icon is {width}x{height}; the marketing art is square")
           if colour_type not in (2, 6):
               sys.exit(f"::error::icon colour type {colour_type}; want 2 (RGB) or 6 (RGBA)")
           print(f"icon ok: {width}x{height}, bit depth {bit_depth}, colour type {colour_type}")
           PY
-          ls -lh KlyxSign-1024.png
+          ls -lh KlyxSign-icon.png
 
       # Generate metadata on the current default branch, not on the detached tag.
       # This preserves commits made since the tag and makes a concurrent push fail safely.
@@ -358,7 +358,7 @@ jobs:
           files: |
             ${{ steps.package.outputs.name }}
             ${{ steps.package.outputs.name }}.sha256
-            KlyxSign-1024.png
+            KlyxSign-icon.png
             CHANGELOG.md
           fail_on_unmatched_files: true
 

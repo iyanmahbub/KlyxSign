@@ -6,7 +6,8 @@
 //
 #import <Foundation/Foundation.h>
 
-
+#ifndef KLYX_ZSIGNER_INTERFACE
+#define KLYX_ZSIGNER_INTERFACE
 @interface ZSigner : NSObject
 + (NSProgress*)signWithAppPath:(NSString *)appPath bundleId:(NSString *)bundleId cert:(NSData *)key pass:(NSString *)pass completionHandler:(void (^)(BOOL success, NSError *error))completionHandler;
 + (BOOL)adhocSignMachOAtPath:(NSString *)path bundleId:(NSString*)bundleId entitlementData:(NSData *)entitlementData;
@@ -16,3 +17,4 @@
 + (NSString*)getTeamIdWithCert:(NSData *)cert pass:(NSString *)pass;
 + (int)checkCert:(NSData *)cert pass:(NSString *)pass completionHandler:(void(^)(int status, NSDate* expirationDate, NSString* organizationalUnitName, NSString *error))completionHandler;
 @end
+#endif // KLYX_ZSIGNER_INTERFACE

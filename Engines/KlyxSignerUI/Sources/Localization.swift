@@ -145,9 +145,9 @@ final class LocalizationManager: ObservableObject {
         let b = bundle
         let f = fallback
         lock.unlock()
-        let value = b.localizedString(forKey: key, value: "\u{0}", table: nil)
+        let value = b.localizedString(forKey: key, value: "\u{0}", table: "Signer")
         if value != "\u{0}" { return value }
-        let english = f.localizedString(forKey: key, value: "\u{0}", table: nil)
+        let english = f.localizedString(forKey: key, value: "\u{0}", table: "Signer")
         return english == "\u{0}" ? key : english
     }
 

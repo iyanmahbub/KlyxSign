@@ -23,6 +23,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+#ifndef KLYX_ZSIGNER_INTERFACE
+#define KLYX_ZSIGNER_INTERFACE
 @interface ZSigner : NSObject
 
 + (NSProgress *)signWithAppPath:(NSString *)appPath
@@ -62,6 +64,7 @@ completionHandler:(void (^_Nullable)(int status, NSDate *_Nullable expirationDat
                             NSString *_Nullable error))completionHandler;
 
 @end
+#endif // KLYX_ZSIGNER_INTERFACE
 
 NS_ASSUME_NONNULL_END
 

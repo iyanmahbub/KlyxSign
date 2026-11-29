@@ -97,16 +97,22 @@ final class LocalTransferService: ObservableObject {
             params.includePeerToPeer = true
 
             // Port 0 lets the system pick; we pin to the requested port when free.
-            let port = NWEndpoint.Port(rawValue: Klyx.transferPort)!
+            guard let port = NWEndpoint.Port(rawValue: Klyx.transferPort) else {
+                state = .failed("The transfer port \(Klyx.transferPort) is not valid.")
+                resumeStartWaiters()
+                return
+            }
             let listener = try NWListener(using: params, on: port)
             listener.service = NWListener.Service(name: "klyxsign", type: "_http._tcp")
 
-            listener.stateUpdateHandler = { [weak self] newState in
+            // `weak listener`: the handler lives on the listener, so capturing it
+            // strongly here would keep every retired listener alive forever.
+            listener.stateUpdateHandler = { [weak self, weak listener] newState in
                 Task { @MainActor in
                     guard let self else { return }
                     switch newState {
                     case .ready:
-                        let actual = listener.port?.rawValue ?? Klyx.transferPort
+                        let actual = listener?.port?.rawValue ?? Klyx.transferPort
                         self.state = .running(port: actual, token: self.token)
                         self.resumeStartWaiters()
                     case let .failed(error):
@@ -151,23 +157,37 @@ final class LocalTransferService: ObservableObject {
     // MARK: - Connection handling
 
     private func accept(_ connection: NWConnection) {
+        guard connections.count < Self.maxConcurrentConnections else {
+            respond(connection, status: 503, body: "Too many concurrent transfers.")
+            return
+        }
         connections.append(connection)
         connection.stateUpdateHandler = { [weak self] newState in
             if case .failed = newState { self?.drop(connection) }
             if case .cancelled = newState { self?.drop(connection) }
         }
         connection.start(queue: queue)
+        // Slow-client deadline: without it, a stalled connection holds its buffer
+        // (up to maxRequestBytes) and its slot forever.
+        queue.asyncAfter(deadline: .now() + Self.requestDeadline) { [weak self, weak connection] in
+            guard let self, let connection else { return }
+            Task { @MainActor in
+                guard self.connections.contains(where: { $0 === connection }) else { return }
+                self.respond(connection, status: 408, body: "Request timed out.")
+                self.drop(connection)
+            }
+        }
         receive(on: connection, buffer: Data())
     }
 
-    private nonisolated func drop(_ connection: NWConnection) {
+    nonisolated private func drop(_ connection: NWConnection) {
         Task { @MainActor in
             self.connections.removeAll { $0 === connection }
         }
     }
 
     /// Accumulates until the full request (headers + body) has arrived.
-    private nonisolated func receive(on connection: NWConnection, buffer: Data) {
+    nonisolated private func receive(on connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] chunk, _, isComplete, error in
             guard let self else { return }
             var data = buffer
@@ -198,8 +218,15 @@ final class LocalTransferService: ObservableObject {
     }
 
     static let maxRequestBytes = 512 * 1024 * 1024  // 512 MB
+    /// How many connections may buffer a request at once. Each can hold up to
+    /// `maxRequestBytes`, so without a cap the listener is a memory-exhaustion
+    /// button for anything on the LAN.
+    private static let maxConcurrentConnections = 8
+    /// A request that has not completed within this many seconds is dropped, so a
+    /// slow or stalled client cannot hold its buffer and its slot indefinitely.
+    private static let requestDeadline: TimeInterval = 120
 
-    private nonisolated func handle(_ request: HTTPRequest, on connection: NWConnection) {
+    nonisolated private func handle(_ request: HTTPRequest, on connection: NWConnection) {
         Task { @MainActor in
             // Host check: only answer requests addressed to our name or an IP.
             guard let host = request.headers["host"]?.split(separator: ":").first.map(String.init),
@@ -246,7 +273,7 @@ final class LocalTransferService: ObservableObject {
         }
     }
 
-    private nonisolated func respond(_ connection: NWConnection, status: Int, body: String,
+    nonisolated private func respond(_ connection: NWConnection, status: Int, body: String,
                                      contentType: String = "text/plain; charset=utf-8") {
         let payload = Data(body.utf8)
         var head = "HTTP/1.1 \(status) \(HTTPRequest.reason(status))\r\n"
@@ -291,16 +318,19 @@ final class LocalTransferService: ObservableObject {
         return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func sanitize(_ name: String) -> String? {
-        let base = (name as NSString).lastPathComponent
+    /// Internal (not private) so the unit tests can pin the traversal rules.
+    nonisolated static func sanitize(_ name: String) -> String? {
+        let base = URL(fileURLWithPath: name).lastPathComponent
         guard !base.isEmpty, base != ".", base != "..", !base.contains("/") else { return nil }
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._- ")
         guard base.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
         return base
     }
 
-    private static func isIPAddress(_ s: String) -> Bool {
-        s.split(separator: ".").count == 4 && s.split(separator: ".").allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
+    /// Internal (not private) so the unit tests can pin the host-header rule.
+    nonisolated static func isIPAddress(_ host: String) -> Bool {
+        host.split(separator: ".").count == 4
+            && host.split(separator: ".").allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
     }
 }
 
@@ -360,14 +390,24 @@ struct HTTPRequest {
                            body: body)
     }
 
+    /// The boundary token from a multipart Content-Type header: without the leading
+    /// `--`, without quotes, and without any trailing parameter.
+    static func boundaryToken(from contentType: String) -> String? {
+        guard let boundaryRange = contentType.range(of: "boundary=") else { return nil }
+        var token = String(contentType[boundaryRange.upperBound...])
+        if let semicolon = token.firstIndex(of: ";") {
+            token = String(token[token.startIndex..<semicolon])
+        }
+        token = token.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+        return token.isEmpty ? nil : token
+    }
+
     /// Extracts the first file part of a multipart/form-data body.
     var multipartFilename: String? {
         guard let contentType = headers["content-type"],
-              let boundaryRange = contentType.range(of: "boundary=") else { return nil }
-        let boundary = "--" + contentType[boundaryRange.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
-
-        guard let boundaryData = boundary.data(using: .utf8),
-              let start = body.range(of: boundaryData) else { return nil }
+              let token = Self.boundaryToken(from: contentType) else { return nil }
+        let open = Data(("--" + token).utf8)
+        guard let start = body.range(of: open) else { return nil }
 
         // Within the first part's headers, find filename="...".
         let rest = body[start.upperBound...]
@@ -386,23 +426,19 @@ struct HTTPRequest {
     /// Body bytes of the first multipart part.
     var multipartFileData: Data? {
         guard let contentType = headers["content-type"],
-              let boundaryRange = contentType.range(of: "boundary=") else { return nil }
-        let boundary = "--" + contentType[boundaryRange.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
-        guard let boundaryData = boundary.data(using: .utf8),
-              let start = body.range(of: boundaryData),
+              let token = Self.boundaryToken(from: contentType) else { return nil }
+        let open = Data(("--" + token).utf8)
+        guard let start = body.range(of: open),
               let headersEnd = body.range(of: Data("\r\n\r\n".utf8), in: start.upperBound..<body.endIndex) else { return nil }
 
         let contentStart = headersEnd.upperBound
-        guard let nextBoundary = body.range(of: boundaryData, in: contentStart..<body.endIndex) else { return nil }
-
-        // Trim the CRLF that precedes the closing boundary.
-        var end = nextBoundary.lowerBound
-        if body.distance(from: contentStart, to: end) >= 2 {
-            let crlf = body.index(end, offsetBy: -2)
-            if body[crlf..<end] == Data("\r\n".utf8) { end = crlf }
-        }
-        guard contentStart <= end else { return nil }
-        return Data(body[contentStart..<end])
+        // The part *delimiter* is CRLF + "--" + boundary. Searching for the bare
+        // boundary (the earlier behaviour) truncated any file whose bytes happened
+        // to contain that string; only the delimited form ends the content.
+        let delimiter = Data(("\r\n--" + token).utf8)
+        guard let closing = body.range(of: delimiter, in: contentStart..<body.endIndex) else { return nil }
+        guard contentStart <= closing.lowerBound else { return nil }
+        return Data(body[contentStart..<closing.lowerBound])
     }
 
     static func reason(_ status: Int) -> String {
@@ -411,9 +447,11 @@ struct HTTPRequest {
         case 400: return "Bad Request"
         case 403: return "Forbidden"
         case 404: return "Not Found"
+        case 408: return "Request Timeout"
         case 413: return "Payload Too Large"
         case 421: return "Misdirected Request"
         case 500: return "Internal Server Error"
+        case 503: return "Service Unavailable"
         default: return "Error"
         }
     }

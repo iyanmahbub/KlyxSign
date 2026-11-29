@@ -70,11 +70,23 @@ final class BackgroundRenewalService: ObservableObject {
             await self.renewIfNeeded()
         }
 
+        // `setTaskCompleted` must fire exactly once. If the run outlives its slot the
+        // expiration path cancels the work and completes the task itself; the await
+        // below then skips its own completion. Both paths land on the main actor, so
+        // the flag needs no lock. (Completing neither way risks iOS killing the app.)
+        var completed = false
         task.expirationHandler = {
-            work.cancel()
+            Task { @MainActor in
+                work.cancel()
+                guard !completed else { return }
+                completed = true
+                task.setTaskCompleted(success: false)
+            }
         }
 
         let success = await work.value
+        guard !completed else { return }
+        completed = true
         task.setTaskCompleted(success: success)
     }
 
@@ -82,6 +94,12 @@ final class BackgroundRenewalService: ObservableObject {
     @discardableResult
     func renewIfNeeded() async -> Bool {
         lastRun = Date()
+        // Cancellation comes from the BGTask expiration handler (or a caller that
+        // stopped caring). Every await below is a chance to honour it promptly.
+        guard !Task.isCancelled else {
+            lastResult = "Renewal interrupted; it will continue on the next run."
+            return false
+        }
 
         let state = AppState.shared
         let due = state.certificates.filter { $0.daysLeft <= Self.renewalThresholdDays && !$0.fromAppleID }
@@ -104,6 +122,10 @@ final class BackgroundRenewalService: ObservableObject {
         // only display fields), so it is resolved the same way AppState.refreshOCSP does:
         // through `identity(for:)`, which re-reads the .p12 from disk.
         for cert in state.certificates where cert.daysLeft > Self.renewalThresholdDays {
+            if Task.isCancelled {
+                lastResult = "Renewal interrupted; it will continue on the next run."
+                return false
+            }
             guard let identity = try? state.identity(for: cert) else {
                 failures.append("\(cert.nickname) could not be opened.")
                 continue

@@ -99,7 +99,7 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
     }
 
     private func signInPlace(app: URL, material: CertificateMaterial) async throws -> URL {
-        let outcome: (Bool, NSError?) = await withCheckedContinuation { continuation in
+        let outcome: (Bool, (any Error)?) = await withCheckedContinuation { continuation in
             // Empty bundle id: the engine keeps the bundle's own CFBundleIdentifier,
             // which is what a re-sign must do (the shim maps "" to opts.bundle_id = NULL).
             let progress = ZSigner.sign(withAppPath: app.path,
@@ -132,7 +132,7 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
         }
         try? fm.removeItem(at: output)
 
-        let outcome: (Bool, NSError?) = await withCheckedContinuation { continuation in
+        let outcome: (Bool, (any Error)?) = await withCheckedContinuation { continuation in
             let progress = ZSigner.signIPA(atPath: archive.path,
                                            outputPath: output.path,
                                            workDir: work.path,
@@ -156,7 +156,7 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
         throw SigningUnavailable.engineFailed(reason)
     }
 
-    private func observe(_ progress: NSProgress) {
+    private func observe(_ progress: Progress) {
         // `signWithAppPath:` / `signIPAAtPath:` return immediately with a live
         // progress object; the completion fires on the main queue when the
         // background sign finishes.
@@ -186,8 +186,7 @@ final class SigningEngineService: ObservableObject, SigningEnginePort {
     /// resolves it. `LCUtils.m` falls back to standard defaults when the group is
     /// missing; the same order is used here.
     private static var engineDefaults: UserDefaults? {
-        let group = LCSharedUtils.appGroupID()
-        guard group.length > 0, group != "Unknown" else { return nil }
+        guard let group = LCSharedUtils.appGroupID(), !group.isEmpty, group != "Unknown" else { return nil }
         return UserDefaults(suiteName: group)
     }
 

@@ -256,17 +256,17 @@ static BOOL KlyxLoadIdentity(NSData *_Nullable p12, NSString *_Nullable password
         (__bridge id)kSecAttrKeyClass: (__bridge id)kSecAttrKeyClassPrivate,
     };
     CFErrorRef keyError = NULL;
-    SecKeyRef key = SecKeyCreateWithData((__bridge CFDataRef)keyDER,
-                                         (__bridge CFDictionaryRef)attrs,
-                                         &keyError);
+    SecKeyRef secKey = SecKeyCreateWithData((__bridge CFDataRef)keyDER,
+                                            (__bridge CFDictionaryRef)attrs,
+                                            &keyError);
     if (keyError) CFRelease(keyError);
-    if (!key) {
+    if (!secKey) {
         if (error) *error = KlyxError(-3, @"The private key in this certificate is not a usable RSA key.");
         return NO;
     }
 
     if (outCertDER) *outCertDER = der;
-    if (outKey) *outKey = key; // caller owns
+    if (outKey) *outKey = secKey; // caller owns
     return YES;
 }
 

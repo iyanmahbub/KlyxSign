@@ -78,6 +78,37 @@ struct SignedAppSummary: Identifiable, Hashable {
     var signedAt: Date?
 }
 
+/// What an app bundle's Info.plist says it is. The ecosystem calls this "looking
+/// inside an IPA" (IPALens, ipatool); here it is the shared answer every consumer
+/// of that question uses instead of re-reading the plist.
+struct IPAMetadataSummary: Hashable {
+    var bundleID: String
+    var displayName: String
+    /// CFBundleShortVersionString, falling back to CFBundleVersion.
+    var version: String
+    /// MinimumOSVersion, empty when the bundle does not state one.
+    var minimumOS: String
+    var requiresiPhone: Bool
+    /// UIDeviceFamily entries, as strings ("1" = iPhone, "2" = iPad).
+    var deviceFamilies: [String]
+}
+
+/// A provisioning profile, reduced to what the user actually asks: whose, for
+/// what, and until when.
+struct ProvisioningSummary: Hashable {
+    var name: String
+    var teamName: String
+    var appIDName: String
+    /// Sorted entitlement keys, so the UI can diff two profiles cheaply.
+    var entitlementKeys: [String]
+    var expiresAt: Date?
+
+    func isExpired(now: Date = Date()) -> Bool {
+        guard let expiresAt else { return false }
+        return expiresAt <= now
+    }
+}
+
 /// Outcome of asking the engines to sign something.
 enum SigningState: Equatable {
     case idle
@@ -196,7 +227,18 @@ protocol DeviceTransportPort: AnyObject {
     func downloadIPA(from remote: URL) async throws -> URL
 }
 
-/// On-device install through the pairing tunnel.
+/// What a tunneled install attempt concluded. A plain value type so `App/` can act on
+/// the result without naming the engine.
+enum TunnelInstallOutcome {
+    /// The router required a SpringBoard install; the tunnel delivered it.
+    case installed(message: String)
+    /// The router decided this app belongs in Containers. The downloaded IPA comes
+    /// back so the caller can hand it to the ordinary routing flow instead of
+    /// installing something to the home screen that policy says runs in-process.
+    case runsInContainer(localIPA: URL, displayName: String)
+}
+
+/// On-device install through the pairing tunnel. Implemented by `DeviceInstallService`.
 ///
 /// Separate from `DeviceTransportPort`, which is the LAN uploader: that one moves files
 /// between a browser and the phone, this one puts a signed app onto the phone. Keeping
@@ -208,19 +250,17 @@ protocol DeviceTransportPort: AnyObject {
 /// the engine there would not break a rule. The seam is for substitution and for
 /// reading: the deep-link handler should say *what* it wants done, and one adapter
 /// should be the only place that knows how.
-///
-/// Trust check: no certificate is validated here. The build has no macOS toolchain, so
-/// this protocol is compiled but unexercised; the transport beneath it (`DeviceLink`,
-/// `sayo_idev_*`) already ships in the app and is reached today from `Installer`.
 protocol DeviceInstallPort: AnyObject {
     /// True when an RPPairing file has been imported.
     var isPaired: Bool { get }
     /// Runs the tunnel handshake and reports what it found, without installing.
     func probe() async throws -> String
-    /// Downloads, signs via the existing router, then installs over the tunnel.
+    /// Downloads the IPA, routes it through `SmartInstallRouter`, and signs + installs
+    /// over the tunnel only when the plan requires a SpringBoard install. Container
+    /// apps come back as `.runsInContainer` instead of being force-installed.
     /// `progress` receives (percent, stage) on the main queue.
     func installRemoteIPA(from remote: URL,
-                          progress: @escaping (Int, String) -> Void) async throws
+                          progress: @escaping (Int, String) -> Void) async throws -> TunnelInstallOutcome
 }
 
 /// Encrypted backup. Implemented by `EncryptedVaultService`.
@@ -255,6 +295,16 @@ protocol CertificatePort: AnyObject {
 protocol LibraryPort: AnyObject {
     func apps() -> [SignedAppSummary]
     func remove(_ id: String) throws
+}
+
+/// The "look inside" lens on IPAs and provisioning profiles. Implemented by
+/// `ProfileLensService`. Pure inspection: no file system, no engine, so both the
+/// router and tests can afford it and nothing downstream re-implements it.
+protocol IPAInspecting: AnyObject {
+    /// Summarises raw Info.plist bytes; nil when they do not parse.
+    func summary(fromInfoPlist data: Data) -> IPAMetadataSummary?
+    /// Summarises a .mobileprovision blob; nil when no plist can be peeled out.
+    func summary(fromProvisioning blob: Data) -> ProvisioningSummary?
 }
 
 /// Safe Mode: launch bookkeeping plus the user-facing override. Implemented by

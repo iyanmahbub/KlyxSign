@@ -48,6 +48,10 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
     func removeSource(_ id: String) {
         guard let index = state.sources.firstIndex(where: { $0.id.uuidString == id }) else { return }
         state.sources.remove(at: index)
+        // `sources` has no auto-saving didSet (only `settings` does), and the vendored
+        // `AppState.removeSource` persists explicitly. Without this save the deleted
+        // source reappears from state.json on the next launch.
+        state.save()
     }
 
     func apps(from source: SourceSummary) async throws -> [RepositoryAppSummary] {
@@ -70,30 +74,78 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
     /// therefore reports "no refresh has run" honestly via `checked == 0` when there is
     /// nothing to compare, instead of claiming everything is current.
     ///
-    /// It also distinguishes *newer* from merely *different*. Plain inequality reported
-    /// a source offering 1.0.0 to a device that already had 2.0.0 as "an update", which
-    /// would have offered users a downgrade.
+    /// The comparison itself lives in `findUpdates`, a pure function, so the matching
+    /// rules can be tested without `AppState`, the filesystem or a clock.
     func checkForUpdates() async -> UpdateReport {
-        let apps = state.library
-        guard !apps.isEmpty else { return UpdateReport(checked: 0, updates: []) }
-
-        var updates: [RepositoryAppSummary] = []
-        var compared = 0
-
-        for app in apps {
-            guard let repo = state.sources.first(where: { $0.name == app.source }) else { continue }
-            for candidate in repo.apps where candidate.bundleID == app.bundleID {
-                compared += 1
-                if Self.isNewer(candidate.version, than: app.version) {
-                    updates.append(RepositoryAppSummary(id: candidate.id,
-                                                        name: candidate.name,
-                                                        bundleID: candidate.bundleID,
-                                                        version: candidate.version,
-                                                        sourceName: repo.name))
-                }
+        let installed = state.library.map {
+            InstalledRef(bundleID: $0.bundleID, version: $0.version, sourceName: $0.source)
+        }
+        let available = state.sources.flatMap { repo in
+            repo.apps.map {
+                AvailableRef(id: $0.id,
+                             name: $0.name,
+                             bundleID: $0.bundleID,
+                             version: $0.version,
+                             sourceName: repo.name)
             }
         }
-        return UpdateReport(checked: compared, updates: updates)
+        let result = Self.findUpdates(installed: installed, available: available)
+        return UpdateReport(checked: result.checked, updates: result.updates)
+    }
+
+    /// One installed library entry, as the update check sees it.
+    struct InstalledRef {
+        var bundleID: String
+        var version: String
+        /// Display name of the source it was installed from.
+        var sourceName: String
+    }
+
+    /// One app advertised by a subscribed source.
+    struct AvailableRef {
+        var id: String
+        var name: String
+        var bundleID: String
+        var version: String
+        var sourceName: String
+    }
+
+    /// One update row per installed app, naming the strictly newest build on offer.
+    ///
+    /// Two rules beyond a naive walk, both worth pinning in tests:
+    ///   * every source that shares the installed entry's source name is consulted.
+    ///     Matching only the *first* same-named source (the earlier behaviour) silently
+    ///     dropped the other repository's updates;
+    ///   * several newer candidates for one app collapse into one row naming the newest
+    ///     build, instead of one row per candidate.
+    ///
+    /// It also distinguishes *newer* from merely *different*: plain inequality reported
+    /// a source offering 1.0.0 to a device holding 2.0.0 as "an update", which would
+    /// have offered users a downgrade.
+    static func findUpdates(installed: [InstalledRef],
+                            available: [AvailableRef]) -> (checked: Int, updates: [RepositoryAppSummary]) {
+        var checked = 0
+        var updates: [RepositoryAppSummary] = []
+
+        for app in installed {
+            var newest: AvailableRef?
+            for candidate in available where candidate.bundleID == app.bundleID
+                && candidate.sourceName == app.sourceName {
+                checked += 1
+                if let best = newest {
+                    if isNewer(candidate.version, than: best.version) { newest = candidate }
+                } else {
+                    newest = candidate
+                }
+            }
+            guard let best = newest, isNewer(best.version, than: app.version) else { continue }
+            updates.append(RepositoryAppSummary(id: best.id,
+                                                name: best.name,
+                                                bundleID: best.bundleID,
+                                                version: best.version,
+                                                sourceName: best.sourceName))
+        }
+        return (checked, updates)
     }
 
     // MARK: - Source URLs
@@ -130,13 +182,14 @@ final class RepositoryCatalogService: RepositoryCatalogPort {
     /// previous behaviour. That is the safe direction: it can nag about a rebuild, but
     /// it will not hide a real update.
     static func isNewer(_ candidate: String, than installed: String) -> Bool {
-        guard let a = numericComponents(candidate), let b = numericComponents(installed) else {
+        guard let candidateParts = numericComponents(candidate),
+              let installedParts = numericComponents(installed) else {
             return candidate != installed
         }
         // Compare positionally, treating a missing component as zero so 2.0 == 2.0.0.
-        for index in 0..<max(a.count, b.count) {
-            let left = index < a.count ? a[index] : 0
-            let right = index < b.count ? b[index] : 0
+        for index in 0..<max(candidateParts.count, installedParts.count) {
+            let left = index < candidateParts.count ? candidateParts[index] : 0
+            let right = index < installedParts.count ? installedParts[index] : 0
             if left != right { return left > right }
         }
         return false

@@ -22,9 +22,11 @@ import Foundation
 struct RefreshCertificatesIntent: AppIntent {
     static var title: LocalizedStringResource = "Refresh KlyxSign Certificates"
     static var description = IntentDescription(
-        "Checks the certificates KlyxSign can renew on its own and re-issues the ones "
-        + "close to expiry. Certificates created from an Apple ID need you to sign in, "
-        + "so those are reported instead of renewed.",
+        """
+        Checks the certificates KlyxSign can renew on its own and re-issues the ones \
+        close to expiry. Certificates created from an Apple ID need you to sign in, \
+        so those are reported instead of renewed.
+        """,
         categoryName: "Certificates"
     )
 
@@ -52,8 +54,10 @@ struct RefreshCertificatesIntent: AppIntent {
 struct CheckAppUpdatesIntent: AppIntent {
     static var title: LocalizedStringResource = "Check KlyxSign App Updates"
     static var description = IntentDescription(
-        "Compares the apps in your library with the versions your repositories and "
-        + "sources currently advertise.",
+        """
+        Compares the apps in your library with the versions your repositories and \
+        sources currently advertise.
+        """,
         categoryName: "Library"
     )
 

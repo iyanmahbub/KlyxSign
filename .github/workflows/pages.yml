@@ -21,15 +21,42 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
+      # Fail with a sentence instead of an artifact-action trace when the site
+      # tree is not on this ref (e.g. a dispatch from a branch without it).
+      - name: Site tree is present
+        run: |
+          if [ ! -f docs/site/index.html ]; then
+            echo "::error::docs/site/index.html is missing on this ref; nothing to deploy."
+            exit 1
+          fi
+
+      # A workflow token can deploy to Pages but cannot *create* the site: that
+      # endpoint wants a user with admin access. Check first and say exactly what
+      # to click, or the run dies later in configure-pages with an opaque 403.
+      - name: Pages is enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api -R "$GITHUB_REPOSITORY" /pages >/dev/null 2>&1; then
+            echo "::error::GitHub Pages is not enabled for this repository. Enable it once: Settings -> Pages -> Source: 'GitHub Actions'. Then re-run this workflow."
+            exit 1
+          fi
+
+      # Still asked to self-enable when possible: with a token that has admin
+      # scope this turns Pages on; with the workflow token it is a no-op once
+      # the site exists.
       - name: Setup Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload docs/site artifact
         uses: actions/upload-pages-artifact@v3

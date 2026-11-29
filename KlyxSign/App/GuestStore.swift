@@ -59,7 +59,7 @@ enum GuestStore {
             let names = (try? fm.contentsOfDirectory(atPath: root.url.path)) ?? []
             for name in names where name.hasSuffix(".app") {
                 let url = root.url.appendingPathComponent(name)
-                let info = LCAppInfo(bundlePath: url.path)
+                guard let info = LCAppInfo(bundlePath: url.path) else { continue }
                 info.relativeBundlePath = name
                 info.isShared = root.isShared
                 guard let bundleID = info.bundleIdentifier(), !bundleID.isEmpty else { continue }

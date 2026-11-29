@@ -21,10 +21,18 @@ struct SignedLibraryView: View {
         NavigationStack {
             Group {
                 if signed.isEmpty {
-                    ContentUnavailableView {
-                        Label("Nothing signed yet", systemImage: "checkmark.seal")
-                    } description: {
-                        Text("Apps you sign appear here with their certificate and date.")
+                    if #available(iOS 17.0, *) {
+                        ContentUnavailableView {
+                            Label("Nothing signed yet", systemImage: "checkmark.seal")
+                        } description: {
+                            Text("Apps you sign appear here with their certificate and date.")
+                        }
+                    } else {
+                        VStack(spacing: 8) {
+                            Label("Nothing signed yet", systemImage: "checkmark.seal")
+                            Text("Apps you sign appear here with their certificate and date.")
+                        }
+                        .padding()
                     }
                 } else {
                     List {

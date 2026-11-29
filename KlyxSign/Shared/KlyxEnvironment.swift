@@ -38,26 +38,26 @@ enum KlyxPaths {
     static var documents: URL { fm.urls(for: .documentDirectory, in: .userDomainMask)[0] }
 
     static var support: URL {
-        let u = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let folder = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("KlyxSign", isDirectory: true)
-        try? fm.createDirectory(at: u, withIntermediateDirectories: true)
-        return u
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
     }
 
     static func dir(_ name: String, in base: URL = support) -> URL {
-        let u = base.appendingPathComponent(name, isDirectory: true)
-        try? fm.createDirectory(at: u, withIntermediateDirectories: true)
-        return u
+        let folder = base.appendingPathComponent(name, isDirectory: true)
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
     }
 
     /// Where KlyxSignerUI's `Paths.certificates` points (Application Support/KlyxSign/Certificates).
     /// Must track Paths.support in Engines/KlyxSignerUI/Sources/AppState.swift: the signer UI
     /// writes there and this service reads back, so the two strings have to agree.
     static var signerCertificates: URL {
-        let u = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let folder = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("KlyxSign/Certificates", isDirectory: true)
-        try? fm.createDirectory(at: u, withIntermediateDirectories: true)
-        return u
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
     }
 
     /// The signer's state file, which holds the certificate list we mirror from.

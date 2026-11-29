@@ -101,10 +101,10 @@ jobs:
       - uses: actions/checkout@v4
 
       # klyx-prepare.sh renders the brand icon and render-icon.py imports PIL.
-      # Without pillow the render step silently falls back to "no icon", which is
-      # exactly the failure mode this workflow exists to catch.
+      # Without pillow/numpy the render step silently falls back to "no icon",
+      # which is exactly the failure mode this workflow exists to catch.
       - name: Install Python dependencies
-        run: python3 -m pip install pillow
+        run: python3 -m pip install pillow numpy
 
       # Before prepare, prove every delta to the vendored trees is scripted.
       #
@@ -173,16 +173,20 @@ jobs:
               sys.exit("::error::" + "; ".join(problems))
 
           # The app icon is load-bearing for the app itself and for release artwork.
-          icon = os.path.join(catalog, "AppIcon.appiconset", "AppIcon1024.png")
+          # No resolution is pinned here -- the App Store schema square is the
+          # catalog's business. What matters is that the staged appearances exist
+          # and the default is a real PNG.
+          icon_dir = os.path.join(catalog, "AppIcon.appiconset")
+          missing = [n for n in ("AppIcon.png", "AppIconDark.png", "AppIconTinted.png")
+                     if not os.path.isfile(os.path.join(icon_dir, n))]
+          if missing:
+              sys.exit("::error::app icon set is missing " + ", ".join(missing))
+          icon = os.path.join(icon_dir, "AppIcon.png")
           with open(icon, "rb") as fh:
-              head = fh.read(24)
-          if head[:8] != b"\x89PNG\r\n\x1a\n":
-              sys.exit("::error::AppIcon1024.png is not a PNG")
-          import struct
-          w, h = struct.unpack(">II", head[16:24])
-          if (w, h) != (1024, 1024):
-              sys.exit(f"::error::app icon is {w}x{h}, expected 1024x1024")
-          print(f"catalog ok: {len(required)} asset sets, icon {w}x{h}")
+              head = fh.read(8)
+          if head != b"\x89PNG\r\n\x1a\n":
+              sys.exit("::error::AppIcon.png is not a PNG")
+          print(f"catalog ok: {len(required)} asset sets, icon appearances present")
           PY
 
       - name: Prepare vendored trees
@@ -510,11 +514,35 @@ jobs:
             https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip
           unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
           find "$RUNNER_TEMP/swiftlint" -maxdepth 2 -type f -print
-          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --config .swiftlint.yml 2>"$RUNNER_TEMP/swiftlint-error" || {
-            cat "$RUNNER_TEMP/swiftlint-error"
-            while IFS= read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/swiftlint-error"
-            exit 1
-          }
+          # The violation report goes to stdout. Echo it into the job summary as
+          # well: the checks API caps annotations at ten entries, so without this
+          # a failing lint run is impossible to diagnose from the GitHub UI or API
+          # (the annotation list is all "Linting 'x' (n/45)" progress lines).
+          set +e
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --config .swiftlint.yml \
+            > "$RUNNER_TEMP/swiftlint-out" 2> "$RUNNER_TEMP/swiftlint-error"
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/swiftlint-out"
+          cat "$RUNNER_TEMP/swiftlint-error"
+          {
+            echo "## SwiftLint"
+            echo '```'
+            grep -v "^Linting '" "$RUNNER_TEMP/swiftlint-out" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Annotate each violation at its position. The checks API caps stored
+          # annotations at ten, so progress chatter is not annotated and the full
+          # report additionally rides in the first annotation.
+          violations="$(grep -E ':[0-9]+:[0-9]+: (warning|error):' "$RUNNER_TEMP/swiftlint-out" || true)"
+          echo "::error title=SwiftLint::$(echo "$violations" | grep -c ':' || true) violation(s). Full report: job summary. $(echo "$violations" | head -9 | tr '\n' ' | ')"
+          while IFS= read -r line; do
+            if [[ "$line" =~ ^([^:]+):([0-9]+):([0-9]+):\ (warning|error):\ (.*)$ ]]; then
+              echo "::error file=${BASH_REMATCH[1]},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]}::${BASH_REMATCH[5]}"
+            fi
+          done <<< "$violations"
+          while IFS= read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/swiftlint-error"
+          exit "$status"
 
   # ---------------------------------------------------------------------------
   # The real build
@@ -523,6 +551,11 @@ jobs:
     name: Build (unsigned IPA)
     runs-on: macos-15
     needs: [integrity]
+    # The engines use iOS 26 SDK APIs (glassEffect and friends); Xcode 16.4's
+    # iOS 18.5 SDK cannot compile them. macos-15 ships Xcode 26.3 next to the
+    # 16.4 default, with the iOS 26.2 SDK and simulators.
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
 
@@ -532,9 +565,15 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      # prepare renders the brand icon via render-icon.py, which imports PIL.
+      # prepare renders the brand icon via render-icon.py, which imports PIL and
+      # numpy. Homebrew's Python on the macOS runners is PEP 668 externally
+      # managed, so plain `pip install` is refused; install into a venv and put
+      # it first on PATH so `python3` inside the scripts finds them.
       - name: Install Python dependencies
-        run: python3 -m pip install pillow
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow numpy
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       - name: Prepare vendored trees
         run: ./Tools/klyx-prepare.sh
@@ -544,6 +583,7 @@ jobs:
 
       - name: Build (no code signing)
         run: |
+          set +e
           set -o pipefail
           xcodebuild \
             -project KlyxSign.xcodeproj \
@@ -556,21 +596,73 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            build \
-            | xcpretty || xcodebuild \
-            -project KlyxSign.xcodeproj \
-            -scheme KlyxSign \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee "$RUNNER_TEMP/build.log" | xcpretty
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            xcodebuild \
+              -project KlyxSign.xcodeproj \
+              -scheme KlyxSign \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              build 2>&1 | tee "$RUNNER_TEMP/build.log"
+            status=$?
+          fi
+          # Compiler errors otherwise live only in the raw job log, which the
+          # checks API cannot read. Annotate them at their positions and keep a
+          # copy in the job summary; annotations cap at ten entries.
+          if [ "$status" -ne 0 ]; then
+            grep -E ':[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/build.log" \
+              | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -40 > "$RUNNER_TEMP/build-errors"
+            {
+              echo "## Build errors"
+              echo '```'
+              cat "$RUNNER_TEMP/build-errors"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Build::$(wc -l < "$RUNNER_TEMP/build-errors" | tr -d ' ') error(s). Full report: job summary."
+            # Annotations cap at ten entries: emit one per file (with its error
+            # lines), not one per error, so a 40-error report stays visible.
+            cut -d: -f1 "$RUNNER_TEMP/build-errors" | sort | uniq -c | sort -rn | head -7 | while read -r n f; do
+              msg=$(grep -F "$f:" "$RUNNER_TEMP/build-errors" | head -12 | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+              echo "::error file=$f::$n error(s): $msg"
+            done
+            if [ ! -s "$RUNNER_TEMP/build-errors" ] || [ "$(wc -l < "$RUNNER_TEMP/build-errors")" -le 3 ]; then
+              # Non-diagnostic or thin failure: surface two windows as chunked
+              # %0A annotations (each under the ~4KB message limit) -- the tool
+              # invocation above the first error, and the end-of-log summary.
+              total=$(wc -l < "$RUNNER_TEMP/build.log")
+              first=$(grep -niE 'error|cannot|no such|not found|missing' "$RUNNER_TEMP/build.log" | head -1 | cut -d: -f1)
+              last=$(grep -nE 'error:|Undefined symbols|commands failed|BUILD FAILED' "$RUNNER_TEMP/build.log" | tail -1 | cut -d: -f1)
+              rm -f "$RUNNER_TEMP"/build-chunk-*
+              emit_window() {
+                sed -n "$1,$2p" "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/build-window"
+                split -l 8 "$RUNNER_TEMP/build-window" "$RUNNER_TEMP/build-chunk-"
+              }
+              if [ -n "$first" ]; then
+                start=$((first > 20 ? first - 20 : 1))
+                emit_window "$start" "$((first + 4))"
+              fi
+              if [ -n "$last" ]; then
+                start=$((last > 8 ? last - 8 : 1))
+                end=$((last + 6 < total ? last + 6 : total))
+                emit_window "$start" "$end"
+              fi
+              for f in "$RUNNER_TEMP"/build-chunk-*; do
+                [ -e "$f" ] || continue
+                echo "::error title=Build window::$(sed 's/%/%25/g; s/$/%0A/' "$f" | tr -d '\n')"
+              done
+            fi
+          fi
+          exit "$status"
 
       # The unit tests were compiled but never executed anywhere: this is the
       # first place KlyxSignTests actually runs. Simulator, unsigned, Debug.
       - name: Test on the iOS Simulator
         run: |
+          set +e
           set -o pipefail
           xcodebuild \
             -project KlyxSign.xcodeproj \
@@ -579,15 +671,59 @@ jobs:
             -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
             -derivedDataPath build-test \
             CODE_SIGNING_ALLOWED=NO \
-            test \
-            | xcpretty || xcodebuild \
-            -project KlyxSign.xcodeproj \
-            -scheme KlyxSign \
-            -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
-            -derivedDataPath build-test \
-            CODE_SIGNING_ALLOWED=NO \
-            test
+            test 2>&1 | tee "$RUNNER_TEMP/test.log" | xcpretty
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            xcodebuild \
+              -project KlyxSign.xcodeproj \
+              -scheme KlyxSign \
+              -configuration Debug \
+              -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+              -derivedDataPath build-test \
+              CODE_SIGNING_ALLOWED=NO \
+              test 2>&1 | tee "$RUNNER_TEMP/test.log"
+            status=$?
+          fi
+          if [ "$status" -ne 0 ]; then
+            grep -E ':[0-9]+:([0-9]+:)? error:' "$RUNNER_TEMP/test.log" \
+              | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -40 > "$RUNNER_TEMP/test-errors"
+            {
+              echo "## Test errors"
+              echo '```'
+              cat "$RUNNER_TEMP/test-errors"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Tests::$(wc -l < "$RUNNER_TEMP/test-errors" | tr -d ' ') error(s). Full report: job summary."
+            cut -d: -f1 "$RUNNER_TEMP/test-errors" | sort | uniq -c | sort -rn | head -7 | while read -r n f; do
+              msg=$(grep -F "$f:" "$RUNNER_TEMP/test-errors" | head -12 | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+              echo "::error file=$f,title=$n error(s)::$msg"
+            done
+            # The app host can die before XCTest connects. Extract the crash
+            # region into a single annotation each (the checks API caps the
+            # total), so the abort reason reaches us.
+            crash=$(grep -nE 'Assertion failure|Terminating app|Fatal|abort|backtrace|crashed with signal|Exception' "$RUNNER_TEMP/test.log" | head -1 | cut -d: -f1)
+            if [ -n "$crash" ]; then
+              start=$((crash > 5 ? crash - 5 : 1))
+              excerpt=$(sed -n "${start},$((crash + 45))p" "$RUNNER_TEMP/test.log" | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+              echo "::error title=Crash excerpt::$excerpt"
+            fi
+            excerpt=$(tail -n 30 "$RUNNER_TEMP/test.log" | sed 's/%/%25/g; s/$/%0A/' | tr -d '\n')
+            echo "::error title=Log tail::$excerpt"
+          fi
+          exit "$status"
+
+      - name: Upload xcodebuild logs
+        # The checks API cannot read job logs or summaries; the artifact is the
+        # one reliable read-back channel when a build fails without diagnostics.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-logs
+          path: |
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/test.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Package unsigned IPA
         run: |

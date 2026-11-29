@@ -5,9 +5,10 @@
 //  Thin wrapper over ActivityKit. `DependencyContainer.report(job:progress:)` calls this,
 //  so no view or service talks to ActivityKit directly.
 //
-//  Guarding: ActivityKit's live-activity APIs are iOS 16.1+, and starting an activity
-//  while the app is in the background throws. Both are checked here rather than at every
-//  call site.
+//  Guarding: ActivityKit's live-activity APIs are iOS 16.2+ (ActivityContent),
+//  and starting an activity while the app is in the background throws. The type
+//  surface cannot be back-deployed, so the class carries the availability and
+//  callers gate with `#available(iOS 16.2, *)`.
 //
 
 import ActivityKit
@@ -15,6 +16,7 @@ import Foundation
 import UIKit
 
 @MainActor
+@available(iOS 16.2, *)
 final class LiveActivityCoordinator {
 
     static let shared = LiveActivityCoordinator()

@@ -256,6 +256,57 @@ def apply_fixes():
                 open(path, "w", encoding="utf-8").write(src.replace(old, new))
 
 
+# ------------------------------------- InfoPlist.strings encoding normalisation
+# Xcode 16's CopyStringsFile sniffs the input encoding ("detected encoding of
+# input file as Unicode (UTF-8)") and fails binary-plist members of a variant
+# group that also contains text members ("no --inputencoding specified and could
+# not detect encoding from input file"). The Traditional Chinese variants hit
+# this against the signer's text InfoPlist.strings, one language at a time as
+# earlier failures masked later ones. Store every sandbox InfoPlist.strings as
+# UTF-8 text: uniform, and what the signer's own copies use. Idempotent: the
+# text form is skipped on re-runs (plistlib cannot parse it), and a re-vendor
+# re-converts from the upstream bplists (bplist_names has set CFBundleName by
+# the time this runs).
+TEXT_INFOPLIST_GLOB = "Engines/KlyxSandbox/Resources/*.lproj/InfoPlist.strings"
+STRINGS_PAIR = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;')
+STRINGS_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\"}
+
+
+def strings_unescape(value):
+    return re.sub(r"\\(.)", lambda m: STRINGS_ESCAPES.get(m.group(1), m.group(0)), value)
+
+
+def strings_escape(value):
+    return str(value).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def read_strings_text(raw):
+    db = {}
+    for line in raw.splitlines():
+        m = STRINGS_PAIR.match(line)
+        if m:
+            db[strings_unescape(m.group(1))] = strings_unescape(m.group(2))
+    return db
+
+
+def write_strings_text(path, db):
+    lines = ["/* Localized versions of Info.plist keys */"]
+    for key in sorted(db):
+        lines.append(f'"{strings_escape(key)}" = "{strings_escape(db[key])}";')
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+def text_infoplist():
+    for path in sorted(glob.glob(P(TEXT_INFOPLIST_GLOB))):
+        raw = open(path, "rb").read()
+        if not raw.startswith(b"bplist00"):
+            continue
+        announce("InfoPlist.strings to text", path, 1)
+        if APPLY:
+            write_strings_text(path, plistlib.loads(raw))
+
+
 # ------------------------------------------------- localization reconciliation
 # KlyxSandbox and KlyxSignerUI both ship an InfoPlist.strings for these eight
 # languages, so two specs copying into the same bundle path is a "Multiple
@@ -277,15 +328,19 @@ def merge_localizations():
         m = pattern.search(open(signer, encoding="utf-8").read())
         if not m:
             continue
-        value = m.group(1)
-        db = plistlib.load(open(sandbox, "rb"))
+        value = strings_unescape(m.group(1))
+        raw = open(sandbox, "rb").read()
+        if raw.startswith(b"bplist00"):
+            db = plistlib.loads(raw)
+        else:
+            db = read_strings_text(raw.decode("utf-8"))
         if db.get("NSLocalNetworkUsageDescription") == value:
             continue
         db["NSLocalNetworkUsageDescription"] = value
         announce("InfoPlist.strings merge", sandbox, 1)
         if APPLY:
-            with open(sandbox, "wb") as fh:
-                plistlib.dump(db, fh, fmt=plistlib.FMT_BINARY)
+            # The text form: text_infoplist has converted these files already.
+            write_strings_text(sandbox, db)
 
 
 
@@ -374,6 +429,14 @@ IDENTIFIERS = [
     # Our own preference key. Pre-release, so a one-time language reset is fine.
     ("Engines/KlyxSignerUI/Sources/Localization.swift",
      'static let storageKey = "sayosign.language"', 'static let storageKey = "klyxsign.language"'),
+    # The signer's localization table. Xcode 16 refuses to compile
+    # Localizable.xcstrings beside .strings tables of the same name, so
+    # Tools/klyx-prepare.sh renames the signer's per-language tables to
+    # Signer.strings and LocalizationManager.string(_:) must read the table by
+    # that name. One pattern covers both lookup call sites in the method.
+    ("Engines/KlyxSignerUI/Sources/Localization.swift",
+     'localizedString(forKey: key, value: "\\u{0}", table: nil)',
+     'localizedString(forKey: key, value: "\\u{0}", table: "Signer")'),
 ]
 
 
@@ -392,7 +455,7 @@ def identifiers():
                 open(path, "w", encoding="utf-8").write(src.replace(old, new))
 
 def main():
-    for step in (catalog_values, bplist_names, strings_files,
+    for step in (catalog_values, bplist_names, text_infoplist, strings_files,
                  swift_literals, explicit_strings, apply_fixes,
                  merge_localizations, identifiers):
         step()

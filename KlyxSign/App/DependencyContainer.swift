@@ -33,6 +33,10 @@ final class DependencyContainer: ObservableObject {
     let library: LibraryPort
     let screens: ScreenFactoryPort
 
+    /// The "look inside" lens on IPAs and provisioning profiles. Pure inspection,
+    /// so previews and tests can bind their own without touching the engines.
+    let lens: IPAInspecting
+
     /// On-device install through the pairing tunnel (`klyxsign://install?...&tunnel=1`).
     /// Optional because it needs a pairing file to be useful and the tunnel is an
     /// engine facility: a preview or a test builds the container without one.
@@ -61,6 +65,7 @@ final class DependencyContainer: ObservableObject {
          certificates: CertificatePort? = nil,
          library: LibraryPort? = nil,
          screens: ScreenFactoryPort? = nil,
+         lens: IPAInspecting? = nil,
          deviceInstall: DeviceInstallPort? = nil,
          safeMode: SafeModeGuard? = nil) {
 
@@ -75,11 +80,20 @@ final class DependencyContainer: ObservableObject {
         self.certificates = certificates ?? CertificateService()
         self.library = library ?? LibraryService()
         self.screens = screens ?? ScreenFactory()
-        // Built from the transport adapter that was just resolved, so the tunnel uses
-        // the same download path the deep link already relies on.
+        self.lens = lens ?? ProfileLensService()
+        // Built from the adapters that were just resolved, so the tunnel uses the same
+        // download and signing path the deep link already relies on.
         let resolvedTransport = self.transport
-        self.deviceInstall = deviceInstall
-            ?? DeviceInstallService(transport: resolvedTransport)
+        let resolvedDeviceInstall = deviceInstall
+            ?? DeviceInstallService(transport: resolvedTransport, signing: resolvedSigning)
+        if let installService = resolvedDeviceInstall as? DeviceInstallService {
+            // The signer's settings are the single source of truth for the tunnel
+            // address (SpringBoardInstallService reads `state.settings.tunnelAddress`).
+            // Wiring this here keeps the deep-link tunnel path from silently using the
+            // hardcoded default when the user has configured a different address.
+            installService.addressProvider = { AppState.shared.settings.tunnelAddress }
+        }
+        self.deviceInstall = resolvedDeviceInstall
 
         // Forward the engine's real progress to the Live Activity while a job is
         // active — the concrete engine exposes the hook; a substituted port has none.
@@ -119,15 +133,19 @@ final class DependencyContainer: ObservableObject {
         jobProgress = clamped
 
         guard let job else {
-            LiveActivityCoordinator.shared.finish(status: status.isEmpty ? "Done" : status)
+            if #available(iOS 16.2, *) {
+                LiveActivityCoordinator.shared.finish(status: status.isEmpty ? "Done" : status)
+            }
             return
         }
-        if jobProgress <= 0 {
-            LiveActivityCoordinator.shared.begin(kind: Self.kind(for: job),
-                                                 subject: subject,
-                                                 status: status.isEmpty ? job.title : status)
-        } else {
-            LiveActivityCoordinator.shared.publish(progress: clamped, status: status)
+        if #available(iOS 16.2, *) {
+            if jobProgress <= 0 {
+                LiveActivityCoordinator.shared.begin(kind: Self.kind(for: job),
+                                                     subject: subject,
+                                                     status: status.isEmpty ? job.title : status)
+            } else {
+                LiveActivityCoordinator.shared.publish(progress: clamped, status: status)
+            }
         }
     }
 

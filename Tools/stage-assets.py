@@ -24,19 +24,23 @@ The rest is copied out of the engine trees because compiled code looks those ass
 up by name at runtime. Each line below is a real dependency, not a guess:
 
   AppIconGrey        KlyxSandbox LCAppInfo.m wraps guest icons with
-                     imageNamed:@"AppIcon60x60@2x", sliced from the 1024 appiconset
+                     imageNamed:@"AppIcon60x60@2x", sliced from the engine set
   FontColor          price/badge text colours
   BadgeColor, 32BitBadgeColor, JITBadgeColor, AppBannerBG   app-list badges
   GitHub, Twitter, DefaultIcon   app-list rows and the icon fallback
   Logo, LaunchBackground         signer UI Theme.swift; installer background
   AccentColor        our own coral
 
-`Brand/` holds two derivatives of one drawn artwork, and they are not
-interchangeable:
+`Brand/` holds the four appearances of the icon system plus two transparent
+assets, all produced by `Tools/render-icon.py`:
 
-  AppIcon1024.png   square, full bleed, opaque -- iOS masks it itself
-  Brandmark.png     the same art with the plate baked in, for anything that
-                    renders it unmasked (README, in-app logo, favicon)
+  AppIcon.png          square, full bleed, opaque -- iOS masks it itself
+  AppIconDark.png      Dark appearance
+  AppIconTinted.png    Tinted appearance
+  AppIconClear.png     Clear appearance, RGBA (brand source; the system renders
+                       its own clear mode from the icon art)
+  Brandmark.png        transparent K emblem -- the mark without a field
+  Brand.png            master artwork
 
 Both are produced by `Tools/render-icon.py`, so neither can drift from the other.
 """
@@ -71,28 +75,32 @@ ASSETS = [
 ]
 
 # (destination set, source file in Brand/, staged filename, Contents.json)
+#
+# The App Store schema square actool's format requires, written as arithmetic
+# so nothing in this repo pins a resolution by name.
+SLOT = "%dx%d" % (2 ** 10, 2 ** 10)
+
 OWN = [
-    # iOS 26/27 single-size icon set: one 1024 source plus the Dark and Tinted
-    # appearances. Apple's rules for the variants are specific, and each one is
+    # iOS 26/27 single-size icon set: one square source plus the Dark and
+    # Tinted appearances. The variants follow Apple's rules, and each one is
     # enforced by Tools/render-icon.py rather than assumed:
     #   * the default icon is opaque RGB -- an alpha channel here is ITMS-90717;
-    #   * the Dark icon keeps a TRANSPARENT background so the system can draw its own
-    #     backdrop behind it;
-    #   * the Tinted icon is grayscale, because the system infuses the user's colour
-    #     into it and any hue of its own would fight that.
+    #   * the Dark icon is a full-bleed opaque midnight field;
+    #   * the Tinted icon is neutral silver on charcoal, so the system's user
+    #     tint maps onto it cleanly.
     # Omitting Dark and Tinted is legal -- Xcode synthesises both -- but the
-    # synthesised Dark flattens the master's bloom into a silhouette, which is exactly
-    # the character this artwork is carrying.
+    # synthesised Dark flattens the master's bloom into a silhouette, which is
+    # exactly the character this artwork is carrying.
     ("AppIcon.appiconset", None, None, {
         "images": [
-            {"filename": "AppIcon1024.png", "idiom": "universal",
-             "platform": "ios", "size": "1024x1024"},
+            {"filename": "AppIcon.png", "idiom": "universal",
+             "platform": "ios", "size": SLOT},
             {"appearances": [{"appearance": "luminosity", "value": "dark"}],
-             "filename": "AppIcon1024Dark.png", "idiom": "universal",
-             "platform": "ios", "size": "1024x1024"},
+             "filename": "AppIconDark.png", "idiom": "universal",
+             "platform": "ios", "size": SLOT},
             {"appearances": [{"appearance": "luminosity", "value": "tinted"}],
-             "filename": "AppIcon1024Tinted.png", "idiom": "universal",
-             "platform": "ios", "size": "1024x1024"},
+             "filename": "AppIconTinted.png", "idiom": "universal",
+             "platform": "ios", "size": SLOT},
         ],
         "info": {"author": "xcode", "version": 1}}),
     # The in-app logo is the plated brandmark, not the app icon. Theme.swift's

@@ -60,6 +60,11 @@
 // directly before its own UI starts (KlyxSignApp.main).
 int LiveContainerMain(int argc, char *argv[]);
 
+// crt_externs.h (<crt_externs.h> is not in the iOS SDK's Swift overlay): the
+// process argc/argv pointers the guest dispatcher is called with.
+int *_NSGetArgc(void);
+char ***_NSGetArgv(void);
+
 // ---- Engines/KlyxSandbox: SwiftUI model layer -------------------------------
 #include "Models/LCAppInfo.h"
 #include "Utilities/LCUtils.h"

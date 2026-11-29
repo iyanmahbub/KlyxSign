@@ -173,9 +173,9 @@ enum KlyxBootstrap {
                 hidden.append(model)
             } else {
                 apps.append(model)
-                // `urlSchemes` returns `NSMutableArray<NSString *>*`, imported as
-                // `[String]` with no optionality, so it is merged directly.
-                schemes?.formUnion(info.urlSchemes())
+                // `urlSchemes` is an untyped NSArray in the ObjC surface, so the
+                // bridge hands back [Any]; only the strings join the union.
+                schemes?.formUnion(info.urlSchemes().compactMap { $0 as? String })
             }
             if info.is32bitEmulator {
                 arm32.append(model)
@@ -192,7 +192,8 @@ enum KlyxBootstrap {
 
     /// From LiveContainerSwiftUIApp.initMiscellaneous().
     ///
-    /// NOTE: this lives on `UserDefaults.lcShared()`, which is declared in an *extension*
+    /// NOTE: this lives on `UserDefaults.lcShared()`, the Swift name of the vendored
+    /// `+lcSharedDefaults` (the importer elides the class-name suffix). Declared in an *extension*
     /// in LiveContainerSwiftUI/Utilities/Shared.swift. Swift extensions need no import
     /// inside one module, so this resolves — but it is a dependency on vendored code that
     /// would break silently if that file were ever excluded.
@@ -203,15 +204,15 @@ enum KlyxBootstrap {
 
         do {
             try fm.createDirectory(at: LCPath.dataPath, withIntermediateDirectories: true)
-            for name in (try? fm.contentsOfDirectory(atPath: LCPath.dataPath.path)) ?? [] {
-                if LCPath.dataPath.appendingPathComponent(name).hasDirectoryPath { dataFolders.append(name) }
+            for name in (try? fm.contentsOfDirectory(atPath: LCPath.dataPath.path)) ?? []
+                where LCPath.dataPath.appendingPathComponent(name).hasDirectoryPath {
+                dataFolders.append(name)
             }
 
             try fm.createDirectory(at: LCPath.tweakPath, withIntermediateDirectories: true)
-            for name in (try? fm.contentsOfDirectory(atPath: LCPath.tweakPath.path)) ?? [] {
-                if LCPath.tweakPath.appendingPathComponent(name).hasDirectoryPath {
-                    tweakFolders.append(name.hasSuffix(".disabled") ? String(name.dropLast(".disabled".count)) : name)
-                }
+            for name in (try? fm.contentsOfDirectory(atPath: LCPath.tweakPath.path)) ?? []
+                where LCPath.tweakPath.appendingPathComponent(name).hasDirectoryPath {
+                tweakFolders.append(name.hasSuffix(".disabled") ? String(name.dropLast(".disabled".count)) : name)
             }
         } catch {
             NSLog("[KlyxSign] folder scan failed: %@", error.localizedDescription)
