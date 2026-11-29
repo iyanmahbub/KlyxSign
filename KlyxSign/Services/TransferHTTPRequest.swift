@@ -32,7 +32,8 @@ struct HTTPRequest {
         guard requestLine.count == 3 else { return .malformed }
         let method = String(requestLine[0])
         let path = String(requestLine[1])
-        guard ["GET", "POST"].contains(method), path.hasPrefix("/"),
+        guard ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PROPFIND", "HEAD"].contains(method),
+              path.hasPrefix("/"),
               path.utf8.count <= 2_048, path.utf8.allSatisfy({ (0x21...0x7e).contains($0) }),
               requestLine[2] == "HTTP/1.1" else { return .malformed }
 
@@ -62,7 +63,9 @@ struct HTTPRequest {
             guard length <= maximumBodyBytes else { return .tooLarge }
             bodyLength = length
         } else {
-            guard method != "POST" else { return .malformed }
+            // POST and PUT carry a body that must be framed explicitly; the
+            // remaining methods are bodyless in this server's contract.
+            guard method != "POST", method != "PUT" else { return .malformed }
             bodyLength = 0
         }
 
@@ -133,36 +136,137 @@ struct HTTPRequest {
 
     /// Body bytes of the first multipart part.
     var multipartFileData: Data? {
-        guard let contentType = headers["content-type"],
-              let token = Self.boundaryToken(from: contentType) else { return nil }
-        let open = Data(("--" + token).utf8)
-        guard let start = body.range(of: open),
-              let headersEnd = body.range(of: Data("\r\n\r\n".utf8), in: start.upperBound..<body.endIndex) else { return nil }
+        multipartParts.first?.data
+    }
 
-        let contentStart = headersEnd.upperBound
-        // The part *delimiter* is CRLF + "--" + boundary. Searching for the bare
-        // boundary (the earlier behaviour) truncated any file whose bytes happened
-        // to contain that string; only the delimited form ends the content.
-        let delimiter = Data(("\r\n--" + token).utf8)
-        guard let closing = body.range(of: delimiter, in: contentStart..<body.endIndex) else { return nil }
-        guard contentStart <= closing.lowerBound else { return nil }
-        return Data(body[contentStart..<closing.lowerBound])
+    /// Every file part of a multipart/form-data body, in order. Parts without a
+    /// filename (plain form fields) are skipped. The split delimiter is
+    /// CRLF + "--" + boundary, so file bytes that happen to contain the bare
+    /// boundary string do not truncate a part.
+    var multipartParts: [(filename: String, data: Data)] {
+        guard let contentType = headers["content-type"],
+              let token = Self.boundaryToken(from: contentType) else { return [] }
+        let open = Data(("--" + token).utf8)
+        guard let start = body.range(of: open) else { return [] }
+
+        // Everything after the opening delimiter, split on the part delimiter.
+        // The closing delimiter is CRLF + "--" + boundary + "--"; its leading
+        // CRLF is consumed as the separator, so a file that itself ends in CRLF
+        // keeps that CRLF.
+        let rest = body[start.upperBound...]
+        let separator = Data(("\r\n--" + token).utf8)
+        var segments: [Data] = []
+        var cursor = rest.startIndex
+        while let hit = rest.range(of: separator, in: cursor..<rest.endIndex) {
+            segments.append(Data(rest[cursor..<hit.lowerBound]))
+            cursor = hit.upperBound
+        }
+        segments.append(Data(rest[cursor..<rest.endIndex]))
+        // The first segment still carries the CRLF that follows the opening
+        // delimiter; drop it.
+        if let first = segments.first, first.starts(with: Data("\r\n".utf8)) {
+            segments[0] = first.dropFirst(2)
+        }
+        // The last segment is the epilogue after the closing "--".
+        if let last = segments.last, last.starts(with: Data("--".utf8)) {
+            segments.removeLast()
+        }
+
+        var parts: [(filename: String, data: Data)] = []
+        for segment in segments {
+            guard let headersEnd = segment.range(of: Data("\r\n\r\n".utf8)),
+                  let partHeaders = String(data: segment[segment.startIndex..<headersEnd.lowerBound],
+                                           encoding: .utf8) else { continue }
+            var filename: String?
+            for line in partHeaders.components(separatedBy: "\r\n") {
+                guard let fnRange = line.range(of: "filename=\"") else { continue }
+                let after = line[fnRange.upperBound...]
+                guard let close = after.firstIndex(of: "\"") else { continue }
+                filename = String(after[after.startIndex..<close])
+                break
+            }
+            guard let name = filename else { continue }
+            parts.append((filename: name, data: Data(segment[headersEnd.upperBound...])))
+        }
+        return parts
     }
 
     static func reason(_ status: Int) -> String {
         switch status {
         case 200: return "OK"
+        case 201: return "Created"
+        case 204: return "No Content"
+        case 206: return "Partial Content"
+        case 207: return "Multi-Status"
         case 400: return "Bad Request"
+        case 401: return "Unauthorized"
         case 403: return "Forbidden"
         case 404: return "Not Found"
+        case 405: return "Method Not Allowed"
         case 408: return "Request Timeout"
+        case 409: return "Conflict"
         case 413: return "Payload Too Large"
         case 415: return "Unsupported Media Type"
+        case 416: return "Range Not Satisfiable"
         case 421: return "Misdirected Request"
         case 431: return "Request Header Fields Too Large"
         case 500: return "Internal Server Error"
         case 503: return "Service Unavailable"
         default: return "Error"
         }
+    }
+}
+
+// MARK: - RFC 7233 byte ranges
+
+/// A single satisfiable byte range, inclusive on both ends.
+struct HTTPByteRange: Equatable {
+    var start: Int64
+    var end: Int64
+
+    var length: Int64 { end - start + 1 }
+
+    enum ParseResult: Equatable {
+        /// No usable Range header: serve the whole representation (200).
+        case full
+        /// One satisfiable range: serve 206 with Content-Range.
+        case satisfiable(HTTPByteRange)
+        /// The range starts at or beyond the end of the representation: 416.
+        case unsatisfiable
+        /// Malformed or unsupported (multi-range, bad units): ignore it and
+        /// serve the whole representation, per RFC 7233 §3.1.
+        case invalid
+    }
+
+    /// Parses a `Range: bytes=start-end` header against `totalLength`.
+    ///
+    /// Supported forms: `bytes=0-1023` (closed), `bytes=1024-` (open-ended),
+    /// and `bytes=-500` (suffix). An end beyond the representation is clamped
+    /// to `totalLength - 1`. A start at or beyond `totalLength` is
+    /// unsatisfiable. Anything else (including multi-range requests, which
+    /// would need a multipart/byteranges body) is invalid and ignored.
+    static func parse(_ header: String?, totalLength: Int64) -> ParseResult {
+        guard let header, totalLength > 0 else { return .full }
+        let trimmed = header.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasPrefix("bytes=") else { return .invalid }
+        let spec = String(trimmed.dropFirst(6))
+        // Multi-range requests are deliberately unsupported: one range only.
+        guard !spec.contains(","), let dash = spec.firstIndex(of: "-") else { return .invalid }
+        let startText = String(spec[spec.startIndex..<dash])
+        let endText = String(spec[spec.index(after: dash)...])
+
+        if startText.isEmpty {
+            // Suffix form: the last N bytes.
+            guard let suffix = Int64(endText), suffix > 0 else { return .invalid }
+            let start = max(0, totalLength - suffix)
+            return .satisfiable(HTTPByteRange(start: start, end: totalLength - 1))
+        }
+        guard let start = Int64(startText), start >= 0 else { return .invalid }
+        guard start < totalLength else { return .unsatisfiable }
+        if endText.isEmpty {
+            return .satisfiable(HTTPByteRange(start: start, end: totalLength - 1))
+        }
+        guard let end = Int64(endText), end >= start else { return .invalid }
+        return .satisfiable(HTTPByteRange(start: start, end: min(end, totalLength - 1)))
     }
 }

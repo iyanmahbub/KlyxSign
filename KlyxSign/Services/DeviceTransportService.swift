@@ -9,19 +9,45 @@
 //  view can ask "is it running, what is the URL" and nothing else.
 //
 
+import Combine
 import Foundation
 
 @MainActor
 final class DeviceTransportService: ObservableObject, DeviceTransportPort {
 
     private let service: LocalTransferService
+    private var cancellables: Set<AnyCancellable> = []
 
     @Published private(set) var isRunning = false
     @Published private(set) var endpoint: URL?
 
+    /// Fired whenever the LAN session state changes, so the container can
+    /// forward it to views through `objectWillChange`.
+    var onChange: (() -> Void)?
+
+    var sessionPIN: String? {
+        service.sessionPIN.isEmpty ? nil : service.sessionPIN
+    }
+
+    var webDAVURL: URL? { service.webDAVURL }
+
+    var receivedFiles: [LANReceivedFile] { service.receivedSummaries }
+
+    var lanQRCode: QRCodeMatrix? {
+        guard let lanURL = service.lanURL else { return nil }
+        return QRCodeGenerator.matrix(for: lanURL.absoluteString)
+    }
+
     init(service: LocalTransferService = .shared) {
         self.service = service
         self.endpoint = service.uploadURL
+        // Forward session changes (running state, received files) to views.
+        service.$state.sink { [weak self] _ in
+            Task { @MainActor [weak self] in self?.onChange?() }
+        }.store(in: &cancellables)
+        service.$receivedSummaries.sink { [weak self] _ in
+            Task { @MainActor [weak self] in self?.onChange?() }
+        }.store(in: &cancellables)
     }
 
     func start() async throws {
@@ -31,6 +57,7 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
         await service.start()
         isRunning = service.uploadURL != nil
         endpoint = service.uploadURL
+        onChange?()
         if !isRunning {
             if case let .failed(reason) = service.state {
                 throw TransportError.startFailed(reason)
@@ -43,6 +70,7 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
         service.stop()
         isRunning = false
         endpoint = nil
+        onChange?()
     }
 
     func setIncomingHandler(_ handler: @escaping (URL) -> Void) {

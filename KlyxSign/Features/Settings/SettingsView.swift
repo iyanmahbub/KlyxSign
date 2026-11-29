@@ -86,6 +86,18 @@ struct HostSettingsView: View {
                     Label("On-Device Setup & Pairing", systemImage: "iphone.and.arrow.forward")
                 }
 
+                Picker("Delivery transport", selection: Binding(
+                    get: { deps.appDelivery.transportMode },
+                    set: { deps.appDelivery.transportMode = $0 }
+                )) {
+                    ForEach(InstallTransportMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                Text(deps.appDelivery.transportMode.summary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
                 Label(deps.deviceInstall?.isTunnelAvailable == true
                       ? "Pairing tunnel included in this build"
                       : "Pairing tunnel unavailable in this build",

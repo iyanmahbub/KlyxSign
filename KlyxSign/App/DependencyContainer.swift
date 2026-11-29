@@ -56,6 +56,9 @@ final class DependencyContainer: ObservableObject {
     let deviceInstall: DeviceInstallPort?
     let deliveryRecovery: DeliveryRecoveryPort
 
+    /// Smart dual-path delivery (pairing tunnel with loopback OTA fallback).
+    let appDelivery: AppDeliveryPort
+
     /// Concrete, because `ContainerRuntimeService` needs the launch-bookkeeping half that
     /// the port does not expose. Features get `safeModePort` instead. Not protocol-typed
     /// like the rest: `Features/` never sees this property, and the arch checker fails
@@ -90,6 +93,7 @@ final class DependencyContainer: ObservableObject {
          devicePairing: DevicePairingPort? = nil,
          deviceInstall: DeviceInstallPort? = nil,
          deliveryRecovery: DeliveryRecoveryPort? = nil,
+         appDelivery: AppDeliveryPort? = nil,
          safeMode: SafeModeGuard? = nil) {
 
         let guardService = safeMode ?? SafeModeGuard.shared
@@ -146,6 +150,13 @@ final class DependencyContainer: ObservableObject {
         self.deviceInstall = resolvedDeviceInstall
         self.deliveryRecovery = deliveryRecovery ?? DeliveryRecoveryService.shared
 
+        let resolvedDelivery = appDelivery ?? AppDeliveryCoordinator(
+            device: resolvedDeviceInstall,
+            ota: LoopbackOTAServer()
+        )
+        self.appDelivery = resolvedDelivery
+        SpringBoardInstallService.shared.delivery = resolvedDelivery
+
         let resolvedAppRefresh = appRefresh ?? AppRefreshService(
             dependencies: .init(
                 signing: resolvedSigning,
@@ -162,7 +173,9 @@ final class DependencyContainer: ObservableObject {
             signing: resolvedSigning,
             trust: resolvedTrust,
             originals: resolvedOriginals,
-            refresh: resolvedAppRefresh
+            refresh: resolvedAppRefresh,
+            transport: self.transport,
+            delivery: resolvedDelivery
         )
         if let certService = resolvedCertificates as? CertificateService {
             certService.onChange = { [weak self] in self?.objectWillChange.send() }
@@ -174,12 +187,16 @@ final class DependencyContainer: ObservableObject {
         signing: SigningEnginePort,
         trust: CertificateTrustPort,
         originals: KeptOriginalsPort,
-        refresh: AppRefreshPort
+        refresh: AppRefreshPort,
+        transport: DeviceTransportPort,
+        delivery: AppDeliveryPort
     ) {
         pairing.onSnapshotChange = { [weak self] _ in self?.objectWillChange.send() }
         trust.onChange = { [weak self] in self?.objectWillChange.send() }
         originals.onChange = { [weak self] in self?.objectWillChange.send() }
         refresh.onChange = { [weak self] in self?.objectWillChange.send() }
+        transport.onChange = { [weak self] in self?.objectWillChange.send() }
+        delivery.onChange = { [weak self] in self?.objectWillChange.send() }
 
         if let engine = signing as? SigningEngineService {
             engine.onProgress = { [weak self] fraction in

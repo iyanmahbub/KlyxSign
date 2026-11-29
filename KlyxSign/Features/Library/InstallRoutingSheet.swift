@@ -54,6 +54,7 @@ struct InstallRoutingSheet: View {
                 }
                 preflightSection
                 deliverySection
+                transportSection
                 capabilitiesSection
                 tunnelAvailabilitySection
                 progressSection
@@ -137,6 +138,38 @@ struct InstallRoutingSheet: View {
                 Text("Active working-copy overrides will strip selected components without altering the imported IPA.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var transportSection: some View {
+        Section("Delivery transport") {
+            Picker("Transport", selection: Binding(
+                get: { deps.appDelivery.transportMode },
+                set: { deps.appDelivery.transportMode = $0 }
+            )) {
+                ForEach(InstallTransportMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+            .disabled(running)
+            Text(deps.appDelivery.transportMode.summary)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if deps.appDelivery.isOTAServerRunning {
+                LabeledContent("OTA server") {
+                    Text("Running on 127.0.0.1")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let manifest = deps.appDelivery.otaManifestURL {
+                    LabeledContent("Manifest") {
+                        Text(manifest.absoluteString)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                    }
+                }
             }
         }
     }

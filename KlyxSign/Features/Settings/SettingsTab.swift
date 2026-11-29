@@ -63,11 +63,28 @@ struct ServicesSettingsView: View {
 
             Section {
                 if let endpoint = deps.transport.endpoint {
-                    LabeledContent("Upload URL") {
+                    LabeledContent("LAN URL") {
                         Text(endpoint.absoluteString)
                             .font(.caption.monospaced())
                             .textSelection(.enabled)
                     }
+                }
+                if let dav = deps.transport.webDAVURL {
+                    LabeledContent("WebDAV URL") {
+                        Text(dav.absoluteString)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                    }
+                }
+                if let pin = deps.transport.sessionPIN {
+                    LabeledContent("Session PIN") {
+                        Text(pin)
+                            .font(.title2.monospaced())
+                            .textSelection(.enabled)
+                    }
+                }
+                if let qr = deps.transport.lanQRCode {
+                    LANQRCodeView(matrix: qr)
                 }
 
                 Button(deps.transport.isRunning ? "Stop transfer server" : "Start transfer server") {
@@ -87,8 +104,37 @@ struct ServicesSettingsView: View {
                 Text("Local transfer")
             } footer: {
                 Text("Listens on port \(String(Klyx.transferPort)) over plain HTTP on your "
-                     + "local network. Anyone who can reach this device and knows the "
-                     + "session URL can upload an IPA. Import certificates only from Files.")
+                     + "local network. Uploads and WebDAV writes need the 6-digit session "
+                     + "PIN shown above, so a stranger on public Wi-Fi cannot push files. "
+                     + "Mount the WebDAV URL in Finder (Connect to Server) or Explorer. "
+                     + "Import certificates only from Files.")
+            }
+
+            if !deps.transport.receivedFiles.isEmpty {
+                Section("Received files") {
+                    ForEach(deps.transport.receivedFiles) { file in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(file.fileName)
+                                .font(.callout)
+                            HStack(spacing: 6) {
+                                Text(ByteCountFormatter.string(fromByteCount: file.sizeBytes, countStyle: .file))
+                                Text("·")
+                                Text(file.kind.rawValue)
+                                Text("·")
+                                Text(file.receivedAt, style: .time)
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            Text(file.sha256Hex)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                } footer: {
+                    Text("IPAs land in the Pre-Flight Audit queue automatically. Other files are stored in the Inbox for later use.")
+                }
             }
         }
         .navigationTitle("Background & Transfer")
@@ -99,6 +145,36 @@ struct ServicesSettingsView: View {
         } message: {
             Text(transferError ?? "")
         }
+    }
+}
+
+// MARK: - LAN QR code
+
+/// Renders a QR module matrix with plain SwiftUI rectangles (no CoreImage or
+/// UIKit, which Features/ may not import). The matrix comes from the transport
+/// port; the quiet zone keeps scanners happy.
+struct LANQRCodeView: View {
+    let matrix: QRCodeMatrix
+
+    private let cell: CGFloat = 6
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<matrix.size, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(0..<matrix.size, id: \.self) { col in
+                        Rectangle()
+                            .fill(matrix.modules[row][col] ? Color.black : Color.white)
+                            .frame(width: cell, height: cell)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .accessibilityLabel("QR code for the LAN transfer URL")
+        .frame(maxWidth: .infinity)
     }
 }
 
