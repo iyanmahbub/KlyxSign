@@ -19,6 +19,27 @@ concurrency:
 
 jobs:
 
+  transport-abi:
+    name: Rust transport ABI (host only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 Tools/test-idev-link.py
+      - name: Link and call the bridge through the Swift import's C header
+        run: |
+          cargo build --locked --manifest-path Engines/KlyxIdev/Cargo.toml --target-dir "$RUNNER_TEMP/idev"
+          cc -Werror -IEngines/KlyxSignerUI/Sources Tools/idev-abi-smoke.c \
+            "$RUNNER_TEMP/idev/debug/libsayoidev.a" -lpthread -ldl -lm -o "$RUNNER_TEMP/idev-smoke"
+          "$RUNNER_TEMP/idev-smoke"
+      - name: Record locked crate versions, sources and declared licenses for review
+        run: |
+          cargo metadata --locked --format-version 1 --manifest-path Engines/KlyxIdev/Cargo.toml \
+            | jq '[.packages[] | {name, version, source, license, license_file}]' > "$RUNNER_TEMP/crates.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transport-dependencies
+          path: ${{ runner.temp }}/crates.json
+
   # ---------------------------------------------------------------------------
   # Conventional Commits
   # ---------------------------------------------------------------------------
@@ -104,7 +125,7 @@ jobs:
       # Without pillow/numpy the render step silently falls back to "no icon",
       # which is exactly the failure mode this workflow exists to catch.
       - name: Install Python dependencies
-        run: python3 -m pip install pillow numpy
+        run: python3 -m pip install pillow numpy cryptography
 
       # Before prepare, prove every delta to the vendored trees is scripted.
       #
@@ -380,7 +401,8 @@ jobs:
 
           FILES = ["README.md", "docs/getting-started.md", "docs/usage.md",
                    "docs/signing-limits.md", "docs/site/vendor/README.md",
-                   "Platform/README.md", "Engines/README.md"]
+                   "Platform/README.md", "Engines/README.md", "docs/audit/feature-matrix.md",
+                   "docs/audit/external-handoffs.md", "docs/audit/upstreams.md"]
 
           def slug(heading: str) -> str:
               text = heading.strip().lower()
@@ -514,6 +536,12 @@ jobs:
           print(f'{len(claimed)} Swift files are all claimed by a target')
           PY
 
+      - name: Exercise real C signing and verify the synthetic IPA independently
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y clang lld zlib1g-dev
+          python3 Tools/test-signing-core.py
+          python3 Tools/klyx-vault-vector.py
+
       - name: SwiftLint
         run: |
           curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
@@ -583,6 +611,9 @@ jobs:
 
       - name: Prepare vendored trees
         run: ./Tools/klyx-prepare.sh
+
+      - name: Fetch locked iPhone transport dependencies
+        run: make prepare-device
 
       - name: Generate project
         run: xcodegen generate
@@ -664,6 +695,9 @@ jobs:
           fi
           exit "$status"
 
+      - name: Verify Rust transport linked into device executable
+        run: python3 Tools/verify-idev-link.py build
+
       # The unit tests were compiled but never executed anywhere: this is the
       # first place KlyxSignTests actually runs. Simulator, unsigned, Debug.
       - name: Test on the iOS Simulator
@@ -718,6 +752,13 @@ jobs:
           fi
           exit "$status"
 
+      - name: Verify the routed simulator signing result outside the app
+        run: |
+          result=$(find build-test/Logs/Test -name '*.xcresult' -type d | sort | tail -1)
+          xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/attachments"
+          fixture=$(find build-test/Build/Products -type d -path '*/KlyxSignTests.xctest/SigningFixture' | head -1)
+          python3 Tools/verify-signing-fixture.py "$RUNNER_TEMP/attachments" "$fixture"
+
       - name: Upload xcodebuild logs
         # The checks API cannot read job logs or summaries; the artifact is the
         # one reliable read-back channel when a build fails without diagnostics.
@@ -744,6 +785,9 @@ jobs:
           rm -rf Payload/KlyxSign.app/_CodeSignature
           rm -f  Payload/KlyxSign.app/embedded.mobileprovision
           zip -qry KlyxSign-unsigned.ipa Payload
+          # The binary in Payload must be the arm64 executable whose link map passed.
+          xcrun lipo "$APP/KlyxSign" -verify_arch arm64
+          unzip -p KlyxSign-unsigned.ipa Payload/KlyxSign.app/KlyxSign | cmp - "$APP/KlyxSign"
           shasum -a 256 KlyxSign-unsigned.ipa | tee KlyxSign-unsigned.ipa.sha256
           ls -lh KlyxSign-unsigned.ipa
 

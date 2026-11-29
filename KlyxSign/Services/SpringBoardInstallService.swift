@@ -10,10 +10,9 @@
 //  (`Installer.usesPairing` / `Installer.install`, Engines/KlyxSignerUI): a free
 //  Apple ID profile may require the pairing tunnel; everything else can use the
 //  local HTTPS manifest service (InstallServer + itms-services) when compatible.
-//  The default build has no tunnel library, so tunnel-required routes are rejected.
+//  Device builds link the tunnel; a simulator cannot use it.
 //  This service reuses the engine decisions rather than reimplementing them, and
-//  rather than reimplementing either, and registers the artifact in the signed
-//  library first so the vendored screen can re-install or remove it later.
+//  registers the artifact in the signed library first so the vendored screen can re-install or remove it later.
 //
 
 import Foundation
@@ -29,34 +28,35 @@ final class SpringBoardInstallService {
     /// (percent 0...100, stage) while the tunnel path uploads.
     ///
     /// Returns a user-facing outcome line.
-    func install(signedIPA ipa: URL,
-                 name: String,
-                 bundleID: String,
-                 version: String,
+    func install(signedIPA artifact: SignedIPAArtifact,
+                 requireTunnel: Bool,
+                 device: DeviceInstallPort?,
                  progress: @escaping (Int, String) -> Void) async throws -> String {
         let state = AppState.shared
+        let ipa = artifact.url
 
-        // iOS refuses to replace the app serving an OTA install; the vendored
-        // installer checks this and explains it, so let it.
+        guard artifact.metadata.bundleID.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "") != .orderedSame else {
+            throw SayoError("This install would replace KlyxSign itself.")
+        }
         let fm = FileManager.default
         // The attribute value is bridged from NSNumber; `as? Int64` does the
         // conversion without naming the Objective-C type (legacy_objc_type).
         let size = (try? fm.attributesOfItem(atPath: ipa.path)[.size]) as? Int64 ?? 0
-        let viaAppleID = state.selectedCertificate?.fromAppleID ?? false
+        let viaAppleID = artifact.viaAppleID
         let record = SignedApp(id: UUID(),
                                libraryID: nil,
-                               name: name,
-                               bundleID: bundleID,
-                               version: version,
-                               certificateName: state.selectedCertificate?.nickname ?? "Certificate",
+                               name: artifact.metadata.displayName,
+                               bundleID: artifact.metadata.bundleID,
+                               version: artifact.metadata.version,
+                               certificateName: artifact.certificateName,
                                signedAt: Date(),
                                ipaFile: ipa.lastPathComponent,
                                size: size,
                                tweaks: [],
                                viaAppleID: viaAppleID)
-        let requiresPairingTunnel = Installer.usesPairing(record, state: state)
-        guard !requiresPairingTunnel || DeviceInstallService.pairingTunnelAvailableInThisBuild else {
-            throw DeviceInstallError.tunnelUnavailableInBuild
+        let requiresPairingTunnel = requireTunnel || Installer.usesPairing(record, state: state)
+        guard !requiresPairingTunnel || device?.isTunnelAvailable == true else {
+            throw DeviceInstallError.unavailable
         }
         state.signed.insert(record, at: 0)
         state.save()
@@ -68,19 +68,16 @@ final class SpringBoardInstallService {
         }
 
         if requiresPairingTunnel {
-            try await DeviceLink.install(ipa: ipa,
-                                         address: state.settings.tunnelAddress,
-                                         port: 49152) { percent, stage in
-                progress(percent, stage)
-            }
-            return "Installed over the pairing tunnel."
+            guard let device else { throw DeviceInstallError.unavailable }
+            try await device.install(signedIPA: ipa, progress: progress)
+            return "The device installation service reported completion. Check the Home Screen and launch the app."
         }
 
         // Over the air: returns false when iOS now shows its own install prompt
         // (and true when the tunnel path handled it inside `install`).
         let handledByTunnel = try await Installer.install(record, state: state)
         return handledByTunnel
-            ? "Installed over the pairing tunnel."
-            : "iOS is asking to install \(name). Confirm the prompt to finish."
+            ? "The device installation service reported completion."
+            : "Installation requested for \(artifact.metadata.displayName). Confirm the iOS prompt and check the Home Screen."
     }
 }

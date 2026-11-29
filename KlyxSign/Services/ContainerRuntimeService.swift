@@ -86,9 +86,8 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         let scoped = picked.startAccessingSecurityScopedResource()
         defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
 
-        let destination = inbox.appendingPathComponent(picked.lastPathComponent)
+        let destination = inbox.appendingPathComponent(UUID().uuidString + "-" + picked.lastPathComponent)
         let fm = FileManager.default
-        try? fm.removeItem(at: destination)
         do {
             try fm.copyItem(at: picked, to: destination)
         } catch {

@@ -31,7 +31,7 @@ const KLYX = {
   ],
 
   /* KlyxSign recognizes an install URI (`klyxsign://install?url=<ipa>`), but the
-     default app build links explicit failure stubs for its pairing tunnel. The portal
+     presence of a device pairing library does not establish a successful install. The portal
      intentionally does not advertise this as a working no-computer install path. */
   installScheme: { id: 'klyxsign', name: 'KlyxSign', scheme: 'klyxsign://install?url=' },
 };

@@ -1,166 +1,95 @@
 import XCTest
 @testable import KlyxSign
 
+/// Simulator integration: real ephemeral P12, profile, ARM64 executable and
+/// framework. This does not ask Apple for a profile or install on a device.
 @MainActor
 final class SigningEngineServiceTests: XCTestCase {
-    @MainActor
-    private final class TestEngine: SigningEngineClient {
-        var certificateStatus = 0
-        var checkedCertificate: Data?
-        var appSignCalls = 0
-        var archiveSignCalls = 0
-        var archiveSignSucceeds = true
-        var writesArchiveOutput = true
-        var lastArchiveOutputPath: String?
-        var lastWorkDirectory: String?
-
-        func checkCertificate(_ certificate: Data?, password: String) -> Int {
-            checkedCertificate = certificate
-            return certificateStatus
-        }
-
-        func signApp(at path: String,
-                     bundleID: String,
-                     certificate: Data?,
-                     password: String,
-                     completion: @escaping (Bool, NSError?) -> Void) -> Progress {
-            appSignCalls += 1
-            completion(false, NSError(domain: "SigningEngineServiceTests", code: 1))
-            return Progress(totalUnitCount: 100)
-        }
-
-        func signIPA(at path: String,
-                     outputPath: String,
-                     workDirectory: String,
-                     bundleID: String?,
-                     certificate: Data?,
-                     password: String,
-                     completion: @escaping (Bool, NSError?) -> Void) -> Progress {
-            archiveSignCalls += 1
-            lastArchiveOutputPath = outputPath
-            lastWorkDirectory = workDirectory
-            if writesArchiveOutput {
-                let bytes = Data((archiveSignSucceeds ? "signed" : "partial").utf8)
-                try? bytes.write(to: URL(fileURLWithPath: outputPath))
-            }
-            completion(archiveSignSucceeds,
-                       archiveSignSucceeds ? nil : NSError(domain: "SigningEngineServiceTests", code: 2))
-            return Progress(totalUnitCount: 100)
-        }
+    private func fixture() throws -> URL {
+        try XCTUnwrap(Bundle(for: Self.self).resourceURL).appendingPathComponent("SigningFixture")
     }
 
-    func testReadinessUsesInjectedMaterialAndEngineStatus() {
-        let engine = TestEngine()
-        let certificate = Data([0x01, 0x02, 0x03])
-        let service = SigningEngineService(engine: engine, materialProvider: {
-            SigningEngineService.CertificateMaterial(p12: certificate, password: "test-password")
-        })
+    func testSelectedPairSignsTheReopenedArchiveWithoutOverwritingItsInput() async throws {
+        let files = try fixture()
+        let ipa = files.appendingPathComponent("input.ipa")
+        let original = try Data(contentsOf: ipa)
+        let profile = try Data(contentsOf: files.appendingPathComponent("fixture.mobileprovision"))
+        let p12 = try Data(contentsOf: files.appendingPathComponent("fixture.p12"))
+        let state = AppState.shared
+        let settings = state.settings
+        let cert = try state.addCertificate(p12: p12, profile: profile, password: "test-only", nickname: "Fixture")
+        defer { state.deleteCertificate(cert); state.settings = settings }
+        state.settings.selectedCertificate = cert.id
+        state.settings.udid = "fixture-device"
+        let service = SigningEngineService()
+        let request = ArchiveSignRequest(ipa: ipa, expectedBundleID: "org.example.fixture", certificateID: cert.id)
+        let artifact = try await service.sign(request)
+        defer { try? FileManager.default.removeItem(at: artifact.url) }
+        XCTAssertEqual(service.state, .finished(output: artifact.url))
+        XCTAssertEqual(artifact.certificateID, cert.id)
+        XCTAssertEqual(artifact.metadata.bundleID, request.expectedBundleID)
+        XCTAssertEqual(artifact.metadata.version, "1.2")
+        XCTAssertEqual(try Data(contentsOf: ipa), original)
+        let attachment = try XCTAttachment(data: Data(contentsOf: artifact.url), uniformTypeIdentifier: "public.zip-archive")
+        attachment.name = "routed-signed-fixture.ipa"
+        attachment.lifetime = .keepAlways
+        add(attachment)
 
-        XCTAssertTrue(service.isReady)
-        XCTAssertEqual(engine.checkedCertificate, certificate)
-        XCTAssertEqual(service.readinessNote, "Certificate unlocked.")
-    }
-
-    func testMissingCertificatePublishesFailureWithoutCallingSigner() async {
-        let engine = TestEngine()
-        let service = SigningEngineService(engine: engine, materialProvider: { nil })
-
+        // Same input, new output. A failed attempt leaves the first one intact.
+        state.settings.udid = "another-device"
         do {
-            _ = try await service.sign(ipa: URL(fileURLWithPath: "/not-used/test.ipa"))
-            XCTFail("Signing without certificate material must fail")
+            _ = try await service.sign(request)
+            XCTFail("The profile does not cover this device")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("No certificate"))
+            XCTAssertTrue(error.localizedDescription.contains("UDID"))
         }
-
-        guard case let .failed(reason) = service.state else {
-            return XCTFail("Expected a failed signing state, got \(service.state)")
-        }
-        XCTAssertTrue(reason.contains("No certificate"))
-        XCTAssertEqual(engine.appSignCalls, 0)
-        XCTAssertEqual(engine.archiveSignCalls, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: artifact.url.path))
     }
 
-    func testEngineUnlockFailureIsNotReportedReady() {
-        let engine = TestEngine()
-        engine.certificateStatus = -7
-        let service = SigningEngineService(engine: engine, materialProvider: {
-            SigningEngineService.CertificateMaterial(p12: Data([0x01]), password: "wrong")
-        })
-
-        XCTAssertFalse(service.isReady)
-        XCTAssertTrue(service.readinessNote.contains("engine returned -7"))
-    }
-
-    func testFailedArchiveSignRemovesPartialOutputAndPreservesInput() async throws {
-        let paths = try makeTestDirectories()
-        defer { try? FileManager.default.removeItem(at: paths.root) }
-        let archive = paths.root.appendingPathComponent("source.ipa")
-        let original = Data("original archive".utf8)
-        try original.write(to: archive)
-
-        let engine = TestEngine()
-        engine.archiveSignSucceeds = false
-        let service = SigningEngineService(engine: engine,
-                                           materialProvider: testMaterial,
-                                           directories: SigningEngineDirectories(work: paths.work,
-                                                                                 signed: paths.signed))
-
+    func testNoImplicitFallbackToAnotherIdentity() async throws {
+        let request = try ArchiveSignRequest(ipa: fixture().appendingPathComponent("input.ipa"),
+                                             expectedBundleID: "org.example.fixture", certificateID: UUID())
+        let service = SigningEngineService()
         do {
-            _ = try await service.sign(ipa: archive)
-            XCTFail("The injected engine reports failure")
+            _ = try await service.sign(request)
+            XCTFail("Unknown identity should be rejected")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("Signing failed"))
-        }
-
-        let output = URL(fileURLWithPath: try XCTUnwrap(engine.lastArchiveOutputPath))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path),
-                       "A partial artifact must not be left in the Signed directory")
-        XCTAssertEqual(try Data(contentsOf: archive), original)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: paths.work.path), [])
-        guard case .failed = service.state else {
-            return XCTFail("The observable signing state should be failed")
+            guard case .failed = service.state else { return XCTFail("The failure must reach the UI") }
         }
     }
 
-    func testSuccessfulArchiveSignNeverOverwritesExistingSignedArtifact() async throws {
-        let paths = try makeTestDirectories()
-        defer { try? FileManager.default.removeItem(at: paths.root) }
-        let archive = paths.root.appendingPathComponent("source.ipa")
-        let original = Data("original archive".utf8)
-        try original.write(to: archive)
-        let existing = paths.signed.appendingPathComponent("source.ipa")
-        let previousSigned = Data("previous successful artifact".utf8)
-        try previousSigned.write(to: existing)
-
-        let engine = TestEngine()
-        let service = SigningEngineService(engine: engine,
-                                           materialProvider: testMaterial,
-                                           directories: SigningEngineDirectories(work: paths.work,
-                                                                                 signed: paths.signed))
-        let result = try await service.sign(ipa: archive)
-
-        XCTAssertNotEqual(result.standardizedFileURL, existing.standardizedFileURL)
-        XCTAssertEqual(try Data(contentsOf: existing), previousSigned)
-        XCTAssertEqual(try Data(contentsOf: result), Data("signed".utf8))
-        XCTAssertEqual(try Data(contentsOf: archive), original)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: paths.work.path), [])
-        guard case .finished(let output) = service.state else {
-            return XCTFail("The observable signing state should be finished")
+    func testRejectsWatchOrExtensionBeforeSigningAndAmbiguousRoot() throws {
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: work) }
+        try SayoCore.unzip(fixture().appendingPathComponent("input.ipa"), to: work)
+        let archive = try RoutedArchive(extracted: work)
+        XCTAssertEqual(archive.frameworks, ["Frameworks/ExampleKit.framework"])
+        for component in ["Watch/Watch.app", "Extensions/Share.appex", "Other/Hidden.appex"] {
+            let directory = archive.app.appendingPathComponent(component)
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            XCTAssertThrowsError(try RoutedArchive(extracted: work))
+            try fm.removeItem(at: directory.deletingLastPathComponent())
         }
-        XCTAssertEqual(output, result)
+        try fm.createDirectory(at: work.appendingPathComponent("Payload/Other.app"), withIntermediateDirectories: true)
+        XCTAssertThrowsError(try RoutedArchive(extracted: work))
     }
 
-    private var testMaterial: () -> SigningEngineService.CertificateMaterial? {
-        { SigningEngineService.CertificateMaterial(p12: Data([0x01]), password: "test") }
-    }
-
-    private func makeTestDirectories() throws -> (root: URL, work: URL, signed: URL) {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("klyx-signing-tests-\(UUID().uuidString)", isDirectory: true)
-        let work = root.appendingPathComponent("Work", isDirectory: true)
-        let signed = root.appendingPathComponent("Signed", isDirectory: true)
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: signed, withIntermediateDirectories: true)
-        return (root, work, signed)
+    func testProfileAuthorizationIsSpecificToLeafTeamIdentifierDateAndDevice() throws {
+        let files = try fixture()
+        let bytes = try Data(contentsOf: files.appendingPathComponent("fixture.mobileprovision"))
+        let profile = try XCTUnwrap(SayoCore.profilePlist(bytes))
+        let leaf = try Data(contentsOf: files.appendingPathComponent("leaf.der"))
+        let target = ProfileTarget(bundleID: "org.example.fixture", udid: "fixture-device", needsPush: false)
+        try target.validate(profile: profile, leaf: leaf, team: "TESTTEAM")
+        XCTAssertThrowsError(try target.validate(profile: profile, leaf: Data(), team: "TESTTEAM"))
+        XCTAssertThrowsError(try target.validate(profile: profile, leaf: leaf, team: "OTHER"))
+        XCTAssertThrowsError(try target.validate(profile: profile, leaf: leaf, team: "TESTTEAM", now: .distantFuture))
+        let push = ProfileTarget(bundleID: target.bundleID, udid: target.udid, needsPush: true)
+        XCTAssertThrowsError(try push.validate(profile: profile, leaf: leaf, team: "TESTTEAM"))
+        XCTAssertTrue(ProfileTarget.matches(pattern: "TEAM.org.example.*", identifier: "TEAM.org.example.app"))
+        XCTAssertFalse(ProfileTarget.matches(pattern: "TEAM.org.example.*", identifier: "TEAM.org.example2.app"))
+        XCTAssertFalse(ProfileTarget.matches(pattern: "TEAM.org.*.app", identifier: "TEAM.org.example.app"))
+        XCTAssertFalse(ProfileTarget.matches(pattern: "TEAM.org.other", identifier: "TEAM.org.app"))
     }
 }

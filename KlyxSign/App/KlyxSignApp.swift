@@ -113,6 +113,7 @@ final class KlyxAppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
+        DependencyContainer.shared.transport.stop()
         // Re-arm the refresh request; iOS coalesces these. `DependencyContainer.start()`
         // cannot do this again: it early-returns on `guard !didStart`, which used to
         // leave the BGAppRefreshTask chain dead after the first background entry.

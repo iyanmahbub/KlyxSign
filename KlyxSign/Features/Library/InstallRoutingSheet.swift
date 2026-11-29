@@ -13,38 +13,10 @@
 //      that runs inside KlyxSign (no SpringBoard install, no profile expiry).
 //    * "Sign & Install" signs the IPA with the mirrored certificate and asks the
 //      existing installer to route it. Compatible profiles may use OTA; routes that
-//      require the pairing tunnel fail clearly in the default build (see the warning).
+//      require the pairing tunnel fail clearly when the backend is unavailable.
 //
 
 import SwiftUI
-
-/// Value type the sheet renders. Mirrors the routing decision without carrying the
-/// engine's `InstallPlan` (which is declared in Services/ and therefore out of bounds
-/// for Features/).
-struct RouteDecision: Identifiable, Hashable {
-    enum Mode: String, Hashable {
-        case container
-        case springboard
-
-        var title: String { self == .container ? "Container" : "SpringBoard" }
-    }
-
-    var id = UUID()
-    var mode: Mode
-    var displayName: String
-    var bundleID: String
-    var version: String
-    var hasPush: Bool
-    var hasExtensions: Bool
-    var reasons: [String]
-
-    var summary: String {
-        switch mode {
-        case .container: return "Runs inside KlyxSign. No install, no profile expiry."
-        case .springboard: return "Installs to the home screen: " + reasons.joined(separator: ", ")
-        }
-    }
-}
 
 /// The mode-specific work, supplied by the composition layer (KlyxRootView).
 /// Closures, not protocols: the sheet is a leaf view and needs no substitution.
@@ -52,15 +24,11 @@ struct InstallActions {
     /// Unpacks the IPA and registers the guest; returns an outcome line.
     var addToContainers: (URL) async throws -> String
     /// Signs and installs to SpringBoard; `onProgress` reports (fraction 0...1, stage).
-    var signAndInstall: (URL, _ onProgress: @escaping (Double, String) -> Void) async throws -> String
+    var signAndInstall: (ArchiveSignRequest, _ onProgress: @escaping (Double, String) -> Void) async throws -> String
 }
 
 struct InstallRoutingSheet: View {
     let plan: RouteDecision
-    let ipa: URL?
-    /// Live tunnel progress from the workspace (set while a `klyxsign://install`
-    /// job runs elsewhere); the sheet's own runs report through `onProgress`.
-    let installProgress: (percent: Int, stage: String)?
     let actions: InstallActions
 
     @Environment(\.dismiss) private var dismiss
@@ -69,6 +37,9 @@ struct InstallRoutingSheet: View {
     @State private var progress: Double?
     @State private var progressStage: String?
     @State private var outcome: String?
+
+    @State private var installOnDevice = false
+    private var deviceRoute: Bool { plan.requireTunnel || plan.mode == .springboard || installOnDevice }
 
     var body: some View {
         NavigationStack {
@@ -79,6 +50,9 @@ struct InstallRoutingSheet: View {
                     if !plan.version.isEmpty {
                         LabeledContent("Version", value: plan.version)
                     }
+                    if plan.requireTunnel {
+                        LabeledContent("Delivery", value: "Paired device")
+                    }
                     LabeledContent("Detected mode") {
                         Text(plan.mode.title)
                             .fontWeight(.semibold)
@@ -86,13 +60,15 @@ struct InstallRoutingSheet: View {
                     }
                 }
 
-                Section {
-                    Label(plan.summary, systemImage: plan.mode == .container ? "shippingbox" : "square.and.arrow.down")
-                } footer: {
-                    if plan.mode == .springboard {
-                        Text("Rebuilding this app to install would strip its extensions and push support, so Container mode is not offered.")
-                    } else {
-                        Text("No push notifications or app extensions were found, so it runs inside KlyxSign.")
+                Section("Delivery") {
+                    if plan.mode == .container && !plan.requireTunnel {
+                        Toggle("Sign and install on the Home Screen", isOn: $installOnDevice)
+                            .disabled(running)
+                    }
+                    Text(deviceRoute ? "Sign with the selected identity, then request device installation."
+                         : "Register the guest. Signing and any launch requirements are checked separately.")
+                    if plan.hasExtensions {
+                        Text("The routed signer cannot provision each extension yet. This IPA will not be modified.")
                     }
                 }
 
@@ -101,7 +77,7 @@ struct InstallRoutingSheet: View {
                     CapabilityRow(title: "App extensions / widgets", present: plan.hasExtensions)
                 }
 
-                if plan.mode == .springboard && deps.deviceInstall?.isTunnelAvailable != true {
+                if deviceRoute && deps.deviceInstall?.isTunnelAvailable != true {
                     Section("Install route availability") {
                         Label("Pairing tunnel unavailable in this build", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(SemanticColor.warning.color)
@@ -112,23 +88,12 @@ struct InstallRoutingSheet: View {
                 }
 
                 if let progress {
-                    Section(plan.mode == .container ? "Installing" : "Signing & installing") {
+                    Section(deviceRoute ? "Signing & installing" : "Adding guest") {
                         ProgressView(value: progress) {
                             Text("\(Int(progress * 100))%")
                         }
                         if let progressStage, !progressStage.isEmpty {
                             Text(progressStage)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } else if let installProgress {
-                    Section("Installing") {
-                        ProgressView(value: Double(installProgress.percent) / 100) {
-                            Text("\(installProgress.percent)%")
-                        }
-                        if !installProgress.stage.isEmpty {
-                            Text(installProgress.stage)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -154,28 +119,24 @@ struct InstallRoutingSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Close") { dismiss() }.disabled(running)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(running ? "Working…" : actionTitle) {
                         Task { await start() }
                     }
-                    .disabled(running || ipa == nil || !deps.signing.isReady)
+                    .disabled(running || (deviceRoute && (!deps.signing.isReady || plan.hasExtensions)))
                 }
             }
         }
     }
 
     private var actionTitle: String {
-        plan.mode == .container ? "Add to Containers" : "Sign & Install"
+        deviceRoute ? "Sign & Install" : "Add to Containers"
     }
 
     private func start() async {
-        guard let ipa else { return }
-        guard deps.signing.isReady else {
-            outcome = deps.signing.readinessNote
-            return
-        }
+        let ipa = plan.ipa
         running = true
         progress = 0
         defer {
@@ -184,11 +145,12 @@ struct InstallRoutingSheet: View {
             progressStage = nil
         }
         do {
-            switch plan.mode {
-            case .container:
+            if !deviceRoute {
                 outcome = try await actions.addToContainers(ipa)
-            case .springboard:
-                outcome = try await actions.signAndInstall(ipa) { fraction, stage in
+            } else {
+                guard let id = deps.signing.selectedID else { outcome = deps.signing.readinessNote; return }
+                let request = ArchiveSignRequest(ipa: ipa, expectedBundleID: plan.bundleID, certificateID: id)
+                outcome = try await actions.signAndInstall(request) { fraction, stage in
                     progress = fraction
                     progressStage = stage
                 }

@@ -1,0 +1,98 @@
+import Foundation
+import Security
+
+/// What this single-profile signer will actually use. The sandbox compatibility
+/// shim still has its own readers; routed IPA signing never reads that mirror.
+struct ArchiveSigningContext {
+    let certificate: StoredCertificate
+    let identity: Identity
+    let profile: Data
+    let bundleID: String
+    let compression: Int32
+}
+
+/// Local compatibility checks, not CMS trust validation or a promise iOS will install.
+struct ProfileTarget {
+    let bundleID: String
+    let udid: String
+    let needsPush: Bool
+
+    func validate(profile: [String: Any], leaf: Data, team: String, now: Date = Date()) throws {
+        guard let created = profile["CreationDate"] as? Date, created <= now,
+              let expires = profile["ExpirationDate"] as? Date, now < expires else {
+            throw SayoError("The provisioning profile is not currently valid.")
+        }
+        guard !team.isEmpty, (profile["TeamIdentifier"] as? [String])?.first == team,
+              (profile["DeveloperCertificates"] as? [Data])?.contains(leaf) == true else {
+            throw SayoError("The profile does not authorize the selected certificate and team.")
+        }
+        guard let ents = profile["Entitlements"] as? [String: Any],
+              let appID = ents["application-identifier"] as? String,
+              Self.matches(pattern: appID, identifier: team + "." + bundleID) else {
+            throw SayoError("The profile does not authorize bundle ID \(bundleID). Select a matching profile.")
+        }
+        if let entitlementTeam = ents["com.apple.developer.team-identifier"] as? String, entitlementTeam != team {
+            throw SayoError("The profile entitlements belong to a different team.")
+        }
+        if needsPush && !["development", "production"].contains(ents["aps-environment"] as? String ?? "") {
+            throw SayoError("The app declares remote notifications, but the profile does not authorize push.")
+        }
+        if profile["ProvisionsAllDevices"] as? Bool != true {
+            guard !udid.isEmpty, let devices = profile["ProvisionedDevices"] as? [String],
+                  devices.contains(where: { $0.caseInsensitiveCompare(udid) == .orderedSame }) else {
+                throw SayoError("Set the target UDID in Certificates and select a device profile that includes it.")
+            }
+        }
+    }
+
+    static func matches(pattern: String, identifier: String) -> Bool {
+        guard pattern.contains("*") else { return pattern == identifier }
+        guard pattern.hasSuffix(".*"), !pattern.dropLast().contains("*") else { return false }
+        return identifier.hasPrefix(String(pattern.dropLast())) && identifier.count >= pattern.count
+    }
+}
+
+@MainActor
+struct SelectedSigningProfile {
+    private var state: AppState { AppState.shared }
+    var selected: StoredCertificate? {
+        guard let id = state.settings.selectedCertificate else { return nil }
+        return state.certificates.first { $0.id == id && !$0.isExpired && $0.ocsp != .revoked }
+    }
+
+    func resolve(request: ArchiveSignRequest, app: InstallPlan) async throws -> ArchiveSigningContext {
+        guard let cert = selected, cert.id == request.certificateID else {
+            throw SayoError("Select a current certificate and profile in Certificates, then try again.")
+        }
+        let settings = state.settings
+        guard (0...9).contains(settings.compressionLevel) else { throw SayoError("Invalid compression level.") }
+        let profile: Data
+        let bundleID: String
+        let identity: Identity
+        if cert.fromAppleID {
+            identity = try state.identity(for: cert)
+            (profile, bundleID) = try await AppleAccount.profile(for: cert, bundleID: app.bundleID,
+                                                                 name: app.displayName, anisetteURL: settings.anisetteURL)
+        } else {
+            guard let files = state.certificateFiles(cert) else { throw SayoError("The selected certificate or profile file is missing.") }
+            identity = try SayoCore.importP12(files.p12, password: files.password)
+            profile = files.profile
+            bundleID = app.bundleID // Never silently change an ID to fit an unrelated explicit profile.
+        }
+        guard selected?.id == cert.id else { throw SayoError("The selected certificate changed during preparation.") }
+        guard identity.details.notBefore <= Date(), Date() < identity.details.notAfter else { throw SayoError("The certificate is not currently valid.") }
+        guard let certificate = SecCertificateCreateWithData(nil, identity.certificate as CFData),
+              let certKey = SecCertificateCopyKey(certificate), let publicKey = SecKeyCopyPublicKey(identity.key),
+              let expected = SecKeyCopyExternalRepresentation(certKey, nil) as Data?,
+              let actual = SecKeyCopyExternalRepresentation(publicKey, nil) as Data?, actual == expected,
+              SecKeyIsAlgorithmSupported(identity.key, .sign, .rsaSignatureMessagePKCS1v15SHA256) else {
+            throw SayoError("This signer needs a matching RSA private key and leaf certificate.")
+        }
+        guard let plist = SayoCore.profilePlist(profile) else { throw SayoError("Cannot read the selected provisioning profile.") }
+        let target = ProfileTarget(bundleID: bundleID, udid: settings.udid.trimmingCharacters(in: .whitespacesAndNewlines), needsPush: app.hasPush)
+        try target.validate(profile: plist, leaf: identity.certificate, team: identity.details.team)
+        guard bundleID != Bundle.main.bundleIdentifier, bundleID.utf8.count < 400 else { throw SayoError("Unsupported target bundle identifier.") }
+        return ArchiveSigningContext(certificate: cert, identity: identity, profile: profile, bundleID: bundleID,
+                                     compression: Int32(settings.compressionLevel))
+    }
+}

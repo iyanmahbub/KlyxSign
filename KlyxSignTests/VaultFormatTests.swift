@@ -61,6 +61,23 @@ final class VaultFormatTests: XCTestCase {
         XCTAssertFalse(report.skipped.isEmpty)
     }
 
+    func testUnboundedKDFAndTrailingBytesFailBeforeApplyingPayload() async throws {
+        let service = makeService()
+        let url = try await service.export(password: password)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let archive = try Data(contentsOf: url)
+        var expensive = archive
+        expensive.replaceSubrange(10..<14, with: [0xff, 0xff, 0xff, 0xff])
+        for invalid in [expensive, archive + Data([0])] {
+            do {
+                _ = try await service.restore(archiveData: invalid, password: password)
+                XCTFail("Invalid envelope accepted")
+            } catch {
+                XCTAssertNil(service.lastRestore)
+            }
+        }
+    }
+
     func testWrongPasswordFailsClosed() async throws {
         let service = makeService()
         let url = try await service.export(password: password)

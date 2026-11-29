@@ -23,11 +23,9 @@
 #     *guest* process; linking it into KlyxSign would interpose our own symbols.
 #     Same posture as upstream SayoSign's CydiaSubstrate target.
 #
-#   * Engines/KlyxIdev is NOT built by XcodeGen. It is a Rust staticlib whose
-#     dependency is fetched by git (see its Cargo.toml), so it cannot be produced
-#     by an Xcode build phase offline. Pairing.swift's sayo_idev_* calls link
-#     against KlyxSign/Services/SayoIdevStubs.c (clear errors until a prebuilt
-#     libsayoidev.a is added); see the note under OTHER_LDFLAGS.
+#   * Device builds link the Rust staticlib built from Engines/KlyxIdev. Fetch
+#     the locked dependencies once with `make prepare-device`. The Xcode phase
+#     itself is offline. Only simulator builds use SayoIdevStubs.c.
 # =============================================================================
 
 name: KlyxSign
@@ -292,6 +290,12 @@ targets:
       - path: Config/Info.plist
         buildPhase: none
 
+    preBuildScripts:
+      - name: Build device pairing transport
+        path: Tools/build-idev.sh
+        # Always ask Cargo; its own dependency graph handles incremental builds.
+        basedOnDependencyAnalysis: false
+
     # -------------------------------------------------------------------------
     #  Build settings
     # -------------------------------------------------------------------------
@@ -331,9 +335,7 @@ targets:
           - "$(SRCROOT)/Engines/KlyxSandbox/ZSign"
           - "$(SRCROOT)/Engines/KlyxSandbox/litehook/src"
           - "$(SRCROOT)/Engines/KlyxSandbox/litehook/external/include"
-          # sayoidev.h (the pairing-tunnel C API Pairing.swift calls); the link is
-          # satisfied by KlyxSign/Services/SayoIdevStubs.c until a real libsayoidev.a
-          # is provided (see that file's header for the opt-in build).
+          # sayoidev.h is shared by both backend implementations.
           - "$(SRCROOT)/Engines/KlyxSignerUI/Sources"
           - "$(SRCROOT)/KlyxSign/Services"
           - "$(SRCROOT)/KlyxSign/Shared"
@@ -346,12 +348,15 @@ targets:
         #   Network      LocalTransferService (Network.framework)
         #   BackgroundTasks, UniformTypeIdentifiers -> auto-linked by Swift, but
         #   listed for clarity and for the ObjC side.
-        # NOTE: -lsayoidev is intentionally absent: it is a Rust staticlib that is
-        # not vendored as a binary (CI rejects committed .a files). Pairing.swift's
-        # sayo_idev_* calls link against KlyxSign/Services/SayoIdevStubs.c, which
-        # fails every tunnel entry point with a clear error. To build with the real
-        # tunnel: see SayoIdevStubs.c (KLYX_IDEV + libsayoidev.a).
+        # The staticlib is linked into the executable, never copied into Resources.
+        "KLYX_TRANSPORT_LDFLAGS[sdk=iphoneos*]": "-lsayoidev"
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": '$(inherited) "$(TARGET_TEMP_DIR)/idev/aarch64-apple-ios/release"'
+        "LD_GENERATE_MAP_FILE[sdk=iphoneos*]": "YES"
+        "LD_MAP_FILE_PATH[sdk=iphoneos*]": "$(TARGET_TEMP_DIR)/KlyxSign-LinkMap-$(CURRENT_ARCH).txt"
+        # Cargo reads its previously fetched sources from CARGO_HOME.
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
         OTHER_LDFLAGS:
+          - "$(KLYX_TRANSPORT_LDFLAGS)"
           - "-lz"
           - "-lcompression"
           - "-lobjc"
@@ -476,10 +481,15 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: KlyxSignTests
+    postBuildScripts:
+      - name: Generate disposable signing fixture (tests only)
+        script: '"$SRCROOT/Tools/make-signing-fixture.sh" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SigningFixture"'
+        basedOnDependencyAnalysis: false
     dependencies:
       - target: KlyxSign
     settings:
       base:
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
         PRODUCT_BUNDLE_IDENTIFIER: com.klyxsign.app.tests
         GENERATE_INFOPLIST_FILE: "YES"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/KlyxSign.app/KlyxSign"

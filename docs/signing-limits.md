@@ -21,9 +21,8 @@ If KlyxSign were that thing, it would have to be running before it was installed
 some other signer has to go first — AltStore, SideStore, ESign, Sideloadly, or a paid
 certificate — exactly once.
 
-Once KlyxSign *is* running, that dependency disappears. It can sign and install other
-apps indefinitely, because it is now the running signer. The bootstrap is a one-time
-cost, not a chicken-and-egg deadlock.
+An already installed KlyxSign still needs a valid host profile and an authorized
+signing identity, compatible payload and usable delivery route for each install.
 
 There is no way around this in an app. A self-installing app would need to be trusted
 before it was trusted.
@@ -74,8 +73,7 @@ runs inside KlyxSign's own process.
 | The IPA is itself an extension | `NSExtension` present in its `Info.plist` | Same discovery problem, one level down. |
 
 The alternative — stripping push or extensions so everything runs in a container —
-would delete a feature the user wanted without asking. KlyxSign installs instead, and
-the routing sheet says why.
+would delete a feature the user wanted without asking. KlyxSign recommends installed delivery instead, but refuses unsupported nested signing.
 
 Detection reads the IPA's real bundle layout rather than guessing from the bundle id,
 and it is case-insensitive on `remote-notification`: an IPA's plist is untrusted input,
@@ -88,18 +86,9 @@ cannot possibly work.
 
 KlyxSign drives the vendored signer. Two things matter for expectations:
 
-**The app's own entitlements are kept.** The `.mobileprovision` half of a signing run is
-passed as `NULL` deliberately, so signing does not impose an entitlements set from a
-profile. This is why apps that were working continue to work.
+The **routed IPA flow** uses the selected certificate's associated profile or asks for an app profile through the selected Apple account. It checks the key/leaf, team, authorized identifier, known target UDID for device-limited profiles, and dates. It passes those bytes into SayoCore. The signer derives entitlements from the profile; this is not a guarantee that the original app's capabilities survive. Unsupported nested apps/extensions are refused rather than silently stripped. Frameworks can be signed before the containing app.
 
-**There is no profile picker.** A profile-based flow — choose a `.mobileprovision`,
-derive entitlements from it — is not wired. If an app needs entitlements that are not
-already in its bundle, KlyxSign cannot supply them. The signing sheet does not offer a
-choice it cannot honour.
-
-Consequence worth knowing: a certificate alone is enough for the apps KlyxSign manages,
-but it is not the same as a provisioning profile. Apps requiring a specific profile
-capability are out of scope until that picker exists.
+The embedded Library signer has additional options. Guest compatibility signing through `ZSigner` still has a separate defaults contract. A successful function return is not a trust check; see the [acceptance gates](audit/feature-matrix.md).
 
 ---
 
@@ -110,7 +99,7 @@ capability are out of scope until that picker exists.
 | Nothing installs; Certificates tab red | No identity the engines can read | Import a `.p12` or request an Apple ID certificate, then press **Sync** |
 | Install succeeds, app closes instantly | Certificate expired or revoked | Re-issue it. Revoked certificates are checked over OCSP before renewal and are never reused |
 | Certificate fine, app still closes | App is FairPlay-encrypted | Not signable. The inspector reports `cryptid`; KlyxSign does not pretend otherwise |
-| Renewal did not happen overnight | iOS deprioritised background refresh | Use a Shortcut automation for a guaranteed run |
+| Renewal did not happen overnight | iOS deprioritised background refresh | Run a foreground check; Shortcuts can request one, not guarantee one |
 
 Two states that look identical and are not: **expired** means past `notAfter`,
 **revoked** means the authority invalidated it early. Both need a new certificate, but a

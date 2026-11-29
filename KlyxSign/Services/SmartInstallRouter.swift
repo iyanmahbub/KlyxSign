@@ -44,7 +44,6 @@ struct InstallPlan {
     }
 
     var mode: Mode
-    var appBundle: URL
     var bundleID: String
     var displayName: String
     /// CFBundleShortVersionString, for the signed-library record created at install.
@@ -76,14 +75,17 @@ enum SmartInstallRouter {
 
         try SayoCore.unzip(ipa, to: work)
 
-        let payload = work.appendingPathComponent("Payload", isDirectory: true)
-        guard let appBundle = (try? FileManager.default.contentsOfDirectory(at: payload,
-                                                                          includingPropertiesForKeys: nil))?
-            .first(where: { $0.pathExtension == "app" }) else {
-            throw SayoError("The IPA has no Payload/*.app inside it.")
-        }
+        return try inspect(appBundle: rootApp(in: work))
+    }
 
-        return try inspect(appBundle: appBundle)
+    static func rootApp(in extracted: URL) throws -> URL {
+        let payload = extracted.appendingPathComponent("Payload", isDirectory: true)
+        let apps = try FileManager.default.contentsOfDirectory(at: payload, includingPropertiesForKeys: [.isDirectoryKey])
+            .filter { $0.pathExtension == "app" }
+        guard apps.count == 1, let app = apps.first, try app.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+            throw SayoError("Expected exactly one application directory in Payload.")
+        }
+        return app
     }
 
     /// Inspects an already-unpacked .app.
@@ -94,7 +96,9 @@ enum SmartInstallRouter {
             throw SayoError("The app bundle has no readable Info.plist.")
         }
 
-        let bundleID = plist["CFBundleIdentifier"] as? String ?? "unknown"
+        guard let bundleID = plist["CFBundleIdentifier"] as? String, !bundleID.isEmpty else {
+            throw SayoError("The app bundle has no identifier.")
+        }
         let displayName = (plist["CFBundleDisplayName"] as? String)
             ?? (plist["CFBundleName"] as? String)
             ?? bundleID
@@ -128,7 +132,6 @@ enum SmartInstallRouter {
         // what the UI and the tests assert on. Deriving a boolean from the reason string
         // would make a copy-edit change the app's behaviour.
         return InstallPlan(mode: decision.mode,
-                           appBundle: appBundle,
                            bundleID: bundleID,
                            displayName: displayName,
                            version: version,
@@ -152,9 +155,9 @@ enum SmartInstallRouter {
         }
         if let expires = summary.expiresAt {
             let when = expires.formatted(date: .abbreviated, time: .omitted)
-            return "Signing with profile \"\(summary.name)\" (\(summary.teamName)), valid until \(when)."
+            return "Input contains profile \"\(summary.name)\" (\(summary.teamName)), valid until \(when)."
         }
-        return "Signing with profile \"\(summary.name)\" (\(summary.teamName))."
+        return "Input contains profile \"\(summary.name)\" (\(summary.teamName))."
     }
 
     /// Reason string used when push forced SpringBoard. Kept as a constant because the

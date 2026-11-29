@@ -98,17 +98,6 @@ final class SmartInstallRouterTests: XCTestCase {
     }
 }
 
-// MARK: - Build-gated device capabilities
-
-@MainActor
-final class TunnelBuildCapabilityTests: XCTestCase {
-    func testDeviceInstallPortReportsTheBuildCapability() {
-        let service = DeviceInstallService(transport: DeviceTransportService())
-        XCTAssertEqual(service.isTunnelAvailable,
-                       DeviceInstallService.pairingTunnelAvailableInThisBuild)
-    }
-}
-
 // MARK: - Safe Mode
 
 @MainActor

@@ -1,35 +1,7 @@
-//
-//  SayoIdevStubs.c
-//  KlyxSign
-//
-//  Link stubs for the rust/sayoidev pairing-tunnel C API.
-//
-//  WHY STUBS
-//  ---------
-//  Engines/KlyxSignerUI/Sources/Pairing.swift calls the `sayo_idev_*` functions
-//  declared in Engines/KlyxSignerUI/Sources/sayoidev.h (the tunnel used for
-//  iOS 27 on-device installs). The real implementation is a Rust staticlib
-//  (Engines/KlyxIdev) whose dependency is fetched by git, so it cannot be built
-//  by an Xcode build phase offline -- and CI rejects committed `.a` binaries
-//  ("Reject committed binaries" in .github/workflows/ci.yml). Without something
-//  on the link line the target fails to link, and Pairing.swift's calls would
-  //  never reach a working tunnel anyway.
-//
-//  These stubs keep the target linking and make every pairing/tunnel entry point
-//  fail with a clear message instead of crashing. To build with the real tunnel:
-//
-//      1. cargo build --release   (in Engines/KlyxIdev)
-//      2. cp target/release/libsayoidev.a Engines/KlyxIdev/lib/
-//      3. In project.yml: add KLYX_IDEV to SWIFT_ACTIVE_COMPILATION_CONDITIONS
-//         and GCC_PREPROCESSOR_DEFINITIONS, add Engines/KlyxIdev/lib to
-//         LIBRARY_SEARCH_PATHS, and add -lsayoidev to OTHER_LDFLAGS.
-//
-//  With KLYX_IDEV defined this file compiles to nothing and the staticlib
-//  provides the symbols.
-//
-
-#ifndef KLYX_IDEV
-
+// Simulator-only implementation of the pairing transport ABI. A device link
+// with no Rust library must fail, never fall back to these error responses.
+#include <TargetConditionals.h>
+#if TARGET_OS_SIMULATOR
 #include "sayoidev.h"
 
 #include <stdlib.h>
@@ -41,8 +13,7 @@ struct SayoCancel {
 
 static void sayo_idev_unavailable(char *err, size_t err_len) {
     static const char msg[] =
-        "This build does not include the pairing tunnel (libsayoidev). "
-        "See Engines/README.md for how to build it.";
+        "Pairing is unavailable in the iOS Simulator.";
     if (err && err_len) {
         size_t n = sizeof(msg) - 1;
         if (n >= err_len) n = err_len - 1;
@@ -89,4 +60,4 @@ int32_t sayo_idev_install(const char *pairing_path, const char *addr, uint16_t p
     return -1;
 }
 
-#endif /* !KLYX_IDEV */
+#endif /* TARGET_OS_SIMULATOR */

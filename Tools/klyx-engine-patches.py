@@ -1131,6 +1131,29 @@ def main() -> int:
                  SIGN_C_HEAD_OLD, SIGN_C_HEAD_NEW,
                  "sayo_sign_app accepts NULL provisioning profile")]))
 
+    # A single explicit profile must not opt the user into stripping bundles.
+    # Reject before editing Info.plist; only explicit options may delete them.
+    sign = "Engines/KlyxCoreC/src/sign.c"
+    for old, new, reason in [
+        ('    if (progress) progress(pctx, 0.2, "prepare");',
+         '''    if (!wildcard) {
+        char child[4096];
+        const char *names[] = { "PlugIns", "Extensions", "Watch" };
+        for (size_t i = 0; i < 3; i++) {
+            path_join(child, sizeof child, app, names[i]);
+            if (is_dir(child) && !(i == 2 ? o->remove_watch : o->remove_plugins)) {
+                pl_free(ents);
+                sayo_set_error("explicit profile cannot provision nested %s; no bundles removed", names[i]);
+                return -1;
+            }
+        }
+    }
+    if (progress) progress(pctx, 0.2, "prepare");''', "refuse implicit removal"),
+        ("if (o->remove_plugins || (!wildcard && is_dir(pp)))", "if (o->remove_plugins)", "require explicit PlugIns removal"),
+        ("if (o->remove_watch || !wildcard)", "if (o->remove_watch)", "require explicit Watch removal"),
+    ]:
+        actions.append((reason, replace(sign, old, new, reason)))
+
     actions.append(("sign.c sayo_sign_macho_file",) + tuple(
         [replace("Engines/KlyxCoreC/src/sign.c",
                  SIGN_C_SIGN_IPA_ANCHOR, SIGN_C_MACHO_FILE_NEW,

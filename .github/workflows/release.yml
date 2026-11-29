@@ -81,6 +81,9 @@ jobs:
       - name: Install tools
         run: brew install xcodegen
 
+      - name: Fetch locked iPhone transport dependencies
+        run: make prepare-device
+
       - name: Prepare & generate
         run: |
           ./Tools/klyx-prepare.sh
@@ -104,6 +107,9 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build
 
+      - name: Verify Rust transport linked into device executable
+        run: python3 Tools/verify-idev-link.py build
+
       - name: Package IPA
         id: package
         run: |
@@ -115,6 +121,9 @@ jobs:
           rm -rf Payload/KlyxSign.app/_CodeSignature
           rm -f  Payload/KlyxSign.app/embedded.mobileprovision
           zip -qry "$NAME" Payload
+          # The binary in Payload must be the arm64 executable whose link map passed.
+          xcrun lipo "$APP/KlyxSign" -verify_arch arm64
+          unzip -p "$NAME" Payload/KlyxSign.app/KlyxSign | cmp - "$APP/KlyxSign"
           SHA=$(shasum -a 256 "$NAME" | cut -d' ' -f1)
           SIZE=$(stat -f%z "$NAME")
           echo "sha256=$SHA" >> "$GITHUB_OUTPUT"

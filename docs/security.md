@@ -1,63 +1,21 @@
 # Security notes
 
-KlyxSign signs and installs iOS apps on the device it runs on. That means it holds
-signing keys and talks to the system install machinery. This page is the honest
-summary of where trust lives, what is protected, and what is not. Nothing here is a
-claim of audit; it is a map.
-
 ## Signing certificates (`.p12`) — stored, not sealed
 
-Imported `.p12` certificates and their passwords are mirrored into the app-group
-`UserDefaults` suite under the engine's `LCCertificateData` /
-`LCCertificatePassword` keys (the LiveContainer / KlyxIdev contract). Apple ID
-certificates use a DER certificate and a Keychain key tag in that suite; the private
-key itself stays in Keychain. These mirrored `.p12` bytes and passwords are **not**
-encrypted at rest by KlyxSign. The sandbox shim can still read legacy values from
-standard defaults, but new syncs do not write secret material there and clear stale
-legacy copies.
+Imported identities have a UUID directory containing the P12 and associated profile; the password is stored via Keychain. Apple-account enrollment uses a tagged key, DER leaf, account/session records and Keychain values. **The legacy guest-signing mirror still places imported P12 bytes and password together in app-group defaults.** Apple-account mirroring uses DER + lookup tag, not an exported private key. These are different representations, with different consequences if the group is readable. Host routed IPA signing now uses the selected identity directly; that does not remove the mirror used by sandbox code. Avoid production credentials while the migration and device-protection checks in the [source audit](audit/feature-matrix.md) are open.
 
-This is deliberate, not an oversight: the signing engine reads the credentials from
-that contract, and a Keychain-only path would mean KlyxSign alone could hold keys the
-engine cannot reach. The practical consequence: anything that can read the app's
-`UserDefaults` (device unlock + app container access) can read the certificate and
-its password. If that is not acceptable for your threat model, do not import
-production certificates into KlyxSign.
+## Backups and pairing
 
-The same contract applies to the pairing file (`pairing.rppairing`) the no-computer
-install route uses.
+The `.klyxbackup` metadata format uses a 46-byte authenticated header, random salt/nonce, PBKDF2-HMAC-SHA256 (writer: 310,000 rounds), AES-GCM. The passphrase and derived key are not persisted by the vault; a lost passphrase is not recoverable. It contains source records, tweak names and certificate **metadata**, not P12s, passwords, Apple sessions, guest data or private keys. The reader bounds size/KDF work, checks schema and verifies authentication before attempting a restore. A source re-fetch may still fail; check the restore report.
 
-## Backups are different
+The RPPairing record (`rp_pairing_file.plist`) is a **separate sensitive file** in app support. A record on disk does not establish trust/reachability of the connected device. Don't put records, raw device identifiers, profile bytes, key tags, sessions or certificate material in URLs, issue reports, backup metadata or transfer logs.
 
-The encrypted backup (`Settings → Backup`) derives its key from the password with
-PBKDF2 (150,000 iterations) and seals the payload with AES-GCM. The certificate
-passwords travel inside that sealed payload, so an exported `.klyxbackup` is
-protected by your backup password — unlike the live `UserDefaults` state described
-above.
+## LAN and external services
 
-## Network: the LAN server is open by design
+Start the HTTP upload listener on a trusted network only. Get the token-bearing URL from Settings. The anonymous root does not serve the token. An IPA/TIPA is stored for inspection; there is no inbox listing, download, delete or credential endpoint. Host checks, random session token, one connection, size caps and a deadline **are not TLS**. A LAN observer can see file bytes and the bearer token. Stop the session when finished. The app requests shutdown on background entry; validate this and memory pressure with actual peers/devices.
 
-`LocalTransferService` serves the transfer page over plain HTTP on the device's LAN
-address. Anyone on the same network who reaches the endpoint can upload and delete
-files in the shared inbox. The host header check and the filename sanitiser are
-hardening against drive-by requests, not an access-control system. The tab shows the
-address and can stop the server; do not run it on networks you do not trust.
+`NSAllowsArbitraryLoads` is enabled. A permitted origin, parseable source or successful HTTPS fetch is not a trusted publisher or an authenticated IPA. Treat remote files as untrusted. Anisette, developer-account requests, OCSP, manifest hosting and user-added catalogs are separate network boundaries. Review the configured services before use; a third-party manifest endpoint can see install metadata. Never transmit credentials through the LAN uploader.
 
-## Network: App Transport Security is wide open
+## What verification means
 
-`NSAllowsArbitraryLoads` is set in `Config/Info.plist`, alone and deliberately (the
-fine-grained keys would disable it entirely — the plist comment explains why none
-may sit beside it). KlyxSign's core job is pulling `.ipa` files from arbitrary
-user-supplied URLs, including plain HTTP sources on local networks, and the key
-cannot be scoped per-host. Treat every download as untrusted input.
-
-## What the system still enforces
-
-- Signed apps install through the public open-URL route. Any entitlement the app
-  does not hold is silently stripped by the system at install time.
-- The in-process Containers sandbox rides the iOS 26.2+ MACA
-  (`OnDemandResources` / `com.apple.private.app-sandbox`) entitlement. Apple has
-  not said whether that entitlement is permanent; if it is removed in a later OS
-  build, Containers apps stop launching (nothing is damaged — the files stay).
-- No certificate is validated against a CA anywhere: a self-signed certificate
-  signs just as well as an Apple-issued one. The system checks entitlements, not
-  provenance.
+App entitlements must be granted by the actual signing profile. A compiled capability, `.entitlements` file, unlocked key, parsed profile or successful OTA prompt is not a grant or installation receipt. iOS may **reject** an incompatible app. Fixture signature verification tests cryptographic consistency for owned test code, not Apple trust or authorization to use other people's apps. No bypass is part of the supported workflow. See [device validation](device-validation.md) before making installation or isolation claims.

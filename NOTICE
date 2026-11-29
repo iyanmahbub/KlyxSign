@@ -43,7 +43,12 @@ built here as `KlyxSubstrate.framework` (`KlyxHook`), the signing/certificate/
 Apple ID SwiftUI, the local HTTPS installer, and the pairing tunnel UI.
 
 `Engines/KlyxIdev` is the SayoSign `rust/sayoidev` crate, distributed under the
-same GPL-3.0 notice at `Engines/KlyxIdev/LICENSE`.
+same GPL-3.0 notice at `Engines/KlyxIdev/LICENSE`. Device builds now statically
+link its dependencies, including `jkcoxson/idevice` v0.1.68 (MIT; peeled commit
+`d32c8189c51c2789496b0768039419c3705498c3`). The wrapper-specific `Cargo.lock`
+records versions and registry checksums. Preserve the dependency notices and
+corresponding sources when distributing; CI records Cargo license metadata to
+aid review, not as a substitute for the license texts.
 
 ## Assets
 

@@ -89,7 +89,7 @@ in the routing sheet.
 - **OCSP re-check before every renewal** — a revoked certificate is never reused
 - **FairPlay probe** — reads `cryptid` from the Mach-O `encryption_info_command` so
   you know an encrypted binary before you spend time on it
-- **`.mobileprovision` support** — profile inspection and handling for Apple ID flows; pairing-tunnel installation is unavailable in the default build
+- **`.mobileprovision` support** — profile inspection and handling for Apple ID flows; per-bundle extension profiles are not yet supported by the routed signer
 
 ### 🪄 Tweaks & customisation
 
@@ -115,7 +115,7 @@ in the routing sheet.
   only, **private keys never leave the Keychain**
 - **LAN uploader** on `http://klyxsign.local:8080` with a per-session QR token
 - **Repository browsing** with real newer-version detection, not just a version string
-- **Device transport** — pairing-file UI/source is present; tunnel install calls fail clearly in the default build until the Rust static library is separately linked
+- **Device transport** — device builds require the Rust library; pairing, reachability and actual delivery still require a compatible phone
 
 ### 📺 Live Activities
 
@@ -137,7 +137,7 @@ Static, offline, and it uploads nothing:
 - **OTA generator** — builds the `itms-services://` link and the `manifest.plist`
   iOS needs
 - **One-tap sources** — AltStore, SideStore, LiveContainer
-- **Tunnel install URI support** — recognized by the app but not advertised; the default build lacks the pairing library
+- **Tunnel install URI support** — requests inspection and foreground confirmation; not advertised as a validated install
 - **QR hand-off** — move a feed or the OTA installer link to the phone without typing
 
 ### 🧱 Engineering
@@ -258,28 +258,21 @@ before it was trusted. This is architectural, not a missing feature — see
 [signing limits](docs/signing-limits.md#why-klyxsign-cannot-install-itself) for the
 full argument.
 
-The default build's pairing tunnel is not available, so the supported bootstrap path is the classic sideload route below. Tunnel support remains an optional, separately built capability.
+### 🔌 Pairing-tunnel install (requires a compatible device)
 
-### 🔌 Pairing-tunnel install (unavailable in the default build)
-
-The app recognizes a tunnel install deep link, but the default target links
-`SayoIdevStubs.c`, whose pairing and install functions return an explicit
-unavailable error. The UI now reports this before attempting a tunnel operation.
-The static-library integration steps in [Engines/README.md](Engines/README.md)
-are build instructions, **not evidence that a tunnel-enabled build or device flow
-has been validated**. iOS-version-specific pairing behavior and any VPN prerequisite
-remain unverified here.
-
-Use the classic sideload route below to bootstrap KlyxSign. The ordinary over-the-air
-installer may work for compatible profiles and install-method settings, but it is not
-a replacement for a required pairing-tunnel route.
+The iPhone target now builds the locked Rust transport; only the simulator uses
+unavailable stubs. A linked transport is **not** proof of a valid pairing record,
+reachable device, compatible signed IPA, install or launch. See the [source audit
+and evidence register](docs/audit/feature-matrix.md) before treating any route as
+validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are
+not a fallback for profiles requiring paired installation.
 
 ### 🧰 The classic route
 
 Sideload the unsigned IPA from [Releases](https://github.com/raynmahbub/KlyxSign/releases)
 with **AltStore**, **SideStore**, **ESign** or **Sideloadly** — one time. Those
 tools need a computer for their own first setup; after that, KlyxSign does the
-rest on-device and never needs one again.
+on-device work only while its own profile, identity and required transport remain usable.
 
 Either way, finish with:
 
@@ -304,7 +297,7 @@ certificate and die with it.
 
 - **iOS 16.0+** — Live Activities 16.1+, on-device pairing 27+
 - **An identity** — a `.p12` or an Apple ID
-- **macOS + Xcode 15+** only if you are building from source
+- **macOS + Xcode 26.3, XcodeGen and rustup** only if you are building from source
 
 ---
 
@@ -315,6 +308,7 @@ git clone https://github.com/raynmahbub/KlyxSign.git
 cd KlyxSign
 
 ./Tools/klyx-prepare.sh      # deterministic patch + asset pipeline (idempotent)
+make prepare-device          # rustup on PATH; fetch locked iPhone Rust dependencies
 xcodegen generate            # brew install xcodegen
 
 xcodebuild -project KlyxSign.xcodeproj -scheme KlyxSign \
@@ -340,6 +334,7 @@ python3 Tools/render-icon.py --check # icon: size, alpha, full bleed, contrast
 
 | Guide | Covers |
 |:--|:--|
+| [Feature audit (A–P)](docs/audit/feature-matrix.md) | Baseline, branch changes, upstream file ledger, CI evidence and outstanding device gates |
 | 📘 [Getting started](docs/getting-started.md) | Bootstrapping the app, first certificate, first install, failure modes |
 | 🧭 [Using KlyxSign](docs/usage.md) | All five tabs, the routing sheet, importing, automation, backup, storage layout |
 | ⚖️ [Signing & routing limits](docs/signing-limits.md) | Why it cannot self-install, how routing decides, cleartext policy, Safe Mode's blind spot |

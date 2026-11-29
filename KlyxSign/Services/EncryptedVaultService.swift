@@ -68,6 +68,8 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
     /// Written as the sum, not a literal, so adding a field cannot silently desync it.
     private static let headerLength = magic.count + 1 + 1 + 4 + saltLength + nonceLength + 4
 
+    private static let maximumBytes = 16 * 1024 * 1024 // metadata only
+
     static var headerSize: Int { headerLength }
 
     enum VaultError: LocalizedError {
@@ -76,6 +78,7 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         case unsupportedKDF(UInt8)
         case truncated
         case wrongPasswordOrCorrupt
+        case outsideLimits
         case emptyPassword
         case nothingToExport
 
@@ -91,6 +94,8 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
                 return "The archive is incomplete. It was probably cut off while copying."
             case .wrongPasswordOrCorrupt:
                 return "Wrong password, or the archive has been modified since it was written."
+            case .outsideLimits:
+                return "The backup exceeds this reader’s size, version or work limits."
             case .emptyPassword:
                 return "Choose a password. It cannot be recovered if you lose it."
             case .nothingToExport:
@@ -217,8 +222,9 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         encoder.outputFormatting = [.sortedKeys]
         let plaintext = try encoder.encode(payload)
 
-        let salt = Self.randomBytes(Self.saltLength)
-        let nonceData = Self.randomBytes(Self.nonceLength)
+        guard plaintext.count <= Self.maximumBytes - Self.headerLength - Self.tagLength else { throw VaultError.outsideLimits }
+        let salt = try Self.randomBytes(Self.saltLength)
+        let nonceData = try Self.randomBytes(Self.nonceLength)
 
         // Build the header first: it is the AAD, so it has to exist before sealing and
         // has to contain the real ciphertext length, which is plaintext length + tag.
@@ -257,7 +263,9 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
 
     func restore(from archive: URL, password: String) async throws -> VaultRestoreReport {
         guard !password.isEmpty else { throw VaultError.emptyPassword }
-        let data = try Data(contentsOf: archive)
+        let file = try FileHandle(forReadingFrom: archive)
+        defer { try? file.close() }
+        let data = try file.read(upToCount: Self.maximumBytes + 1) ?? Data()
         return try await restore(archiveData: data, password: password)
     }
 
@@ -266,6 +274,8 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         // Work on a zero-based copy. `Data` slices share their parent's indices and the
         // byte offsets below are absolute, so a slice from a larger buffer would read
         // outside itself (or trap). Archives are small; the copy is the safe choice.
+        guard !password.isEmpty else { throw VaultError.emptyPassword }
+        guard rawData.count <= Self.maximumBytes else { throw VaultError.outsideLimits }
         let data = Data(rawData)
         guard data.count >= Self.headerLength else { throw VaultError.truncated }
         guard data.prefix(Self.magic.count) == Self.magic else { throw VaultError.badMagic }
@@ -276,7 +286,7 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         let kdf = data[cursor]; cursor += 1
         guard kdf == Self.kdfPBKDF2SHA256 else { throw VaultError.unsupportedKDF(kdf) }
         let rounds = Self.readUInt32(data, at: cursor); cursor += 4
-        guard rounds >= 10_000 else { throw VaultError.wrongPasswordOrCorrupt }
+        guard (10_000...1_000_000).contains(rounds) else { throw VaultError.wrongPasswordOrCorrupt }
         let salt = data.subdata(in: cursor..<(cursor + Self.saltLength)); cursor += Self.saltLength
         let nonceData = data.subdata(in: cursor..<(cursor + Self.nonceLength)); cursor += Self.nonceLength
         let length = Int(Self.readUInt32(data, at: cursor)); cursor += 4
@@ -284,7 +294,7 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         // `cursor` walked every field of the header; it must land exactly on the offset
         // the writer uses, or the reader and the writer disagree about the format.
         guard cursor == Self.headerLength else { throw VaultError.truncated }
-        guard data.count >= cursor + length else { throw VaultError.truncated }
+        guard data.count == cursor + length else { throw VaultError.truncated }
         guard length > Self.tagLength else { throw VaultError.truncated }
 
         let aad = Data(data.prefix(Self.headerLength))
@@ -308,6 +318,8 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
             throw VaultError.wrongPasswordOrCorrupt
         }
 
+        guard payload.schema == 1 else { throw VaultError.outsideLimits }
+        try Task.checkCancellation()
         await applySources(payload.sources)
         applyTweaks(payload.tweaks)
 
@@ -342,10 +354,10 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
 
     // MARK: - Crypto
 
-    static func randomBytes(_ count: Int) -> Data {
+    static func randomBytes(_ count: Int) throws -> Data {
         var bytes = [UInt8](repeating: 0, count: count)
         let status = SecRandomCopyBytes(kSecRandomDefault, count, &bytes)
-        precondition(status == errSecSuccess, "SecRandomCopyBytes failed with \(status)")
+        guard status == errSecSuccess else { throw SayoError("Cannot obtain secure randomness for the backup.") }
         return Data(bytes)
     }
 
@@ -422,6 +434,6 @@ final class EncryptedVaultService: ObservableObject, VaultBackupPort {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        return "KlyxSign-\(formatter.string(from: Date())).klyxbackup"
+        return "KlyxSign-\(formatter.string(from: Date()))-\(UUID().uuidString).klyxbackup"
     }
 }

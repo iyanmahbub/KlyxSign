@@ -112,12 +112,9 @@ on the same network:
 http://klyxsign.local:8080
 ```
 
-The app shows a QR code containing the exact upload URL. **Scan it rather than typing the
-URL** — the URL carries a per-session token, and it is the primary defence:
+Start the server in **Settings → Background & Transfer**, then open the full **Upload URL** shown on the device. The bare host does not reveal the token.
 
-- **A token is required.** Files go to `POST /upload/<token>`, where the token is
-  generated per session and shown only in the QR code. A request to any other path gets
-  `403`. Being on the same Wi-Fi is not enough to upload.
+- **A token is required.** GET the session URL for the form; POST the IPA to that same URL. Only `.ipa` / `.tipa` archives are accepted. Import certificates/profiles locally, not over HTTP. Stop the session when finished; starting another produces a different token.
 - **Host header is checked.** A request must name `klyxsign.local` or the Bonjour name,
   which stops a malicious page from rebinding DNS to reach the uploader.
 - **Requests are bounded**, and **nothing is executed**: a file lands in the Inbox

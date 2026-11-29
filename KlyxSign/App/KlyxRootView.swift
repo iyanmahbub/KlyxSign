@@ -19,25 +19,21 @@ final class KlyxWorkspace: ObservableObject {
     static let shared = KlyxWorkspace()
     @Published var tab: KlyxTab = .containers
     /// Set when a file arrives from the Inbox/AirDrop and needs a routing decision.
-    @Published var pendingInstall: URL?
     @Published var decision: RouteDecision?
     @Published var routerError: String?
     /// Live text shown in the transfer panel.
     @Published var transferURL: URL?
-    /// (percent, stage) while a tunnel-enabled `klyxsign://install` job runs. The
-    /// default build rejects tunnel-only jobs; nothing here performs the install.
-    @Published var installProgress: (percent: Int, stage: String)?
-
     private init() {}
 
     /// Runs the router on an IPA and surfaces the result as a sheet.
-    func evaluate(_ ipa: URL) {
+    func evaluate(_ ipa: URL, requireTunnel: Bool = false) {
         routerError = nil
         decision = nil
-        pendingInstall = ipa
         do {
             let plan = try SmartInstallRouter.plan(for: ipa)
             decision = RouteDecision(mode: plan.mode == .container ? .container : .springboard,
+                                     ipa: ipa,
+                                     requireTunnel: requireTunnel,
                                      displayName: plan.displayName,
                                      bundleID: plan.bundleID,
                                      version: plan.version,
@@ -80,8 +76,6 @@ struct KlyxRootView: View {
         .sheet(item: $workspace.decision) { decision in
             InstallRoutingSheet(
                 plan: decision,
-                ipa: workspace.pendingInstall,
-                installProgress: workspace.installProgress,
                 actions: InstallActions(
                     addToContainers: { ipa in
                         // Container guests are signed at launch (LCAppModel does it
@@ -90,17 +84,17 @@ struct KlyxRootView: View {
                         do {
                             let guest = try await deps.containers.importGuest(from: ipa)
                             deps.report(job: nil, progress: 1, status: "Added to Containers")
-                            return "\(guest.displayName) now runs inside KlyxSign. Find it in Containers."
+                            return "\(guest.displayName) was added. Open it from Containers to test launch."
                         } catch {
                             deps.report(job: nil, progress: 1, status: "Failed")
                             throw error
                         }
                     },
-                    signAndInstall: { ipa, onProgress in
+                    signAndInstall: { request, onProgress in
                         deps.report(job: .sign, progress: 0, subject: decision.displayName)
-                        let signed: URL
+                        let signed: SignedIPAArtifact
                         do {
-                            signed = try await deps.signing.sign(ipa: ipa)
+                            signed = try await deps.signing.sign(request)
                         } catch {
                             deps.report(job: nil, progress: 1, status: "Failed")
                             throw error
@@ -109,11 +103,9 @@ struct KlyxRootView: View {
                         do {
                             let message = try await SpringBoardInstallService.shared.install(
                                 signedIPA: signed,
-                                name: decision.displayName,
-                                bundleID: decision.bundleID,
-                                version: decision.version
+                                requireTunnel: decision.requireTunnel,
+                                device: deps.deviceInstall
                             ) { percent, stage in
-                                workspace.installProgress = (percent, stage)
                                 let fraction = Double(percent) / 100
                                 onProgress(fraction, stage)
                                 if percent > 0 {
@@ -121,7 +113,7 @@ struct KlyxRootView: View {
                                                 subject: decision.displayName, status: stage)
                                 }
                             }
-                            deps.report(job: nil, progress: 1, status: "Installed")
+                            deps.report(job: nil, progress: 1, status: message)
                             return message
                         } catch {
                             deps.report(job: nil, progress: 1, status: "Failed")

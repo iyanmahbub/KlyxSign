@@ -1,4 +1,10 @@
-.PHONY: verify test
+.DEFAULT_GOAL := verify
+
+.PHONY: verify test prepare-device
+
+# One-time online preparation on a Mac. rustup selects rust-toolchain.toml.
+prepare-device:
+	cargo fetch --locked --manifest-path Engines/KlyxIdev/Cargo.toml --target aarch64-apple-ios
 
 # Preparation is only reproducible if it leaves a clean checkout unchanged.
 verify:

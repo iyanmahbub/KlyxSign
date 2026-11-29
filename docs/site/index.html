@@ -275,12 +275,12 @@ function updateInstallPanel(source) {
     installBtn.disabled = false;
     installBtn.onclick = () => { location.href = 'installer.html?' + params.toString(); };
 
-    // Do not advertise a no-computer/tunnel CTA: the default app links explicit
-    // failure stubs for the pairing API. Keep this notice beside available releases.
+    // Do not advertise a no-computer/tunnel CTA: device validation is separate
+    // from including the pairing library. Keep this notice beside available releases.
     const tunnelNote = $('#tunnel-note');
     tunnelNote.hidden = false;
     tunnelNote.textContent =
-      'Pairing-tunnel installation is unavailable in the default build. Use the ' +
+      'Pairing-tunnel installation requires a compatible paired device. Use the ' +
       'download/OTA route only when your profile and install method support it.';
 
     // The QR carries the OTA generator link, so scanning it on a phone lands
