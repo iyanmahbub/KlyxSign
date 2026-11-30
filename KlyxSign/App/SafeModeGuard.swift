@@ -27,8 +27,8 @@
 //    2. The user switch. "Bypass tweaks for the next launch" is always available, and
 //       is what the banner offers. This one always works.
 //
-//  The lever is real: `LCAppInfo.dontLoadTweakLoader` / `dontInjectTweakLoader` are
-//  persisted to the guest's `LCAppInfo.plist` and read by `LCBootstrap.m` at launch
+//  The lever is real: `GuestAppInfo.dontLoadTweakLoader` / `dontInjectTweakLoader` are
+//  persisted to the guest's `GuestAppInfo.plist` and read by `LCBootstrap.m` at launch
 //  (lines 653-701) to decide whether to dlopen `TweakLoader.dylib` and patch the
 //  executable. Both are set here; they are restored when Safe Mode is switched off.
 //
@@ -43,7 +43,7 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
 
     /// App-group suite: shared with the Live Activity and the engines.
     private let defaults: UserDefaults
-    /// Standard suite: the fallback `LCUtils.m` uses when the group is missing.
+    /// Standard suite: the fallback `KlyxGuestLoader.m` uses when the group is missing.
     private let fallback: UserDefaults
 
     private enum Key {
@@ -217,18 +217,17 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
 
     // MARK: - The engine lever
     //
-    // Both flags are real `LCAppInfo` properties (LCAppInfo.h:33-34). Setting them and
-    // calling `-save` rewrites the guest's LCAppInfo.plist, which `LCBootstrap.m` reads
+    // Both flags are real `GuestAppInfo` properties (GuestAppInfo.h:33-34). Setting them and
+    // calling `-save` rewrites the guest's GuestAppInfo.plist, which `LCBootstrap.m` reads
     // on the next launch.
     private func applySafeModeToGuest(_ bundleID: String, enabled: Bool) {
         var patched = 0
 
-        // 1. The live objects. `runApp` launches from `LCAppModel`, which holds its own
-        //    `LCAppInfo`; patching a second instance read back from disk would leave the
+        // 1. The live objects. `runApp` launches from `GuestRuntimeStore`, which holds its own
+        //    `GuestAppInfo`; patching a second instance read back from disk would leave the
         //    in-memory copy stale and the next launch would still inject tweaks.
-        let live = DataManager.shared.model.apps
-            .filter { $0.appInfo.bundleIdentifier() == bundleID || $0.appInfo.relativeBundlePath == bundleID }
-            .map(\.appInfo)
+        let live = GuestRuntimeStore.shared.allApps
+            .filter { $0.bundleIdentifier() == bundleID || $0.relativeBundlePath == bundleID }
 
         // 2. Only when the model has not loaded this guest yet (early startup, before the
         //    list is built) fall back to the on-disk copies. `GuestStore` sets
@@ -243,7 +242,7 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
         for info in live + disk {
             info.dontLoadTweakLoader = enabled
             info.dontInjectTweakLoader = enabled
-            info.save()          // rewrites LCAppInfo.plist, which LCBootstrap reads
+            info.save()          // rewrites GuestAppInfo.plist, which LCBootstrap reads
             patched += 1
         }
         NSLog("[KlyxSign] Safe Mode: tweak injection %@ for %d copy/copies of %@",
@@ -252,7 +251,7 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
 
     // MARK: - Dual-suite read/write
     //
-    // Mirrored for the same reason CertificateSyncService mirrors: LCUtils.m falls back
+    // Mirrored for the same reason CertificateSyncService mirrors: KlyxGuestLoader.m falls back
     // to standard defaults when the app group is unavailable, and a missing group must
     // not make Safe Mode silently ineffective.
 

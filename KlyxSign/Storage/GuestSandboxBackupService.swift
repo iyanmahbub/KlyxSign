@@ -104,89 +104,43 @@ final class GuestSandboxBackupService: GuestContainerPort, ObservableObject {
         }.value
     }
 
-    // MARK: - Live Container Target Resolution
+    // MARK: - Live GuestRuntimeStore Resolution
 
     static func liveTargetResolver(_ guestID: String) throws -> ResolvedGuestTarget {
-        let model = DataManager.shared.model
-        let matchedApp = model.apps.first {
-            $0.appInfo.relativeBundlePath == guestID || $0.appInfo.bundleIdentifier() == guestID
-        } ?? model.hiddenApps.first {
-            $0.appInfo.relativeBundlePath == guestID || $0.appInfo.bundleIdentifier() == guestID
+        let store = GuestRuntimeStore.shared
+        if store.allApps.isEmpty {
+            store.reloadFromDisk()
+        }
+        guard let info = store.allApps.first(where: {
+            $0.relativeBundlePath == guestID || $0.bundleIdentifier() == guestID
+        }) else {
+            throw GuestSandboxBackupError.guestNotFound(guestID)
         }
 
-        if let app = matchedApp {
-            let resolvedGuestID = app.appInfo.relativeBundlePath ?? guestID
-            let bundleID = app.appInfo.bundleIdentifier() ?? ""
-            guard !bundleID.isEmpty, bundleID != "Unknown" else {
-                throw GuestSandboxBackupError.guestNotFound(guestID)
-            }
-            let sandboxURL = try ensureContainerRoot(for: app)
-            return ResolvedGuestTarget(
-                guestID: resolvedGuestID,
-                bundleID: bundleID,
-                sandboxRootURL: sandboxURL
-            )
+        let bundleID = info.bundleIdentifier() ?? ""
+        guard !bundleID.isEmpty, bundleID != "Unknown" else {
+            throw GuestSandboxBackupError.guestNotFound(guestID)
         }
 
-        if let onDiskInfo = GuestStore.guests(matching: guestID).first,
-           let bundleID = onDiskInfo.bundleIdentifier(),
-           !bundleID.isEmpty,
-           bundleID != "Unknown" {
-            let resolvedGuestID = onDiskInfo.relativeBundlePath ?? guestID
-            let dataFolder: String
-            if let existingUUID = onDiskInfo.dataUUID, !existingUUID.isEmpty {
-                dataFolder = existingUUID
-            } else {
-                let generated = UUID().uuidString
-                onDiskInfo.dataUUID = generated
-                onDiskInfo.save()
-                dataFolder = generated
-            }
-            let baseDataPath = onDiskInfo.isShared ? LCPath.lcGroupDataPath : LCPath.dataPath
-            let sandboxURL = baseDataPath.appendingPathComponent(dataFolder, isDirectory: true)
-            try FileManager.default.createDirectory(at: sandboxURL, withIntermediateDirectories: true)
-            return ResolvedGuestTarget(
-                guestID: resolvedGuestID,
-                bundleID: bundleID,
-                sandboxRootURL: sandboxURL
-            )
+        let resolvedGuestID = info.relativeBundlePath
+        let dataFolder: String
+        if let existingUUID = info.dataUUID, !existingUUID.isEmpty {
+            dataFolder = existingUUID
+        } else {
+            let generated = UUID().uuidString
+            info.dataUUID = generated
+            info.save()
+            dataFolder = generated
         }
 
-        throw GuestSandboxBackupError.guestNotFound(guestID)
-    }
+        let baseDataPath = info.isShared ? GuestContainerPaths.sharedDataPath : GuestContainerPaths.dataPath
+        let sandboxURL = baseDataPath.appendingPathComponent(dataFolder, isDirectory: true)
+        try FileManager.default.createDirectory(at: sandboxURL, withIntermediateDirectories: true)
 
-    private static func ensureContainerRoot(for app: LCAppModel) throws -> URL {
-        let fm = FileManager.default
-        if let selected = app.uiSelectedContainer {
-            let url = selected.containerURL
-            try fm.createDirectory(at: url, withIntermediateDirectories: true)
-            return url
-        }
-        if let existingUUID = app.appInfo.dataUUID, !existingUUID.isEmpty {
-            let base = app.appInfo.isShared ? LCPath.lcGroupDataPath : LCPath.dataPath
-            let url = base.appendingPathComponent(existingUUID, isDirectory: true)
-            try fm.createDirectory(at: url, withIntermediateDirectories: true)
-            return url
-        }
-        let folderName = UUID().uuidString
-        let container = LCContainer(
-            folderName: folderName,
-            name: folderName,
-            isShared: app.appInfo.isShared
+        return ResolvedGuestTarget(
+            guestID: resolvedGuestID,
+            bundleID: bundleID,
+            sandboxRootURL: sandboxURL
         )
-        app.uiContainers.append(container)
-        app.uiSelectedContainer = container
-        app.appInfo.containers = app.uiContainers
-        if let bundleID = app.appInfo.bundleIdentifier() {
-            container.makeLCContainerInfoPlist(
-                appIdentifier: bundleID,
-                keychainGroupId: Int.random(in: 0..<SharedModel.keychainAccessGroupCount)
-            )
-        }
-        app.appInfo.dataUUID = folderName
-        app.appInfo.save()
-        let url = container.containerURL
-        try fm.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
     }
 }

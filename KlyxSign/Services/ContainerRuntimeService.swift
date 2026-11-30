@@ -2,28 +2,38 @@
 //  ContainerRuntimeService.swift
 //  KlyxSign
 //
-//  `ContainerRuntimePort` implementation: the adapter between the feature layer and
-//  LiveContainer's guest-execution models, including kept-original caching,
-//  in-place guest bundle updates, per-app tweak crash-loop tracking, and one-shot
-//  Safe-Mode launches without tweaks.
+//  `ContainerRuntimePort` adapter backed by `GuestRuntimeStore` and `Core/KlyxGuestRuntime`,
+//  including kept-original caching, in-place guest bundle updates, per-app tweak crash-loop
+//  tracking, and one-shot Safe-Mode launches without tweaks.
 //
 
 import Foundation
 import KlyxShared
 
+enum ContainerError: LocalizedError {
+    case guestNotFound(String)
+    case importFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .guestNotFound(let id):
+            return "No guest app matches \(id). It may have been removed since this list was built."
+        case .importFailed(let reason):
+            return "Could not copy that IPA into the inbox: \(reason)"
+        }
+    }
+}
+
 @MainActor
 final class ContainerRuntimeService: ContainerRuntimePort {
 
-    private let safeMode: SafeModePort
+    private let safeMode: SafeModeGuard
     private let crashGuard: TweakCrashGuardPort
     private let inbox: URL
     private let keptOriginals: KeptOriginalsStore?
-    /// The launch delegate `runApp` consults for JIT/multitask prompts.
-    private let guestDelegate = GuestLaunchDelegate()
-    /// Set by `stopAll()`, surfaced in the UI so the limitation is visible.
     private(set) var lastStopNote: String?
 
-    init(safeMode: SafeModePort,
+    init(safeMode: SafeModeGuard,
          crashGuard: TweakCrashGuardPort = TweakCrashGuardService.shared,
          inbox: URL = KlyxPaths.stagedIPAs,
          keptOriginals: KeptOriginalsStore? = nil) {
@@ -33,112 +43,88 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         self.keptOriginals = keptOriginals
     }
 
-    // MARK: - Guests
+    // MARK: - Guests & Launch
 
     func guests() -> [GuestAppSummary] {
-        let model = DataManager.shared.model
-        return model.apps.map { app -> GuestAppSummary in
-            buildSummary(for: app.appInfo, isRunning: app.isAppRunning)
+        let store = GuestRuntimeStore.shared
+        if store.allApps.isEmpty {
+            store.reloadFromDisk()
+        }
+        let running = UserDefaults.standard.string(forKey: "selected")
+        return store.allApps.map { info in
+            summary(for: info, runningIdentifier: running)
         }
     }
 
-    private func buildSummary(for info: LCAppInfo, isRunning: Bool) -> GuestAppSummary {
-        let id = info.relativeBundlePath ?? info.bundleIdentifier() ?? UUID().uuidString
-        let bundleID = info.bundleIdentifier() ?? ""
-        let displayName = info.displayName() ?? id
-        let version = info.version() ?? ""
-        let tweaksEnabled = !(info.dontLoadTweakLoader || info.dontInjectTweakLoader)
-        let configuredTweaks = Self.discoverConfiguredTweaks(for: info)
-        let guardRecord = crashGuard.record(for: id) ?? crashGuard.record(for: bundleID)
-        return GuestAppSummary(
-            id: id,
-            bundleID: bundleID,
-            displayName: displayName,
-            version: version,
-            isRunning: isRunning,
-            tweaksEnabled: tweaksEnabled,
-            configuredTweaks: configuredTweaks,
-            tweakSafeModeEnabled: guardRecord?.tweakSafeModeEnabled ?? false,
-            consecutiveRapidCrashCount: guardRecord?.consecutiveRapidCrashCount ?? 0
-        )
-    }
-
-    // MARK: - Launch & Safe-Mode One-Shot Launch
-
     func launch(_ id: String) async throws {
-        try await executeLaunch(id: id, forceSkipTweaksOnce: false)
+        try await performLaunch(id, forceBypassTweaks: false)
     }
 
     func launchWithoutTweaks(_ id: String) async throws {
         crashGuard.armSafeLaunchWithoutTweaks(for: id)
-        try await executeLaunch(id: id, forceSkipTweaksOnce: true)
+        try await performLaunch(id, forceBypassTweaks: true)
     }
 
-    private func executeLaunch(id: String, forceSkipTweaksOnce: Bool) async throws {
-        guard let app = DataManager.shared.model.apps.first(where: {
-            $0.appInfo.relativeBundlePath == id || $0.appInfo.bundleIdentifier() == id
-        }) else {
+    private func performLaunch(_ id: String, forceBypassTweaks: Bool) async throws {
+        let store = GuestRuntimeStore.shared
+        guard let target = findGuest(id: id, in: store) else {
             throw ContainerError.guestNotFound(id)
         }
 
-        app.delegate = guestDelegate
+        let bypassRequested = forceBypassTweaks || crashGuard.consumeSafeLaunchBypass(for: id)
+        let priorLoad = target.dontLoadTweakLoader
+        let priorInject = target.dontInjectTweakLoader
 
-        let appKey = app.appInfo.relativeBundlePath ?? id
-        let bundleID = app.appInfo.bundleIdentifier() ?? appKey
-        let displayName = app.appInfo.displayName() ?? appKey
-        let shouldBypassOnce = forceSkipTweaksOnce || crashGuard.consumeSafeLaunchBypass(for: appKey)
-
-        let savedDontLoad = app.appInfo.dontLoadTweakLoader
-        let savedDontInject = app.appInfo.dontInjectTweakLoader
-
-        if shouldBypassOnce {
-            app.appInfo.dontLoadTweakLoader = true
-            app.appInfo.dontInjectTweakLoader = true
-            app.appInfo.save()
+        if bypassRequested {
+            target.dontLoadTweakLoader = true
+            target.dontInjectTweakLoader = true
+            target.save()
+        }
+        defer {
+            if bypassRequested {
+                target.dontLoadTweakLoader = priorLoad
+                target.dontInjectTweakLoader = priorInject
+                target.save()
+            }
         }
 
-        let tweaksArmedThisLaunch = !(app.appInfo.dontLoadTweakLoader || app.appInfo.dontInjectTweakLoader)
-            && Self.hasActiveTweaks(for: app.appInfo)
+        let guestName = target.displayName() ?? id
+        let bundleID = target.bundleIdentifier() ?? id
+        let willInjectTweaks = !bypassRequested
+            && !target.dontLoadTweakLoader
+            && !target.dontInjectTweakLoader
+            && !configuredTweakNames(for: target).isEmpty
 
         let startedAt = Date()
-        safeMode.noteLaunch(bundleID: appKey, guestName: displayName)
+        safeMode.noteLaunch(bundleID: bundleID, guestName: guestName)
         crashGuard.noteLaunchStarted(
-            appIdentifier: appKey,
+            appIdentifier: id,
             bundleID: bundleID,
-            displayName: displayName,
-            hasInjectedTweaks: tweaksArmedThisLaunch,
+            displayName: guestName,
+            hasInjectedTweaks: willInjectTweaks,
             at: startedAt
         )
 
-        defer {
-            if shouldBypassOnce {
-                app.appInfo.dontLoadTweakLoader = savedDontLoad
-                app.appInfo.dontInjectTweakLoader = savedDontInject
-                app.appInfo.save()
-            }
-        }
-
         do {
-            try await app.runApp(multitask: nil)
-            safeMode.noteHealthy(bundleID: appKey)
-            if tweaksArmedThisLaunch {
-                let elapsed = Date().timeIntervalSince(startedAt)
-                if elapsed >= TweakCrashGuardRecord.rapidCrashWindowSeconds {
-                    crashGuard.noteLaunchSurvivedThreshold(appIdentifier: appKey)
-                }
+            try await store.launchApp(target, bypassTweaks: bypassRequested)
+            safeMode.noteHealthy(bundleID: bundleID)
+            if willInjectTweaks, Date().timeIntervalSince(startedAt) >= TweakCrashGuardRecord.rapidCrashWindowSeconds {
+                crashGuard.noteLaunchSurvivedThreshold(appIdentifier: id)
             }
         } catch {
-            _ = crashGuard.noteProcessTerminated(appIdentifier: appKey, at: Date())
+            safeMode.noteHealthy(bundleID: bundleID)
+            _ = crashGuard.noteProcessTerminated(appIdentifier: id, at: Date())
             throw error
         }
     }
 
     func stopAll() {
-        lastStopNote = "Guest apps run as separate processes and cannot be terminated from "
-            + "the host. Close them from the app switcher."
+        UserDefaults.standard.removeObject(forKey: "KlyxPendingGuestTicket")
+        UserDefaults.standard.removeObject(forKey: "selected")
+        lastStopNote = "Guest apps run in isolated sessions. Close active guests from the app switcher."
     }
 
-    // MARK: - Import & In-Place Guest Refresh
+    // MARK: - Staging & Import
 
     func stageIncomingFile(from picked: URL) throws -> URL {
         do {
@@ -154,9 +140,11 @@ final class ContainerRuntimeService: ContainerRuntimePort {
             let ext = picked.pathExtension
             let suffix = UUID().uuidString
             let uniqueName = ext.isEmpty ? "\(stem)-\(suffix)" : "\(stem)-\(suffix).\(ext)"
-            return try SecurityScopedInboxCopy.copy(from: picked,
-                                                    into: inbox,
-                                                    destinationFileName: uniqueName)
+            return try SecurityScopedInboxCopy.copy(
+                from: picked,
+                into: inbox,
+                destinationFileName: uniqueName
+            )
         } catch {
             throw ContainerError.importFailed(error.localizedDescription)
         }
@@ -191,13 +179,12 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         }
     }
 
-    /// Installs an IPA as a container guest and caches its unmodified original IPA
-    /// in `keptOriginals/` when enabled.
     func importGuest(from input: ReviewedIPA) async throws -> GuestAppSummary {
         let work = KlyxPaths.work.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
         let tree = work.appendingPathComponent("guest", isDirectory: true)
+
         let (appBundle, report) = try await Task.detached(priority: .userInitiated) {
             _ = try ArchiveSnapshot.extract(input.url, into: tree, expected: input.sha256)
             let app = try SmartInstallRouter.rootApp(in: tree)
@@ -211,42 +198,43 @@ final class ContainerRuntimeService: ContainerRuntimePort {
             return (app, preflight)
         }.value
         try Task.checkCancellation()
-        let summary = try register(appBundle: appBundle)
+        let registered = try registerGuestBundle(appBundle)
 
         let cached = keptOriginals?.storeOriginalIfEnabled(
             from: input.url,
-            bundleID: summary.bundleID,
-            displayName: summary.displayName,
+            bundleID: registered.bundleID,
+            displayName: registered.displayName,
             version: report.version
         )
         let shaHex = cached?.sha256Hex ?? KeptOriginalsStore.hexString(from: input.sha256)
         let recipe = SavedAppSigningRecipe(
-            appID: "guest:\(summary.id)",
+            appID: "guest:\(registered.id)",
             originalSHA256Hex: shaHex,
-            originalBundleID: summary.bundleID,
-            effectiveBundleID: summary.bundleID,
-            displayName: summary.displayName,
+            originalBundleID: registered.bundleID,
+            effectiveBundleID: registered.bundleID,
+            displayName: registered.displayName,
             overrides: .none,
             injectedTweaks: [],
             targetMode: .guestContainer,
             requireTunnel: false,
-            guestRelativePath: summary.id,
+            guestRelativePath: registered.id,
             updatedAt: Date()
         )
         keptOriginals?.saveRecipe(recipe)
-        return summary
+        return registered
     }
 
-    /// Updates an existing guest container `.app` bundle in-place from `input` while
-    /// preserving `LCAppInfo.plist` (`dataUUID`, container assignments, and tweak flags).
     func upgradeGuestInPlace(guestIdentifier: String,
                              from input: ReviewedIPA,
                              overrides: SigningOverrides) async throws -> GuestAppSummary {
-        let model = DataManager.shared.model
-        guard let existingIdx = model.apps.firstIndex(where: {
-            $0.appInfo.relativeBundlePath == guestIdentifier
-                || $0.appInfo.bundleIdentifier() == guestIdentifier
-                || ("guest:" + ($0.appInfo.relativeBundlePath ?? "")) == guestIdentifier
+        let store = GuestRuntimeStore.shared
+        if store.allApps.isEmpty {
+            store.reloadFromDisk()
+        }
+        guard let existing = store.allApps.first(where: {
+            $0.relativeBundlePath == guestIdentifier
+                || $0.bundleIdentifier() == guestIdentifier
+                || ("guest:" + $0.relativeBundlePath) == guestIdentifier
         }) else {
             throw ContainerError.guestNotFound(guestIdentifier)
         }
@@ -276,12 +264,86 @@ final class ContainerRuntimeService: ContainerRuntimePort {
             return copy.appBundle
         }.value
 
+        return try commitUpgradedBundle(preparedApp, replacing: existing, in: work, store: store)
+    }
+
+    // MARK: - Tweaks
+
+    func setTweaksEnabled(_ enabled: Bool, for guest: String) {
+        let store = GuestRuntimeStore.shared
+        guard let target = findGuest(id: guest, in: store) else { return }
+        target.dontLoadTweakLoader = !enabled
+        target.dontInjectTweakLoader = !enabled
+        target.save()
+        if enabled {
+            crashGuard.clearCrashLoop(for: guest)
+        }
+    }
+
+    func setIndividualTweakEnabled(_ enabled: Bool, tweakName: String, for guest: String) {
+        let store = GuestRuntimeStore.shared
+        guard let target = findGuest(id: guest, in: store),
+              let folder = target.tweakFolder, !folder.isEmpty else { return }
+        let root = target.isShared ? GuestContainerPaths.sharedTweakPath : GuestContainerPaths.tweakPath
+        let dir = root.appendingPathComponent(folder, isDirectory: true)
         let fm = FileManager.default
-        let targetModel = model.apps[existingIdx]
-        let relativeName = targetModel.appInfo.relativeBundlePath ?? preparedApp.lastPathComponent
-        let destination = LCPath.bundlePath.appendingPathComponent(relativeName)
-        let savedInfoPlistURL = destination.appendingPathComponent("LCAppInfo.plist")
-        let savedInfoData = try? Data(contentsOf: savedInfoPlistURL)
+
+        let cleanName = tweakName.hasSuffix(".disabled")
+            ? String(tweakName.dropLast(".disabled".count))
+            : tweakName
+        let activeURL = dir.appendingPathComponent(cleanName)
+        let disabledURL = dir.appendingPathComponent(cleanName + ".disabled")
+
+        if enabled {
+            if fm.fileExists(atPath: disabledURL.path), !fm.fileExists(atPath: activeURL.path) {
+                try? fm.moveItem(at: disabledURL, to: activeURL)
+            }
+        } else {
+            if fm.fileExists(atPath: activeURL.path), !fm.fileExists(atPath: disabledURL.path) {
+                try? fm.moveItem(at: activeURL, to: disabledURL)
+            }
+        }
+    }
+}
+
+// MARK: - Registration & Summary Helpers
+
+private extension ContainerRuntimeService {
+
+    func registerGuestBundle(_ appBundle: URL) throws -> GuestAppSummary {
+        let fm = FileManager.default
+        let appsDir = GuestContainerPaths.bundlePath
+        try fm.createDirectory(at: appsDir, withIntermediateDirectories: true)
+        let dest = uniqueDestination(for: appBundle.lastPathComponent, in: appsDir)
+        do {
+            try fm.moveItem(at: appBundle, to: dest)
+        } catch {
+            throw ContainerError.importFailed(error.localizedDescription)
+        }
+
+        guard let info = GuestAppInfo(bundlePath: dest.path, isShared: false),
+              let bundleID = info.bundleIdentifier(), !bundleID.isEmpty else {
+            try? fm.removeItem(at: dest)
+            throw ContainerError.importFailed("The copied app has no readable bundle identifier.")
+        }
+
+        patchGuestExecutableIfPresent(in: info, bundleURL: dest)
+        if info.dataUUID == nil || info.dataUUID?.isEmpty == true {
+            info.dataUUID = UUID().uuidString
+        }
+        info.save()
+        GuestRuntimeStore.shared.reloadFromDisk()
+        return summary(for: info, runningIdentifier: UserDefaults.standard.string(forKey: "selected"))
+    }
+
+    func commitUpgradedBundle(_ preparedApp: URL,
+                              replacing existing: GuestAppInfo,
+                              in work: URL,
+                              store: GuestRuntimeStore) throws -> GuestAppSummary {
+        let fm = FileManager.default
+        let destination = existing.bundleURL
+        let savedMetaURL = destination.appendingPathComponent("LCAppInfo.plist")
+        let savedMetaData = try? Data(contentsOf: savedMetaURL)
 
         let backupURL = work.appendingPathComponent("previous-guest.app", isDirectory: true)
         if fm.fileExists(atPath: destination.path) {
@@ -289,16 +351,16 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         }
         do {
             try fm.moveItem(at: preparedApp, to: destination)
-            if let savedInfoData {
-                try savedInfoData.write(to: savedInfoPlistURL, options: .atomic)
+            if let savedMetaData {
+                try savedMetaData.write(to: savedMetaURL, options: .atomic)
             }
-            guard let refreshedInfo = LCAppInfo(bundlePath: destination.path) else {
+            guard let refreshed = GuestAppInfo(bundlePath: destination.path, isShared: existing.isShared) else {
                 throw ContainerError.importFailed("The refreshed guest bundle could not be read.")
             }
-            refreshedInfo.relativeBundlePath = relativeName
-            refreshedInfo.save()
-            model.apps[existingIdx] = LCAppModel(appInfo: refreshedInfo)
-            return buildSummary(for: refreshedInfo, isRunning: false)
+            patchGuestExecutableIfPresent(in: refreshed, bundleURL: destination)
+            refreshed.save()
+            store.reloadFromDisk()
+            return summary(for: refreshed, runningIdentifier: UserDefaults.standard.string(forKey: "selected"))
         } catch {
             try? fm.removeItem(at: destination)
             if fm.fileExists(atPath: backupURL.path) {
@@ -308,137 +370,71 @@ final class ContainerRuntimeService: ContainerRuntimePort {
         }
     }
 
-    private func register(appBundle: URL) throws -> GuestAppSummary {
+    func patchGuestExecutableIfPresent(in info: GuestAppInfo, bundleURL: URL) {
+        guard let execName = info.executableName(), !execName.isEmpty else { return }
+        let execPath = bundleURL.appendingPathComponent(execName).path
+        _ = execPath.withCString { klyx_macho_patch_file_to_dylib($0) }
+    }
+
+    func uniqueDestination(for appFolderName: String, in directory: URL) -> URL {
         let fm = FileManager.default
-        let root = LCPath.bundlePath
-        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
-
-        var name = appBundle.lastPathComponent
-        var destination = root.appendingPathComponent(name)
-        var suffix = 2
-        while fm.fileExists(atPath: destination.path) {
-            name = appBundle.deletingPathExtension().lastPathComponent + "-\(suffix).app"
-            destination = root.appendingPathComponent(name)
-            suffix += 1
+        let candidate = directory.appendingPathComponent(appFolderName, isDirectory: true)
+        if !fm.fileExists(atPath: candidate.path) { return candidate }
+        let stem = URL(fileURLWithPath: appFolderName).deletingPathExtension().lastPathComponent
+        for index in 2...999 {
+            let next = directory.appendingPathComponent("\(stem)-\(index).app", isDirectory: true)
+            if !fm.fileExists(atPath: next.path) { return next }
         }
-        do {
-            try fm.moveItem(at: appBundle, to: destination)
-        } catch {
-            throw ContainerError.importFailed(error.localizedDescription)
-        }
-
-        guard let info = LCAppInfo(bundlePath: destination.path) else {
-            try? fm.removeItem(at: destination)
-            throw ContainerError.importFailed("The copied app could not be read.")
-        }
-        info.relativeBundlePath = name
-        info.isShared = false
-        guard let bundleID = info.bundleIdentifier(), !bundleID.isEmpty else {
-            try? fm.removeItem(at: destination)
-            throw ContainerError.importFailed("The copied app has no bundle identifier.")
-        }
-        DataManager.shared.model.apps.append(LCAppModel(appInfo: info))
-        return buildSummary(for: info, isRunning: false)
+        return directory.appendingPathComponent("\(stem)-\(UUID().uuidString.prefix(6)).app", isDirectory: true)
     }
 
-    // MARK: - Tweaks
-
-    func setTweaksEnabled(_ enabled: Bool, for guest: String) {
-        let apps = DataManager.shared.model.apps.filter {
-            $0.appInfo.relativeBundlePath == guest || $0.appInfo.bundleIdentifier() == guest
+    func findGuest(id: String, in store: GuestRuntimeStore) -> GuestAppInfo? {
+        if store.allApps.isEmpty {
+            store.reloadFromDisk()
         }
-        for app in apps {
-            app.appInfo.dontLoadTweakLoader = !enabled
-            app.appInfo.dontInjectTweakLoader = !enabled
-            app.appInfo.save()
-        }
-        if enabled {
-            crashGuard.clearCrashLoop(for: guest)
+        return store.allApps.first {
+            $0.relativeBundlePath == id || $0.bundleIdentifier() == id
         }
     }
 
-    func setIndividualTweakEnabled(_ enabled: Bool, tweakName: String, for guest: String) {
-        guard let app = DataManager.shared.model.apps.first(where: {
-            $0.appInfo.relativeBundlePath == guest || $0.appInfo.bundleIdentifier() == guest
-        }), let folderURL = Self.tweakFolderURL(for: app.appInfo) else {
-            return
+    func summary(for info: GuestAppInfo, runningIdentifier: String?) -> GuestAppSummary {
+        let rel = info.relativeBundlePath
+        let bundleID = info.bundleIdentifier() ?? ""
+        let identifier = !rel.isEmpty ? rel : bundleID
+        let crashRecord = crashGuard.record(for: identifier) ?? crashGuard.record(for: bundleID)
+        return GuestAppSummary(
+            id: identifier,
+            bundleID: bundleID,
+            displayName: info.displayName() ?? bundleID,
+            version: info.version() ?? "",
+            isRunning: runningIdentifier == rel || runningIdentifier == bundleID,
+            tweaksEnabled: !info.dontLoadTweakLoader && !info.dontInjectTweakLoader,
+            configuredTweaks: configuredTweakNames(for: info),
+            tweakSafeModeEnabled: crashRecord?.tweakSafeModeEnabled ?? false,
+            consecutiveRapidCrashCount: crashRecord?.consecutiveRapidCrashCount ?? 0
+        )
+    }
+
+    func configuredTweakNames(for info: GuestAppInfo) -> [String] {
+        guard let folder = info.tweakFolder, !folder.isEmpty else { return [] }
+        let root = info.isShared ? GuestContainerPaths.sharedTweakPath : GuestContainerPaths.tweakPath
+        let dir = root.appendingPathComponent(folder, isDirectory: true)
+        guard let items = try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
         }
-        let fm = FileManager.default
-        let baseName = tweakName.hasSuffix(".disabled")
-            ? String(tweakName.dropLast(".disabled".count))
-            : tweakName
-        let enabledURL = folderURL.appendingPathComponent(baseName)
-        let disabledURL = folderURL.appendingPathComponent(baseName + ".disabled")
-        if enabled {
-            if fm.fileExists(atPath: disabledURL.path), !fm.fileExists(atPath: enabledURL.path) {
-                try? fm.moveItem(at: disabledURL, to: enabledURL)
+        return items
+            .map(\.lastPathComponent)
+            .filter { name in
+                let lower = name.lowercased()
+                return lower.hasSuffix(".dylib")
+                    || lower.hasSuffix(".deb")
+                    || lower.hasSuffix(".dylib.disabled")
+                    || lower.hasSuffix(".deb.disabled")
             }
-        } else {
-            if fm.fileExists(atPath: enabledURL.path), !fm.fileExists(atPath: disabledURL.path) {
-                try? fm.moveItem(at: enabledURL, to: disabledURL)
-            }
-        }
-    }
-
-    private static func tweakFolderURL(for info: LCAppInfo) -> URL? {
-        guard let folderName = info.tweakFolder, !folderName.isEmpty else { return nil }
-        let root = info.isShared ? LCPath.lcGroupTweakPath : LCPath.tweakPath
-        return root.appendingPathComponent(folderName, isDirectory: true)
-    }
-
-    private static func discoverConfiguredTweaks(for info: LCAppInfo) -> [String] {
-        let fm = FileManager.default
-        var names: [String] = []
-
-        if let folderURL = tweakFolderURL(for: info),
-           let items = try? fm.contentsOfDirectory(atPath: folderURL.path) {
-            for item in items.sorted() {
-                let lower = item.lowercased()
-                if lower.hasSuffix(".dylib") || lower.hasSuffix(".deb")
-                    || lower.hasSuffix(".dylib.disabled") || lower.hasSuffix(".deb.disabled") {
-                    names.append(item)
-                }
-            }
-        }
-
-        if let bundlePath = info.bundlePath() {
-            let frameworksDir = URL(fileURLWithPath: bundlePath).appendingPathComponent("Frameworks", isDirectory: true)
-            if let fwItems = try? fm.contentsOfDirectory(atPath: frameworksDir.path) {
-                for item in fwItems.sorted() where item.lowercased().hasSuffix(".dylib") {
-                    if !names.contains(item) {
-                        names.append(item)
-                    }
-                }
-            }
-        }
-        return names
-    }
-
-    private static func hasActiveTweaks(for info: LCAppInfo) -> Bool {
-        let configured = discoverConfiguredTweaks(for: info)
-        if configured.contains(where: { !$0.lowercased().hasSuffix(".disabled") }) {
-            return true
-        }
-        // Global Tweaks folder can also hold active .dylibs loaded by TweakLoader.
-        let globalRoot = info.isShared ? LCPath.lcGroupTweakPath : LCPath.tweakPath
-        let globalItems = (try? FileManager.default.contentsOfDirectory(atPath: globalRoot.path)) ?? []
-        return globalItems.contains { item in
-            let lower = item.lowercased()
-            return lower != "tweakloader.dylib" && (lower.hasSuffix(".dylib") || lower.hasSuffix(".deb"))
-        }
-    }
-}
-
-enum ContainerError: LocalizedError {
-    case guestNotFound(String)
-    case importFailed(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .guestNotFound(let id):
-            return "No guest app matches \(id). It may have been removed since this list was built."
-        case .importFailed(let reason):
-            return "Could not copy that IPA into the inbox: \(reason)"
-        }
+            .sorted()
     }
 }

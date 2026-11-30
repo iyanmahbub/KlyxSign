@@ -1,3 +1,0 @@
-/* Localized versions of Info.plist keys */
-"CFBundleName" = "KlyxSign";
-"NSLocalNetworkUsageDescription" = "KlyxSign, imzalı uygulamaları yüklemek ve Geliştirici Modu'nda eşleştirmek için bu iPhone'da küçük bir sunucu çalıştırır.";
