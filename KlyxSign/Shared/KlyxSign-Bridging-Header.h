@@ -42,7 +42,8 @@
 // Reached through HEADER_SEARCH_PATHS ("$(SRCROOT)/Engines/KlyxCoreC/include").
 #include "sayo.h"
 
-// Pairing ABI: Rust on iphoneos, unavailable stubs on iphonesimulator.
+// Pairing ABI: implemented in Swift (Services/DeviceTransport) on every SDK;
+// the bridge reports itself unavailable in the simulator.
 #include "sayoidev.h"
 
 // ---- Engines/KlyxSandbox: runtime -------------------------------------------

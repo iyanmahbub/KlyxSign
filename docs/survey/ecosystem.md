@@ -52,13 +52,13 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | Project | Verdict | Notes |
 |---|---|---|
 | [altstoreio/AltStore](https://github.com/altstoreio/AltStore) | present | The original: personal-certificate sideloading + periodic background refresh. KlyxSign's `BackgroundRenewalService` + `CertificatePort.refresh()` are the refresh story. |
-| [SideStore/SideStore](https://github.com/SideStore/SideStore) | present | Compare its paired install and refresh operations. KlyxSign’s PR #5 baseline linked stubs; this branch links Rust on iphoneos. Neither upstream behavior nor that link proves a physical install. |
+| [SideStore/SideStore](https://github.com/SideStore/SideStore) | present | Compare its paired install and refresh operations. KlyxSign's PR #5 baseline linked stubs; the current tree compiles a first-party Swift transport into every device build. Neither upstream behavior nor a linked transport proves a physical install. |
 | [NexSideloading/NexStore](https://github.com/NexSideloading/NexStore) | present | Feather-style store ("install and manage applications in a single app"). |
 | [Lolendor/LBox](https://github.com/Lolendor/LBox) | present | Repository manager + downloader with LiveContainer integration. `RepositoryCatalogPort.apps(from:)` + the container bridge cover this. |
 | [barismd/BariStore](https://github.com/barismd/BariStore) | present | Install/refresh/update sideloaded apps with a free Apple ID. |
 | [Sami-Wali/ryP0](https://github.com/Sami-Wali/ryP0) | present | Discover, download, and auto-update supported iOS apps. `RepositoryCatalogPort.checkForUpdates()` + `UpdateReport` are the update half. |
 | [lmsld/ipa-catalog](https://github.com/lmsld/ipa-catalog) | out of scope | Self-hosted *web* app publishing AltStore-compatible JSON. Useful as a source, not as app code. |
-| [FrizzleM/SideInstaller](https://github.com/FrizzleM/SideInstaller), [NexSideloading/NexSideloader](https://github.com/NexSideloading/NexSideloader), [mirazbakis/AltLoad](https://github.com/mirazbakis/AltLoad) | present | Bootstrap installers ("install SideStore/LiveContainer from your iPhone"). KlyxSign's analogous tunnel route is not operational in the default build because the Rust static library is not linked. |
+| [FrizzleM/SideInstaller](https://github.com/FrizzleM/SideInstaller), [NexSideloading/NexSideloader](https://github.com/NexSideloading/NexSideloader), [mirazbakis/AltLoad](https://github.com/mirazbakis/AltLoad) | present | Bootstrap installers ("install SideStore/LiveContainer from your iPhone"). KlyxSign's analogous tunnel route is compiled into every device build; whether it installs depends on the pairing record, LocalDevVPN and the device. |
 | [username252510/Purple-Installer](https://github.com/username252510/Purple-Installer) | out of scope | A *web* tool that signs+installs Feather/Ksign with a certificate. The in-app flow supersedes it. |
 
 ## Guest execution and injection
@@ -87,7 +87,7 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | [doronz88/pymobiledevice3](https://github.com/doronz88/pymobiledevice3) | out of scope | Python device tooling. Reference for protocol behaviour; wrong runtime for an iOS app. |
 | [ios-control/ios-deploy](https://github.com/ios-control/ios-deploy) | out of scope | macOS command-line install/debug (pre-iOS 17). |
 | [NyaMisty/AltServer-Linux](https://github.com/NyaMisty/AltServer-Linux) | out of scope | AltServer CLI for Linux hosts. |
-| [StikDebug-related `idevice`](https://github.com/jkcoxson/idevice) (via StikPair README) | present | The Rust FFI the tunnel pairing uses; KlyxSign's `KlyxIdev` vendoring is the same family (`Engines/README.md`). |
+| [StikDebug-related `idevice`](https://github.com/jkcoxson/idevice) (via StikPair README) | reference | Protocol reference for tunnel pairing. KlyxSign does not vendor or link it: the transport is first-party Swift in `KlyxSign/Services/DeviceTransport`. |
 
 ## Signing engines and binary tools
 
@@ -98,7 +98,7 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | [DanTheMan827/ios-app-signer](https://github.com/DanTheMan827/ios-app-signer) | out of scope | macOS GUI re-signer (ipa/deb/app/xcarchive). The on-device flow supersedes it for this app. |
 | [xtool-org/xtool](https://github.com/xtool-org/xtool) | out of scope | Cross-platform Xcode replacement (build/deploy from Linux/Windows/macOS). A build tool, not an app feature. |
 | [indygreg/apple-platform-rs](https://github.com/indygreg/apple-platform-rs) | out of scope | Rust crates for Apple platforms. Library material for other tools. |
-| [murk-sus/SayoSign](https://github.com/murk-sus/SayoSign) | vendored | KlyxSign's second engine family, in full: `Engines/KlyxCoreC` (C signing core), `KlyxHook` (tweak hooking), `KlyxSignerUI` (signer UI), `KlyxIdev` (pairing crate). Pinned in `Engines/README.md`. |
+| [murk-sus/SayoSign](https://github.com/murk-sus/SayoSign) | vendored | KlyxSign's second engine family, in part: `Engines/KlyxCoreC` (C signing core), `KlyxHook` (tweak hooking), `Engines/KlyxSignerUI` (signer UI). Its pairing crate is not vendored: `sayoidev.h` is implemented in Swift instead. Pinned in `Engines/README.md`. |
 
 ## IPA tooling
 

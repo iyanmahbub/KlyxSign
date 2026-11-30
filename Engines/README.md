@@ -14,7 +14,8 @@ KlyxSign's own code lives outside this directory — keep integration code in `K
 adapters in `KlyxSign/Services/`, and the two shims where they already are:
 `KlyxSign/Services/KlyxSignerShim.h` (the `ZSigner` API, implemented in
 `KlyxSign/Services/KlyxSignerShim.m` on top of KlyxCoreC) and
-`KlyxSign/Services/SayoIdevStubs.c` (the simulator-only unavailable transport). Neither lives under
+`KlyxSign/Services/DeviceTransport/` (the pairing tunnel and the `sayo_idev_*` C ABI
+that `KlyxSignerUI/Sources/sayoidev.h` declares, implemented in Swift). Neither lives under
 `Engines/`: a shim is KlyxSign code and must survive `git checkout -- Engines`.
 
 ## What is here
@@ -28,7 +29,6 @@ adapters in `KlyxSign/Services/`, and the two shims where they already are:
 | `KlyxCoreC/` | [murk-sus/SayoSign](https://github.com/murk-sus/SayoSign) | `core/` | Pure-C code-signing core: Mach-O and CMS signature creation, PKCS#12, X.509, DER, zip/deb archives (`sayo_sign_app` / `sayo_sign_ipa`) — **the one signing engine the binary actually links** |
 | `KlyxHook/` | same | `hook/` | `SayoHook.c` — the tweak-hooking engine, built by `project.yml` into `KlyxSubstrate.framework` (embedded, never linked: it exports `MSHookFunction` & friends for the *guest* process) |
 | `KlyxSignerUI/` | same | `app/` | Swift/SwiftUI signer UI: `Sources/`, `Resources/`, `UITests/` |
-| `KlyxIdev/` | same | `rust/sayoidev/` | Rust crate for on-device pairing/installs (`sayo_idev_*`). Static Rust library required for iphoneos; only simulator links unavailable stubs |
 
 Inside `KlyxSandbox/` the notable subtrees are `LiveContainer/` (the C/ObjC engine core),
 `LiveContainerSwiftUI/` (the SwiftUI shell), `LiveProcess/`, `SideStoreSupport/`,
@@ -57,7 +57,9 @@ git clone --depth 1 --recurse-submodules --shallow-submodules \
 git clone --depth 1 https://github.com/murk-sus/SayoSign /tmp/sayo_src
 
 # LiveContainer repo root -> KlyxSandbox (screenshots/ omitted, .gitmodules removed)
-# sayo core/ -> KlyxCoreC, hook/ -> KlyxHook, app/ -> KlyxSignerUI, rust/sayoidev/ -> KlyxIdev
+# sayo core/ -> KlyxCoreC, hook/ -> KlyxHook, app/ -> KlyxSignerUI
+# (its rust/sayoidev transport is NOT vendored: KlyxSign/Services/DeviceTransport
+#  implements the same sayoidev.h ABI in Swift)
 ```
 
 ### Deliberate differences from a plain copy
@@ -118,7 +120,7 @@ running `klyx-prepare.sh` must reproduce the committed tree byte for byte. CI en
 The engines are **copyleft**, and their licenses differ:
 
 - `KlyxSandbox` — **AGPL-3.0** (see `KlyxSandbox/LICENSE`; `litehook/` is MIT).
-- `KlyxCoreC`, `KlyxHook`, `KlyxSignerUI`, `KlyxIdev` — **GPL-3.0** (see each `LICENSE`).
+- `KlyxCoreC`, `KlyxHook`, `KlyxSignerUI` — **GPL-3.0** (see each `LICENSE`).
 
 Consequences that affect KlyxSign as a whole:
 
@@ -182,7 +184,7 @@ These are the app's own limits rather than the engines'. They used to sit in the
 README's "Known limits" section; they live here because this page is the one the
 other docs link to for the full list.
 
-- **Device transport build:** install rustup, run `make prepare-device` before a device build, then prepare and generate the Xcode project normally. `rust-toolchain.toml` selects the compiler and target; the wrapper's `Cargo.lock` belongs to this build. A pre-build phase compiles offline and the app links the archive from its target temp directory. Missing dependencies fail the device build; simulator uses only the unavailable ABI. The transport does not perform Apple ID sign-in. CI/release check the live device linker map.
+- **Device transport build:** there is nothing to prepare. `KlyxSign/Services/DeviceTransport` is Swift compiled into the app target, so prepare and generate the Xcode project and build for iphoneos as usual. The same code is compiled for the simulator, where the bridge reports that pairing is unavailable instead of linking a separate stub. The transport does not perform Apple ID sign-in. CI/release check the live device linker map for the `sayo_idev_*` symbols.
 - **Profile selection:** imported cert/profile pairs and Apple-requested profiles feed routed IPA signing. Do not assume the sandbox shim or vendor UI has identical safety checks. The single-profile API cannot represent independent extension profiles.
 - **Evidence:** [audit and run register](../docs/audit/source-feature-map.md). The PR #5 merge CI failed strict lint before Xcode. A device package and physical workflow must be verified separately.
 - **`SafeModeGuard` cannot see a guest crash.** It catches a failed hand-off, not a

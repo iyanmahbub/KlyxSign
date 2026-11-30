@@ -13,7 +13,7 @@
 | [Odysseus](https://github.com/mirazbakis/Odysseus) | Feather-derived signing-pipeline differences and app management | **Pinned.** Compare delta only; not an independent signing engine. |
 | [FreeSign](https://github.com/FrizzleM/FreeSign) | Feather-derived workflow, permission/removal semantics | **Pinned.** Lineage comparison, not a second correctness oracle. |
 | [NexStore](https://github.com/NexSideloading/NexStore) | Source models, store presentation and signing UX | **Pinned.** Model/UI reference; avoid duplicating catalog or signing engines. |
-| [SayoSign](https://github.com/murk-sus/SayoSign) | Current signing API, C/Rust boundaries, signing operation and build contract | **Pinned and current engine family.** Audit the checked-in pin and local deltas; do not silently replace it. |
+| [SayoSign](https://github.com/murk-sus/SayoSign) | Current signing API, C API boundaries, signing operation and build contract | **Pinned and current engine family.** Audit the checked-in pin and local deltas; do not silently replace it. |
 | [zsign](https://github.com/zhlynn/zsign) | Bundle traversal, Mach-O signing and external output comparisons | **Pinned, comparison only.** KlyxSign's routed host path uses SayoSign/KlyxCoreC; vendored ZSign is not automatically an active route. |
 | [SignTools](https://github.com/SignTools/SignTools) | Signing-workflow separation, profile/identity data modeling | **Pinned.** Server credential layout is not an iOS storage design. |
 | BatSign, ForgeSign, Wax, Ksign, RyukSign, MySignReincarnated, VexSign, FlareStore, EnSign and SignOs | Alternative signer UI, source/download integration, identity options, cloning or scheduling claims | **Leads.** Resolve the intended canonical repository and inspect its current tree/license before attributing features. Names/forks are ambiguous; no capability is accepted from marketing copy alone. |
@@ -54,7 +54,8 @@
 
 | Reference | Investigate for | KlyxSign relationship / evidence |
 |---|---|---|
-| [KlyxIdev / idevice](https://github.com/jkcoxson/idevice) | Pairing record, RemoteXPC/RSD, service handshake, AFC and installation proxy implementation | **Pinned and current Rust transport.** Validate default target linkage, file-memory limits and live hardware behavior. |
+| KlyxSign `Services/DeviceTransport` (Swift) | Pairing record, tunnel framing, service handshake, AFC and installation proxy implementation | **Current transport, first-party.** `sayoidev.h` is the only ABI; the Swift bridge defines all six symbols on every SDK and reports itself unavailable in the simulator. Validate live hardware behavior; nothing here proves an install. |
+| [jkcoxson/idevice](https://github.com/jkcoxson/idevice) | Protocol shapes for the pairing record, service handshake, AFC and installation proxy | **Reference only.** No crate is vendored, linked or distributed. |
 | [libimobiledevice](https://github.com/libimobiledevice/libimobiledevice) / [ideviceinstaller](https://github.com/libimobiledevice/ideviceinstaller) | Protocol and installation-proxy contracts; progress/state semantics | **Pinned reference.** Desktop C/CLI tooling is not automatically an iOS app dependency. |
 | [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) | Protocol behavior and progress test oracle | **Pinned reference.** Python runtime is not for inclusion. |
 | [go-ios](https://github.com/danielpaulus/go-ios) | Upload vs install phases and service prerequisites | **Pinned reference.** Go runtime is not for inclusion. |
@@ -136,7 +137,7 @@ Targets: per-bundle profile selection; entitlement diff/validation; framework/ex
 | Apple WidgetKit, AppIntents, ActivityKit, UserNotifications, BackgroundTasks | Status widgets, shortcuts, progress activities, notifications and scheduling | Display/invoke a durable, redacted KlyxSign task model; never treat a widget/activity as task authority. |
 | Apple Security / Keychain / URLSession | Secret storage, key/cert handling, network download cancellation and data protection | Credential and transport design must be reviewed against platform APIs and deployment targets. |
 | KlyxSign `ArchiveSafetyValidator`, `SourceURLPolicy`, `BackupCrypto`, logging and temporary-file services | Archive/resource limits, network policy, backup integrity and privacy | **Existing.** Security controls are separate and need independent negative tests. |
-| KlyxSign GitHub Actions, Architecture Checker, XCTest, KlyxIdev Rust crate | XcodeGen, Swift/Rust builds, static link proof, tests, packaging and regression gates | **Existing.** Preserve distinct host ABI, device linker/package, simulator, external signature verification and physical acceptance evidence. |
+| KlyxSign GitHub Actions, Architecture Checker, XCTest, device link-map gate | XcodeGen, Swift build, live-symbol proof, tests, packaging and regression gates | **Existing.** Preserve distinct host ABI (`Tools/test-transport-abi.py`), device linker/package, simulator, external signature verification and physical acceptance evidence. |
 | Feather, AltStore, SideStore CI | Build/test organization and integration boundaries | Comparison only; upstream green CI does not validate KlyxSign. |
 
 Cross-cutting targets: Keychain failure and migration; URL validation/redirect policy; archive limits and path handling; secret/log redaction; temporary-file cleanup; resource limits; dependency and license inventory; recovery; accessibility, dark/light appearance and privacy-conscious UI; build reproducibility; unit/integration tests; physical-device acceptance. See audit areas N–P and [security notes](../security.md).
@@ -150,7 +151,7 @@ Cross-cutting targets: Keychain failure and migration; URL validation/redirect p
 | Signing engine and entitlements | SayoSign/KlyxCoreC, AltSign | Feather, KorSign, zsign | Selected profile used end-to-end; reject unauthorized entitlement changes; **C** |
 | IPA inspection and compatibility | KlyxSign ProfileLens/RoutedArchive, IPALens | AppInspect, Feather, ipatool | Malformed archive, multiple payloads, architecture/nested code diagnostics; **B** |
 | Archive safety and output verification | KlyxSign archive/signer path | Apple Security, IPALens, zsign | Limits, path traversal, integrity, signed app/framework output and tamper rejection; **B/C/O** |
-| Pairing and device transport | KlyxIdev | SideStore, idevicekit, libimobiledevice, StikDebug | Valid pairing, reachability, cancellation and package/link proof; **D** |
+| Pairing and device transport | KlyxSign/Services/DeviceTransport | SideStore, idevicekit, libimobiledevice, StikDebug | Valid pairing, reachability, cancellation and package/link proof; **D** |
 | Installation and reconciliation | KlyxSign install adapter, SideStore | AltStore, ideviceinstaller, go-ios, pymobiledevice3 | Actual ID/version on intended device, progress, unknown outcome recovery; **D** |
 | Guest runtime and recovery | LiveContainer | SideStore, EscapeOS | Import/launch/reopen, safe-mode recovery and state integrity; **E** |
 | Cloning and multiple guest instances | LiveContainer | SideStore, Feather | Two instances remain isolated through update/delete; **L** |
@@ -162,11 +163,11 @@ Cross-cutting targets: Keychain failure and migration; URL validation/redirect p
 | App modification/tweak compatibility | SayoSign, Feather, LiveContainer | KorSign, AltSign, zsign, SayoHook (verify) | Unmodified baseline first, per-target entitlement/profile compatibility, reversibility; **C/K** |
 | Widgets, shortcuts, notifications and activities | Apple WidgetKit/AppIntents/ActivityKit/Notifications | AltStore, KlyxSign | Redacted task read model and stale/permission behavior; **N** |
 | Security/privacy | Apple Security, KlyxSign safety services | SideStore, Feather, BariStore | Secret lifecycle, untrusted inputs, redaction, cleanup and explicit trust limits; **O** |
-| Build, architecture and regressions | KlyxSign CI/Architecture Checker/KlyxIdev | Feather, AltStore, SideStore CI | Build, link, package, tests and physical device are separate gates; **P** |
+| Build, architecture and regressions | KlyxSign CI/Architecture Checker/device link-map gate | Feather, AltStore, SideStore CI | Build, link, package, tests and physical device are separate gates; **P** |
 
 ## 12. Recommended investigation sequence
 
-1. **Transport and actual install:** KlyxIdev, SideStore and device-protocol references; prove the normal device target links the Rust implementation, then run a provisioned-phone install/reconcile/launch test.
+1. **Transport and actual install:** the Swift transport in `KlyxSign/Services/DeviceTransport`, SideStore and device-protocol references; prove the device target's linker map carries the six `sayo_idev_*` symbols, then run a provisioned-phone install/reconcile/launch test.
 2. **Identity/profile selection and signing:** AltSign, Feather, SayoSign and AltStore; validate real profile/identity matching, nested target limitations and signed output.
 3. **IPA safety and compatibility:** IPALens/AppInspect and KlyxSign archive tests; test malformed, oversized, nested and unsupported inputs.
 4. **Credential lifecycle:** AltStore, SideStore and Apple Security; establish transactional migration, failure behavior and recovery.

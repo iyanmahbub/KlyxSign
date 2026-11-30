@@ -23,9 +23,12 @@
 #     *guest* process; linking it into KlyxSign would interpose our own symbols.
 #     Same posture as upstream SayoSign's CydiaSubstrate target.
 #
-#   * Device builds link the Rust staticlib built from Engines/KlyxIdev. Fetch
-#     the locked dependencies once with `make prepare-device`. The Xcode phase
-#     itself is offline. Only simulator builds use SayoIdevStubs.c.
+#   * The device pairing transport is first-party Swift: KlyxSign/Services/
+#     DeviceTransport implements the pairing tunnel (Network.framework), the
+#     lockdown/AFC/installation-proxy protocols and the `sayo_idev_*` C ABI that
+#     Engines/KlyxSignerUI/Sources/sayoidev.h declares. There is no prebuilt
+#     library to fetch, no separate build phase and no simulator-only stub: the
+#     bridge itself reports "unavailable in the iOS Simulator".
 # =============================================================================
 
 name: KlyxSign
@@ -297,12 +300,6 @@ targets:
       - path: Config/Info.plist
         buildPhase: none
 
-    preBuildScripts:
-      - name: Build device pairing transport
-        path: Tools/build-idev.sh
-        # Always ask Cargo; its own dependency graph handles incremental builds.
-        basedOnDependencyAnalysis: false
-
     # -------------------------------------------------------------------------
     #  Build settings
     # -------------------------------------------------------------------------
@@ -342,7 +339,9 @@ targets:
           - "$(SRCROOT)/Engines/KlyxSandbox/ZSign"
           - "$(SRCROOT)/Engines/KlyxSandbox/litehook/src"
           - "$(SRCROOT)/Engines/KlyxSandbox/litehook/external/include"
-          # sayoidev.h is shared by both backend implementations.
+          # sayoidev.h declares the pairing ABI; KlyxSign/Services/DeviceTransport/
+          # SayoIdevCBridge.swift defines it, so the vendored caller compiles
+          # unchanged against a first-party implementation.
           - "$(SRCROOT)/Engines/KlyxSignerUI/Sources"
           - "$(SRCROOT)/KlyxSign/Services"
           - "$(SRCROOT)/KlyxSign/Shared"
@@ -355,15 +354,12 @@ targets:
         #   Network      LocalTransferService (Network.framework)
         #   BackgroundTasks, UniformTypeIdentifiers -> auto-linked by Swift, but
         #   listed for clarity and for the ObjC side.
-        # The staticlib is linked into the executable, never copied into Resources.
-        "KLYX_TRANSPORT_LDFLAGS[sdk=iphoneos*]": "-lsayoidev"
-        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": '$(inherited) "$(TARGET_TEMP_DIR)/idev/aarch64-apple-ios/release"'
+        # The pairing transport is Swift compiled into this target, so there is no
+        # archive to link and no library search path. The linker map stays: CI
+        # proves the `sayo_idev_*` symbols are live in the arm64 executable.
         "LD_GENERATE_MAP_FILE[sdk=iphoneos*]": "YES"
         "LD_MAP_FILE_PATH[sdk=iphoneos*]": "$(TARGET_TEMP_DIR)/KlyxSign-LinkMap-$(CURRENT_ARCH).txt"
-        # Cargo reads its previously fetched sources from CARGO_HOME.
-        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
         OTHER_LDFLAGS:
-          - "$(KLYX_TRANSPORT_LDFLAGS)"
           - "-lz"
           - "-lcompression"
           - "-lobjc"

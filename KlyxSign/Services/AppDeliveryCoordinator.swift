@@ -7,7 +7,7 @@
 //
 //  In `automatic` mode the coordinator checks the pairing record and the
 //  LocalDevVPN tunnel (both exposed by `DeviceInstallPort`). When they are
-//  ready it installs directly over the Rust pairing tunnel. When the tunnel is
+//  ready it installs directly over the pairing tunnel. When the tunnel is
 //  unavailable or fails its pre-flight handshake, it falls back to the
 //  loopback OTA server, which serves a generated manifest.plist and the signed
 //  .ipa with RFC 7233 Range support, and opens the itms-services:// install

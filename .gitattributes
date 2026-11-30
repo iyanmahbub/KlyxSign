@@ -5,7 +5,6 @@ Engines/KlyxSandbox/** linguist-vendored
 Engines/KlyxCoreC/** linguist-vendored
 Engines/KlyxHook/** linguist-vendored
 Engines/KlyxSignerUI/** linguist-vendored
-Engines/KlyxIdev/** linguist-vendored
 
 # Vendored trees are copied verbatim from upstream; do not let git rewrite their bytes.
 Engines/** -text

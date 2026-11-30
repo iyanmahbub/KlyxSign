@@ -100,7 +100,7 @@ Import an IPA with **Containers → +** or open it from Files. The sheet identif
 - **Repository browsing** with real newer-version detection, not just a version string
 - **Remote IPA downloads** — HTTP(S)-only links without embedded credentials; checks final redirect, a 2 GiB size ceiling and ZIP signature before adding the file to Inbox
 - **Device setup & pairing** — on compatible iOS 27+ devices, KlyxSign probes LocalDevVPN's `10.7.0.1:49152` endpoint, starts Apple's on-device pairing flow, and stores the resulting record with complete file protection. Developer Mode can only be enabled by you in iOS Settings; tunnel reachability is not proof of pairing or installation.
-- **Device transport** — device builds require the Rust library; pairing, reachability and actual delivery still require a compatible phone
+- **Device transport** — a first-party Swift implementation of the pairing tunnel (Network.framework, Security.framework); pairing, reachability and actual delivery still require a compatible phone
 
 ### 📺 Live Activities
 
@@ -205,7 +205,7 @@ For certificate interoperability, if an external source offers a user-facing exp
 
 ### 🔌 Pairing-tunnel install (requires a compatible device)
 
-The iPhone target builds the locked Rust transport; only the simulator uses unavailable stubs. A linked transport is **not** proof of a valid pairing record, reachable device, compatible signed IPA, install or launch. See the [device-validation checklist](docs/device-validation.md) and [pinned upstream ledger](docs/audit/upstreams.md) before treating any route as validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are not a fallback for profiles requiring paired installation.
+The iPhone target compiles the pairing transport from `KlyxSign/Services/DeviceTransport` (Swift, no external library); the same bridge reports itself unavailable in the simulator. A linked transport is **not** proof of a valid pairing record, reachable device, compatible signed IPA, install or launch. See the [device-validation checklist](docs/device-validation.md) and [pinned upstream ledger](docs/audit/upstreams.md) before treating any route as validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are not a fallback for profiles requiring paired installation.
 
 ### 🧰 The classic route
 
@@ -228,7 +228,7 @@ A signed copy is never shipped on purpose: it would be tied to someone else's ce
 
 - **iOS 16.0+** — Live Activities 16.1+, on-device pairing 27+
 - **An identity** — a `.p12` or an Apple ID
-- **macOS + Xcode 26.3, XcodeGen and rustup** only if you are building from source
+- **macOS + Xcode 26.3 and XcodeGen** only if you are building from source
 
 ---
 
@@ -239,7 +239,6 @@ git clone https://github.com/raynmahbub/KlyxSign.git
 cd KlyxSign
 
 ./Tools/klyx-prepare.sh      # deterministic patch + asset pipeline (idempotent)
-make prepare-device          # rustup on PATH; fetch locked iPhone Rust dependencies
 xcodegen generate            # brew install xcodegen
 
 xcodebuild -project KlyxSign.xcodeproj -scheme KlyxSign \

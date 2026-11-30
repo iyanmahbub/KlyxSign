@@ -17,7 +17,8 @@ private struct NativePairingBackend: PairingBackend {
         #if targetEnvironment(simulator)
         return false
         #else
-        // The iphoneos target cannot link without the Rust implementation.
+        // The Swift transport (Services/DeviceTransport) is linked into every
+        // device build; only the simulator reports itself unavailable.
         return true
         #endif
     }
