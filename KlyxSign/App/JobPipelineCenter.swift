@@ -82,6 +82,9 @@ final class JobPipelineCenter: ObservableObject, PipelineProgressPort {
             advance(to: .inspect, detail: status.isEmpty ? nil : status)
         case .some(.install):
             advanceInstall(progress: clamped, status: status)
+        case .some(.renewal), .some(.pairing):
+            // Maintenance jobs light the activity indicator but never advance stages.
+            break
         case .none:
             break
         }
