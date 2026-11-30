@@ -32,13 +32,9 @@ struct ContainersView: View {
     @State private var actionError: String?
     @State private var statusNote: String?
 
-    private var guests: [GuestAppSummary] {
-        deps.containers.guests()
-    }
+    private var guests: [GuestAppSummary] { deps.containers.guests() }
 
-    private var flaggedCrashRecords: [TweakCrashGuardRecord] {
-        deps.tweakCrashGuard.flaggedRecords()
-    }
+    private var flaggedCrashRecords: [TweakCrashGuardRecord] { deps.tweakCrashGuard.flaggedRecords() }
 
     @ToolbarContentBuilder
     private var mainToolbar: some ToolbarContent {
@@ -167,9 +163,7 @@ struct ContainersView: View {
 
     // MARK: - Guest Cards List
 
-    private var homeScreenApps: [SignedAppSummary] {
-        deps.library.apps().filter { !$0.isContainerApp }
-    }
+    private var homeScreenApps: [SignedAppSummary] { deps.library.apps().filter { !$0.isContainerApp } }
 
     private var showsGuests: Bool { runtimeFilter != .homeScreen }
     private var showsHomeScreen: Bool { runtimeFilter != .guestRuntime }
@@ -483,11 +477,9 @@ private extension ContainersView {
     private func expiryFraction(for app: SignedAppSummary) -> Double {
         guard let expiresAt = app.expiresAt else { return 1 }
         let now = Date()
-        let total = app.expiresAt.map { expires in
-            max(1, (app.signedAt ?? now.addingTimeInterval(-7 * 24 * 3600)).distance(to: expires))
-        } ?? 1
-        let remaining = max(0, now.distance(to: expiresAt))
-        return min(1, remaining / total)
+        let start = app.signedAt ?? now.addingTimeInterval(-7 * 24 * 3600)
+        let total = max(1, start.distance(to: expiresAt))
+        return min(1, max(0, now.distance(to: expiresAt)) / total)
     }
 
     private func expiryCenter(for app: SignedAppSummary) -> String {
