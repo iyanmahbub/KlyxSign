@@ -77,3 +77,4 @@ char ***_NSGetArgv(void);
 #include "MultitaskSupport/VirtualWindowsHostView.h"
 
 #endif /* KLYX_SIGN_BRIDGING_HEADER_H */
+#include "KlyxDeviceLink.h"
