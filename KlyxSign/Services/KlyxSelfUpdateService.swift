@@ -16,9 +16,9 @@ actor KlyxSelfUpdateService: SelfUpdatePort {
     private let fetchFeed: FeedFetcher
     private let now: () -> Date
 
-    init(fetchFeed: @escaping FeedFetcher = Self.liveFeedFetcher,
+    init(fetchFeed: FeedFetcher? = nil,
          now: @escaping () -> Date = { Date() }) {
-        self.fetchFeed = fetchFeed
+        self.fetchFeed = fetchFeed ?? Self.liveFeedFetcher
         self.now = now
     }
 
