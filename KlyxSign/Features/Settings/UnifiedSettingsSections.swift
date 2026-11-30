@@ -190,13 +190,14 @@ struct SigningRulesView: View {
 
 struct AppearanceSettingsView: View {
     @EnvironmentObject private var deps: DependencyContainer
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var preferences: KlyxAppearancePreferences { deps.appearance.preferences }
 
     var body: some View {
         Form {
             Section {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 150 : 80), spacing: 10)],
                           spacing: 12) {
                     ForEach(KlyxThemes.all) { theme in
                         KlyxThemeSwatch(theme: theme,
@@ -213,7 +214,7 @@ struct AppearanceSettingsView: View {
             }
 
             Section {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 150 : 80), spacing: 10)],
                           spacing: 12) {
                     ForEach(KlyxAccentPreset.allCases) { preset in
                         Button {

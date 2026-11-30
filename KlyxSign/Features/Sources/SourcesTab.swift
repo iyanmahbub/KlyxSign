@@ -35,11 +35,13 @@ struct SourcesTab: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    lanUploaderCard
                     addSourceCard
                     savedCopyBanner
+                    KlyxSectionHeader("Your sources", subtitle: "Manage feeds used by Discover.")
                     sourcesList
                     updateRulesCard
+                    KlyxSectionHeader("Transfer", subtitle: "Receive an IPA from another device on your local network.")
+                    lanUploaderCard
                 }
                 .padding(16)
             }
@@ -63,7 +65,7 @@ struct SourcesTab: View {
                 }
             }
         }
-        .alert("Couldn’t add source",
+        .alert("Sources action failed",
                isPresented: Binding(get: { errorMessage != nil },
                                     set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) { errorMessage = nil }
@@ -272,7 +274,7 @@ struct SourcesTab: View {
                         .foregroundStyle(.secondary)
                     Text("No sources yet")
                         .font(.headline)
-                    Text("Add a repository feed above — it is cached so Discover works offline.")
+                    Text("Add a repository feed above to browse its cached catalog in Discover.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

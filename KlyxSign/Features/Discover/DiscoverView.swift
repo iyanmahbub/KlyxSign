@@ -91,6 +91,8 @@ struct DiscoverView: View {
         }
         .onDisappear {
             searchDebounceTask?.cancel()
+            // Preserve the latest query if the user changes tabs during the debounce.
+            debouncedSearchQuery = searchQuery
         }
         .sheet(item: $selectedEntry) { entry in
             CatalogAppDetailSheet(

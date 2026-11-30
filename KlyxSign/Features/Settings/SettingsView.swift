@@ -30,9 +30,9 @@ struct HostSettingsView: View {
 
     var body: some View {
         Form {
-            if searchIsEmpty || sectionMatches(["signing", "apple", "account", "certificate", "p12", "mobileprovision", "mirror", "anisette", "2fa", "multi"]) {
+            if searchIsEmpty || sectionMatches(["signing & apple account", "signing", "apple", "account", "certificate", "p12", "mobileprovision", "mirror", "anisette", "2fa", "multi", "import", "credentials", "handoff", "enroll", "guest", "engine", "manager", "manage", "export", "delete", "reachability", "endpoint"]) {
                 Section("Signing & Apple Account") {
-                    if searchIsEmpty || rowMatches(["signing", "apple", "account", "enroll", "2fa", "multi"]) {
+                    if searchIsEmpty || signingSectionTitleMatches || rowMatches(["signing", "apple", "account", "enroll", "2fa", "multi"]) {
                         NavigationLink {
                             deps.screens.signingSettingsScreen()
                                 .navigationTitle("Signing & Apple Account")
@@ -40,28 +40,28 @@ struct HostSettingsView: View {
                             Label("Signing & Apple Account", systemImage: "signature")
                         }
                     }
-                    if searchIsEmpty || rowMatches(["import", "p12", "mobileprovision", "credentials", "handoff"]) {
+                    if searchIsEmpty || signingSectionTitleMatches || rowMatches(["import", "p12", "mobileprovision", "credentials", "handoff"]) {
                         NavigationLink {
                             CredentialHandoffView().environmentObject(deps)
                         } label: {
                             Label("Import Existing Signing Credentials", systemImage: "key.horizontal")
                         }
                     }
-                    if searchIsEmpty || rowMatches(["mirror", "guest", "certificate", "engine"]) {
+                    if searchIsEmpty || signingSectionTitleMatches || rowMatches(["mirror", "guest", "certificate", "engine"]) {
                         NavigationLink {
                             CertificateMirrorView()
                         } label: {
                             Label("Guest Certificate Mirror", systemImage: "arrow.triangle.2.circlepath.circle")
                         }
                     }
-                    if searchIsEmpty || rowMatches(["certificate", "manager", "manage", "import", "export", "delete"]) {
+                    if searchIsEmpty || signingSectionTitleMatches || rowMatches(["certificate", "manager", "manage", "import", "export", "delete"]) {
                         NavigationLink {
                             EngineCertificatesView()
                         } label: {
                             Label("Certificate Manager", systemImage: "checkmark.seal")
                         }
                     }
-                    if searchIsEmpty || rowMatches(["anisette", "reachability", "endpoint"]) {
+                    if searchIsEmpty || signingSectionTitleMatches || rowMatches(["anisette", "reachability", "endpoint"]) {
                         NavigationLink {
                             AnisetteSettingsView()
                         } label: {
@@ -76,7 +76,7 @@ struct HostSettingsView: View {
                 }
             }
 
-            if searchIsEmpty || sectionMatches(["ipa", "signing", "rules", "route", "strip", "watch", "extensions", "app groups", "safe mode", "smart", "cleanup"]) {
+            if searchIsEmpty || sectionMatches(["ipa & signing rules", "ipa", "signing", "rules", "route", "strip", "watch", "extensions", "app groups", "safe mode", "smart", "cleanup"]) {
                 Section {
                     NavigationLink {
                         SigningRulesView()
@@ -95,7 +95,7 @@ struct HostSettingsView: View {
                 }
             }
 
-            if searchIsEmpty || sectionMatches(["delivery", "pairing", "lan", "ota", "localdevvpn", "transfer", "originals", "recovery", "tunnel", "transport"]) {
+            if searchIsEmpty || sectionMatches(["delivery, pairing & lan", "delivery", "pairing", "lan", "ota", "localdevvpn", "transfer", "originals", "recovery", "tunnel", "transport"]) {
                 Section("Delivery, Pairing & LAN") {
                     NavigationLink {
                         OnDeviceSetupView()
@@ -143,7 +143,7 @@ struct HostSettingsView: View {
                 }
             }
 
-            if searchIsEmpty || sectionMatches(["appearance", "theme", "accent", "tab", "launch", "game", "streamer", "redact", "live activities", "haptics", "icon"]) {
+            if searchIsEmpty || sectionMatches(["appearance & experience", "appearance", "experience", "theme", "accent", "tab", "launch", "game", "streamer", "redact", "live activities", "haptics", "icon"]) {
                 Section {
                     NavigationLink {
                         AppearanceSettingsView()
@@ -162,7 +162,7 @@ struct HostSettingsView: View {
                 }
             }
 
-            if searchIsEmpty || sectionMatches(["vault", "backup", "restore", "klyxbackup", "storage", "logs", "diagnostics", "siri", "shortcuts", "redact"]) {
+            if searchIsEmpty || sectionMatches(["vault, storage & diagnostics", "vault", "backup", "restore", "klyxbackup", "storage", "logs", "diagnostics", "siri", "shortcuts", "redact"]) {
                 Section("Vault, Storage & Diagnostics") {
                     NavigationLink {
                         VaultBackupView()
@@ -182,7 +182,7 @@ struct HostSettingsView: View {
                 }
             }
 
-            if searchIsEmpty || sectionMatches(["about", "version", "license", "agpl", "github", "rayn", "website", "portal", "feed"]) {
+            if searchIsEmpty || sectionMatches(["about klyxsign", "about", "version", "license", "agpl", "github", "rayn", "website", "portal", "feed"]) {
                 Section("About") {
                     NavigationLink {
                         KlyxAboutView()
@@ -202,9 +202,12 @@ struct HostSettingsView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var signingSectionTitleMatches: Bool {
+        rowMatches(["signing & apple account"])
+    }
+
     private func rowMatches(_ keywords: [String]) -> Bool {
-        let needle = query.lowercased()
-        return keywords.contains { $0.contains(needle) } || keywords.contains { needle.contains($0) }
+        SettingsSearch.matches(query, keywords: keywords)
     }
 
     private func sectionMatches(_ keywords: [String]) -> Bool {
@@ -417,5 +420,14 @@ struct VaultBackupView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+// Search is shared by the section and row filters so whitespace and case never
+// make a visible result disagree with its containing section.
+enum SettingsSearch {
+    static func matches(_ query: String, keywords: [String]) -> Bool {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !needle.isEmpty && keywords.contains { $0.localizedCaseInsensitiveContains(needle) }
     }
 }

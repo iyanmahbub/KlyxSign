@@ -285,7 +285,7 @@ struct ContainersView: View {
     private var homeScreenSection: some View {
         Section {
             if homeScreenApps.isEmpty {
-                Text("Nothing signed yet. Imported IPAs signed for the Home Screen appear here with their 214-day expiry ring.")
+                Text("Nothing signed yet. IPAs signed for the Home Screen appear here with their profile expiry.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
