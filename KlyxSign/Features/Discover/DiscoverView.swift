@@ -18,15 +18,15 @@ import SwiftUI
 
 struct DiscoverView: View {
     @EnvironmentObject private var deps: DependencyContainer
+    @EnvironmentObject private var workspace: KlyxWorkspace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var categorySelection
 
     @State private var selectedCategory: CatalogCategory = .all
     @State private var searchQuery = ""
     @State private var debouncedSearchQuery = ""
     @State private var searchDebounceTask: Task<Void, Never>?
     @State private var selectedEntry: CatalogAppEntry?
-    @State private var showingSourcesSheet = false
-    @State private var showingRawSources = false
-    @State private var newSource = ""
     @State private var isRefreshing = false
     @State private var downloadingOfferingID: String?
     @State private var error: String?
@@ -57,44 +57,29 @@ struct DiscoverView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if showingRawSources {
-                    deps.screens.repositoryScreen()
-                } else {
-                    unifiedCatalogBody
-                }
-            }
-            .navigationTitle("Discover")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(
-                text: $searchQuery,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Search app name, developer, or bundle ID"
-            )
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingRawSources.toggle()
-                    } label: {
-                        Label(
-                            showingRawSources ? "Unified Catalog" : "Source Feeds",
-                            systemImage: showingRawSources ? "square.stack.3d.up" : "list.bullet.rectangle"
-                        )
+            unifiedCatalogBody
+                .navigationTitle("Discover")
+                .navigationBarTitleDisplayMode(.inline)
+                .searchable(
+                    text: $searchQuery,
+                    placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "Search app name, developer, or bundle ID"
+                )
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            workspace.tab = .sources
+                            deps.feedback.selection()
+                        } label: {
+                            Label("Sources", systemImage: "list.bullet.rectangle")
+                        }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showingSourcesSheet = true
-                    } label: {
-                        Label("Sources", systemImage: "link.badge.plus")
+                .task {
+                    if !deps.repository.sources().isEmpty && snapshot.entries.isEmpty {
+                        await refreshCatalog()
                     }
                 }
-            }
-            .task {
-                if !deps.repository.sources().isEmpty && snapshot.entries.isEmpty {
-                    await refreshCatalog()
-                }
-            }
         }
         .onChange(of: searchQuery) { value in
             searchDebounceTask?.cancel()
@@ -118,9 +103,6 @@ struct DiscoverView: View {
                 onDownload: { offering in
                     Task { await downloadAndRoute(entry: entry, offering: offering) }
                 })
-        }
-        .sheet(isPresented: $showingSourcesSheet) {
-            sourcesManagementSheet
         }
         .alert(
             "Discover action failed",
@@ -159,7 +141,14 @@ struct DiscoverView: View {
                 ForEach(CatalogCategory.allCases) { category in
                     let isSelected = selectedCategory == category
                     Button {
-                        selectedCategory = category
+                        deps.feedback.selection()
+                        if reduceMotion {
+                            selectedCategory = category
+                        } else {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                selectedCategory = category
+                            }
+                        }
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: category.systemImage)
@@ -170,12 +159,18 @@ struct DiscoverView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .foregroundStyle(isSelected ? Color.white : Color.primary)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? Color.accentColor : Color.secondary.opacity(0.14))
-                        )
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(Color.accentColor)
+                                    .matchedGeometryEffect(id: "discover.selectedCategory", in: categorySelection)
+                            } else {
+                                Capsule().fill(Color.secondary.opacity(0.14))
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(category.title)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
@@ -191,7 +186,8 @@ struct DiscoverView: View {
                 HStack(spacing: 8) {
                     ForEach(healthList) { source in
                         SourceHealthBadgeChip(source: source) {
-                            showingSourcesSheet = true
+                            workspace.tab = .sources
+                            deps.feedback.selection()
                         }
                     }
                 }
@@ -258,7 +254,10 @@ struct DiscoverView: View {
             } description: {
                 Text("Subscribe to compatible JSON catalog feeds. Duplicate bundle IDs merge automatically into one unified card.")
             } actions: {
-                Button("Add Source") { showingSourcesSheet = true }
+                Button("Add Source") {
+                    workspace.tab = .sources
+                    deps.feedback.selection()
+                }
                     .buttonStyle(.borderedProminent)
             }
         } else {
@@ -269,114 +268,13 @@ struct DiscoverView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("Add Source") { showingSourcesSheet = true }
+                Button("Add Source") {
+                    workspace.tab = .sources
+                    deps.feedback.selection()
+                }
                     .buttonStyle(.borderedProminent)
             }
             .padding()
-        }
-    }
-
-    // MARK: - Sources & Health Sheet
-
-    private var sourcesManagementSheet: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    KlyxSourceIdentityCard()
-                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                        .listRowBackground(Color.clear)
-                    Button {
-                        newSource = Klyx.sourceFeedURL
-                    } label: {
-                        Label("Use KlyxSign source.json", systemImage: "arrow.down.doc")
-                    }
-                } header: {
-                    Text("KlyxSign")
-                }
-
-                Section {
-                    TextField("https://example.com/repo.json", text: $newSource)
-                        .textContentType(.URL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Add a source")
-                } footer: {
-                    Text("Compatible JSON feeds are isolated per source when unreachable or malformed.")
-                }
-
-                let healthItems = deps.repository.sourceHealth()
-                if !healthItems.isEmpty {
-                    Section("Subscribed sources & health") {
-                        ForEach(healthItems) { item in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.name)
-                                            .font(.subheadline.weight(.semibold))
-                                        Text(item.url)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer()
-                                    Toggle(
-                                        "",
-                                        isOn: Binding(
-                                            get: { item.isEnabled },
-                                            set: { deps.repository.setSourceEnabled($0, id: item.id) }
-                                        )
-                                    )
-                                    .labelsHidden()
-                                }
-
-                                HStack(spacing: 6) {
-                                    StatusPill(
-                                        title: item.isEnabled ? item.status.badgeTitle : "Disabled",
-                                        systemImage: statusIcon(for: item),
-                                        tint: statusTint(for: item)
-                                    )
-                                    if let diagnostic = item.status.diagnostic, item.isEnabled {
-                                        Text(diagnostic)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(2)
-                                    }
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                        .onDelete { offsets in
-                            let current = deps.repository.sourceHealth()
-                            for index in offsets {
-                                deps.repository.removeSource(current[index].id)
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Manage Sources")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { showingSourcesSheet = false }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        let raw = newSource
-                        Task {
-                            do {
-                                try await deps.repository.addSource(raw)
-                                newSource = ""
-                            } catch {
-                                self.error = error.localizedDescription
-                            }
-                        }
-                    }
-                    .disabled(newSource.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
         }
     }
 
@@ -400,7 +298,8 @@ struct DiscoverView: View {
         defer { downloadingOfferingID = nil }
 
         do {
-            let localURL = try await deps.transport.downloadIPA(from: remoteURL)
+            let localURL = try await deps.transport.downloadIPA(from: remoteURL,
+                                                                 expectedSHA256: offering.sha256)
             deps.report(job: nil, progress: 1, status: "Downloaded")
             selectedEntry = nil
             NotificationCenter.default.post(name: .klyxIPAImported, object: localURL)

@@ -10,6 +10,11 @@
 import Foundation
 import KlyxShared
 
+struct CredentialIdentityFingerprint: Equatable {
+    var certificateDER: Data
+    var profile: ProfileDetails
+}
+
 @MainActor
 final class CredentialHandoffService: CredentialHandoffPort {
 
@@ -17,6 +22,11 @@ final class CredentialHandoffService: CredentialHandoffPort {
 
     init(state: AppState = .shared) {
         self.state = state
+    }
+
+    static func isDuplicate(candidate: CredentialIdentityFingerprint,
+                            existing: [CredentialIdentityFingerprint]) -> Bool {
+        existing.contains(candidate)
     }
 
     func importCredentials(_ request: CredentialHandoffRequest) async throws -> CredentialHandoffReport {
@@ -34,11 +44,45 @@ final class CredentialHandoffService: CredentialHandoffPort {
             throw PortError.invalidCredentialHandoff("The selected credential files are empty.")
         }
 
-        let nickname = request.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        let certificate = try state.addCertificate(p12: p12,
-                                                   profile: profile,
-                                                   password: request.password,
-                                                   nickname: nickname.isEmpty ? "KlyxSign Imported Identity" : nickname)
+        // Validate the pair before duplicate detection: a valid profile for some
+        // other key must never be treated as a successful no-op just because this
+        // certificate already exists locally.
+        let identity = try SayoCore.importP12(p12, password: request.password)
+        guard let profileDetails = SayoCore.profileDetails(profile) else {
+            throw PortError.invalidCredentialHandoff("The selected provisioning profile is invalid.")
+        }
+        guard SayoCore.profileCertificates(profile).contains(identity.certificate) else {
+            throw PortError.invalidCredentialHandoff("This provisioning profile was not made for the selected certificate.")
+        }
+
+        let existingIdentities = state.certificates.compactMap { stored -> CredentialIdentityFingerprint? in
+            guard let existingIdentity = try? state.identity(for: stored) else { return nil }
+            return CredentialIdentityFingerprint(certificateDER: existingIdentity.certificate,
+                                                 profile: stored.profile)
+        }
+        var wasDuplicate = Self.isDuplicate(
+            candidate: CredentialIdentityFingerprint(certificateDER: identity.certificate,
+                                                     profile: profileDetails),
+            existing: existingIdentities
+        )
+        let duplicate = wasDuplicate ? state.certificates.first { stored in
+            stored.profile == profileDetails
+                && (try? state.identity(for: stored).certificate) == identity.certificate
+        } : nil
+
+        let certificate: StoredCertificate
+        if let duplicate {
+            certificate = duplicate
+        } else {
+            let nickname = request.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+            certificate = try state.addCertificate(
+                p12: p12,
+                profile: profile,
+                password: request.password,
+                nickname: nickname.isEmpty ? "KlyxSign Imported Identity" : nickname
+            )
+            wasDuplicate = false
+        }
 
         var pairingImported = false
         var pairingWarning: String?
@@ -67,7 +111,8 @@ final class CredentialHandoffService: CredentialHandoffPort {
         return CredentialHandoffReport(certificateNickname: certificate.nickname,
                                        certificateExpiresAt: certificate.expires,
                                        pairingImported: pairingImported,
-                                       pairingWarning: pairingWarning)
+                                       pairingWarning: pairingWarning,
+                                       wasDuplicate: wasDuplicate)
     }
 
     private func read(_ url: URL, maximumBytes: Int) throws -> Data {

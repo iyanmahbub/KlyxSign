@@ -44,14 +44,12 @@
 //    is the only thing that reads legacy 3DES/RC2 .p12 files (Apple's export
 //    format), then KlyxCoreC's sayo_p12_parse for OpenSSL 3 files (AES +
 //    PBKDF2) that iOS refuses with errSecDecode. Apple ID certificates keep no
-//    .p12 at all: they are a DER in the certificate store plus a keychain key
-//    tag, mirrored into the shared suite by CertificateSyncService.
-//  * Secrets: the .p12 blob and its password are read from the shared app-group
-//    UserDefaults, exactly as LCUtils.m expects ("LCCertificateData" /
-//    "LCCertificatePassword"). The suite is resolved with +[LCSharedUtils
-//    appGroupID], the same helper the engines use, so the two sides cannot drift
-//    apart when the sandbox runs under a store's app group. Nothing is written
-//    to disk in this file.
+//    .p12 at all: they are a DER plus a keychain key tag in the device-only
+//    engine credential record written by CertificateSyncService.
+//  * Secrets: the .p12 blob, its password, Apple ID DER and key tag are read from
+//    one device-only Keychain generic-password record written by
+//    CertificateSyncService. LCUtils.m and LCSharedUtils.m call the accessors
+//    below; no private credential material is mirrored to UserDefaults or disk.
 //
 
 #import <Foundation/Foundation.h>
@@ -61,7 +59,7 @@
 #include <string.h>
 
 #import "sayo.h"
-#import "zsigner.h"
+#import "KlyxSignerShim.h"
 #import "LCSharedUtils.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -71,6 +69,9 @@ static NSString *const KlyxCertificatePasswordKey = @"LCCertificatePassword";
 static NSString *const KlyxCertificateDERKey = @"LCCertificateDER";
 static NSString *const KlyxCertificateKeyTagKey = @"LCCertificateKeyTag";
 static NSString *const KlyxProvisionDataKey = @"LCProvisionData";
+static NSString *const KlyxEngineCredentialService = @"com.klyxsign.engine-credentials";
+static NSString *const KlyxEngineCredentialAccount = @"active-material";
+static NSInteger const KlyxEngineCredentialRecordVersion = 1;
 static NSString *const KlyxErrorDomain = @"com.klyxsign.signer";
 
 static NSError *KlyxError(NSInteger code, NSString *message) {
@@ -130,10 +131,9 @@ static void KlyxProgressThunk(void *ctx, double fraction, const char *stage) {
 
 #pragma mark - Shared defaults
 
-/// The suite the KlyxSandbox engines read, resolved with the very helper they
-/// use. LCUtils.certificateData falls back to standard defaults when the group
-/// is unavailable; mirroring that order here is what keeps the JIT-less path
-/// working when KlyxSign is sideloaded under a store's app group.
+/// Shared preferences retained for non-secret items such as an explicitly chosen
+/// provisioning profile. Signing identity material is read from the device-only
+/// Keychain record below, never from this suite.
 static NSUserDefaults *KlyxSharedDefaults(void) {
     static NSUserDefaults *shared = nil;
     static dispatch_once_t once;
@@ -149,6 +149,64 @@ static NSUserDefaults *KlyxSharedDefaults(void) {
 static id _Nullable KlyxReadShared(NSString *key) {
     id value = [KlyxSharedDefaults() objectForKey:key];
     return value ?: [NSUserDefaults.standardUserDefaults objectForKey:key];
+}
+
+/// One binary property-list record, matching CertificateSyncService's Keychain query.
+static NSDictionary *_Nullable KlyxEngineCredentialMaterial(void) {
+    NSDictionary *query = @{
+        (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService: KlyxEngineCredentialService,
+        (__bridge id)kSecAttrAccount: KlyxEngineCredentialAccount,
+        (__bridge id)kSecReturnData: @YES,
+        (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitOne,
+    };
+    CFTypeRef result = NULL;
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+    if (status != errSecSuccess || !result) return nil;
+    NSData *data = CFBridgingRelease(result);
+    NSError *error = nil;
+    id object = [NSPropertyListSerialization propertyListWithData:data
+                                                          options:NSPropertyListImmutable
+                                                           format:nil
+                                                            error:&error];
+    if (error || ![object isKindOfClass:NSDictionary.class]) return nil;
+    NSDictionary *record = object;
+    NSNumber *version = record[@"formatVersion"];
+    if (![version isKindOfClass:NSNumber.class]
+        || version.integerValue != KlyxEngineCredentialRecordVersion) return nil;
+    return record;
+}
+
+static BOOL KlyxStoreEngineCredentialMaterial(NSDictionary *record) {
+    NSError *error = nil;
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:record
+                                                             format:NSPropertyListBinaryFormat_v1_0
+                                                            options:0
+                                                              error:&error];
+    if (!data || error) return NO;
+    NSDictionary *query = @{
+        (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService: KlyxEngineCredentialService,
+        (__bridge id)kSecAttrAccount: KlyxEngineCredentialAccount,
+    };
+    NSDictionary *fields = @{
+        (__bridge id)kSecValueData: data,
+        (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+    };
+    OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query,
+                                    (__bridge CFDictionaryRef)fields);
+    if (status == errSecItemNotFound) {
+        NSMutableDictionary *add = [query mutableCopy];
+        add[(__bridge id)kSecValueData] = data;
+        add[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
+        status = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
+        if (status == errSecDuplicateItem) {
+            status = SecItemUpdate((__bridge CFDictionaryRef)query,
+                                   (__bridge CFDictionaryRef)fields);
+        }
+    }
+    if (status != errSecSuccess) return NO;
+    return [KlyxEngineCredentialMaterial() isEqualToDictionary:record];
 }
 
 #pragma mark - Key material helpers
@@ -171,7 +229,7 @@ static SecKeyRef _Nullable KlyxKeychainKeyByTag(NSData *tag) {
 /// Loads the certificate + private key for signing.
 ///
 /// Three sources, in order:
-///   1. Apple ID certificates (no .p12): "LCCertificateDER" + a keychain key tag.
+///   1. Apple ID certificates (no .p12): DER + keychain key tag from the device-only engine record.
 ///   2. SecPKCS12Import — the only reader for legacy 3DES/RC2 .p12 files.
 ///   3. sayo_p12_parse — KlyxCoreC's parser for OpenSSL 3 (AES + PBKDF2) files
 ///      that iOS refuses with errSecDecode.
@@ -183,8 +241,8 @@ static BOOL KlyxLoadIdentity(NSData *_Nullable p12, NSString *_Nullable password
                              NSError *_Nullable *_Nullable error) {
     // 1. Apple ID: DER + keychain key, mirrored by CertificateSyncService.
     if (p12.length == 0) {
-        NSData *der = KlyxReadShared(KlyxCertificateDERKey);
-        NSData *tag = KlyxReadShared(KlyxCertificateKeyTagKey);
+        NSData *der = [ZSigner certificateDER];
+        NSData *tag = [ZSigner certificateKeyTag];
         if ([der isKindOfClass:NSData.class] && ((NSData *)der).length &&
             [tag isKindOfClass:NSData.class] && ((NSData *)tag).length) {
             SecKeyRef key = KlyxKeychainKeyByTag((NSData *)tag);
@@ -270,15 +328,13 @@ static BOOL KlyxLoadIdentity(NSData *_Nullable p12, NSString *_Nullable password
     return YES;
 }
 
-/// Shared defaults for the certificate, mirroring LCUtils.m's lookup order.
+/// Device-only Keychain material, shared with the LiveContainer wrappers.
 static NSData *_Nullable KlyxCertificateData(void) {
-    NSData *d = KlyxReadShared(KlyxCertificateDataKey);
-    return [d isKindOfClass:NSData.class] ? d : nil;
+    return [ZSigner certificateData];
 }
 
 static NSString *_Nullable KlyxCertificatePassword(void) {
-    NSString *p = KlyxReadShared(KlyxCertificatePasswordKey);
-    return [p isKindOfClass:NSString.class] ? p : nil;
+    return [ZSigner certificatePassword];
 }
 
 /// An explicit provisioning profile stored next to the certificate, if any.
@@ -301,6 +357,46 @@ static NSData *_Nullable KlyxProvisionData(void) {
 @end
 
 @implementation ZSigner
+
++ (NSData *_Nullable)certificateData {
+    id value = KlyxEngineCredentialMaterial()[KlyxCertificateDataKey];
+    return [value isKindOfClass:NSData.class] && ((NSData *)value).length ? value : nil;
+}
+
++ (NSString *_Nullable)certificatePassword {
+    id value = KlyxEngineCredentialMaterial()[KlyxCertificatePasswordKey];
+    return [value isKindOfClass:NSString.class] ? value : nil;
+}
+
++ (NSData *_Nullable)certificateDER {
+    id value = KlyxEngineCredentialMaterial()[KlyxCertificateDERKey];
+    return [value isKindOfClass:NSData.class] && ((NSData *)value).length ? value : nil;
+}
+
++ (NSData *_Nullable)certificateKeyTag {
+    id value = KlyxEngineCredentialMaterial()[KlyxCertificateKeyTagKey];
+    return [value isKindOfClass:NSData.class] && ((NSData *)value).length ? value : nil;
+}
+
++ (BOOL)setCertificateData:(NSData *_Nullable)data password:(NSString *_Nullable)password {
+    if (data && data.length == 0) return NO;
+
+    NSMutableDictionary *record = [NSMutableDictionary new];
+    record[@"formatVersion"] = @(KlyxEngineCredentialRecordVersion);
+    if (data.length > 0) {
+        record[KlyxCertificateDataKey] = data;
+        record[KlyxCertificatePasswordKey] = password ?: @"";
+    }
+    return KlyxStoreEngineCredentialMaterial(record);
+}
+
++ (void)setCertificatePassword:(NSString *_Nullable)password {
+    NSMutableDictionary *record = [KlyxEngineCredentialMaterial() mutableCopy] ?: [NSMutableDictionary new];
+    record[@"formatVersion"] = @(KlyxEngineCredentialRecordVersion);
+    if (password) record[KlyxCertificatePasswordKey] = password;
+    else [record removeObjectForKey:KlyxCertificatePasswordKey];
+    (void)KlyxStoreEngineCredentialMaterial(record);
+}
 
 + (NSProgress *)signWithAppPath:(NSString *)appPath
                        bundleId:(NSString *)bundleId

@@ -369,7 +369,7 @@ struct VaultBackupView: View {
                       allowsMultipleSelection: false) { result in
             guard case let .success(urls) = result, let url = urls.first else { return }
             do {
-                let stagedURL = try deps.containers.stageIncomingFile(from: url)
+                let stagedURL = try deps.containers.stageUniqueIncomingFile(from: url)
                 Task { await restore(stagedURL) }
             } catch {
                 self.error = error.localizedDescription
@@ -402,6 +402,7 @@ struct VaultBackupView: View {
     }
 
     private func restore(_ url: URL) async {
+        defer { deps.containers.discardStagedFile(url) }
         // Restoring needs the same password, so the user is prompted for it via the
         // field above; an empty field is a real error, not a silent no-op.
         guard !password.isEmpty else {

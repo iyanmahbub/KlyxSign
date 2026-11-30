@@ -80,6 +80,8 @@ final class DependencyContainer: ObservableObject {
 
     /// Appearance & experience preferences (themes, accents, tab bar, Game/Streamer mode).
     let appearance: AppearancePort
+    /// Haptic feedback honors the user's appearance preference.
+    let feedback: FeedbackPort
     /// Imported-IPA routing defaults and working-copy strip seeds.
     let signingRules: SigningRulesPort
     /// Clipboard auto-detect for IPA/itms-services/repo URLs (change-count gated).
@@ -126,12 +128,15 @@ final class DependencyContainer: ObservableObject {
          tweakCrashGuard: TweakCrashGuardPort? = nil,
          safeMode: SafeModeGuard? = nil,
          appearance: AppearancePort? = nil,
+         feedback: FeedbackPort? = nil,
          signingRules: SigningRulesPort? = nil,
          clipboard: ClipboardPort? = nil,
          sourceRules: SourceRulesPort? = nil,
          pipeline: PipelineProgressPort? = nil) {
 
-        self.appearance = appearance ?? AppearancePreferencesService()
+        let resolvedAppearance = appearance ?? AppearancePreferencesService()
+        self.appearance = resolvedAppearance
+        self.feedback = feedback ?? FeedbackService(appearance: resolvedAppearance)
         self.signingRules = signingRules ?? SigningRulesService()
         self.clipboard = clipboard ?? ClipboardInsightService()
         self.sourceRules = sourceRules ?? SourceRulesService()

@@ -10,7 +10,7 @@
 //  through the router, and opening a tab — then delegate anything else to AppState.
 //
 //  Recognized routes:
-//    klyxsign://install?url=<https url>     HTTPS-only download then pre-flight inspection
+//    klyxsign://install?url=<https url>&sha256=<digest>  optional checksum-verified download
 //    klyxsign://import-cert                 generic guided credential import
 //    klyxsign://install?path=<file path>    route a local IPA
 //    klyxsign://install?url=<https url>&tunnel=1
@@ -42,8 +42,8 @@ enum KlyxDeepLink {
             // Files / AirDrop: coordinate and stage before yielding to async work,
             // while the incoming security scope is guaranteed to be active.
             do {
-                let copy = try deps.containers.stageIncomingFile(from: url)
-                workspace.evaluate(copy)
+                let copy = try deps.containers.stageUniqueIncomingFile(from: url)
+                workspace.evaluate(copy, dependencies: deps)
             } catch {
                 workspace.routerError = error.localizedDescription
             }
@@ -72,7 +72,7 @@ enum KlyxDeepLink {
 
         case let route where Self.isCredentialImportRouteHost(route):
             workspace.tab = .settings
-            workspace.presentCredentialHandoff()
+            workspace.presentCredentialHandoff(dependencies: deps)
 
         case "install":
             handleInstallQuery(query, workspace: workspace, deps: deps)
@@ -101,7 +101,7 @@ enum KlyxDeepLink {
         }
 
         if let path = value("path") {
-            workspace.evaluate(URL(fileURLWithPath: path))
+            workspace.evaluate(URL(fileURLWithPath: path), dependencies: deps)
             return
         }
         guard let remote = value("url") else {
@@ -114,6 +114,7 @@ enum KlyxDeepLink {
             return
         }
         let wantsTunnel = ["1", "true", "yes"].contains((value("tunnel") ?? "").lowercased())
+        let expectedSHA256 = value("sha256")
         if wantsTunnel {
             guard deps.deviceInstall?.isTunnelAvailable == true else {
                 workspace.routerError = DeviceInstallError.unavailable.localizedDescription
@@ -124,8 +125,14 @@ enum KlyxDeepLink {
                 return
             }
         }
-        // A link may request a route. It cannot consent to signing or installing.
-        Task { await downloadAndRoute(remoteURL, requireTunnel: wantsTunnel, workspace: workspace, deps: deps) }
+        // A link may request a route and provide a checksum. It cannot consent to signing or installing.
+        Task {
+            await downloadAndRoute(remoteURL,
+                                   expectedSHA256: expectedSHA256,
+                                   requireTunnel: wantsTunnel,
+                                   workspace: workspace,
+                                   deps: deps)
+        }
     }
 
     private static func handleSourceQuery(_ query: [URLQueryItem], workspace: KlyxWorkspace, deps: DependencyContainer) {
@@ -170,14 +177,16 @@ enum KlyxDeepLink {
     }
 
     /// Downloads an IPA through the transport port, then routes it.
-    private static func downloadAndRoute(_ url: URL, requireTunnel: Bool,
+    private static func downloadAndRoute(_ url: URL,
+                                         expectedSHA256: String?,
+                                         requireTunnel: Bool,
                                          workspace: KlyxWorkspace,
                                          deps: DependencyContainer) async {
         deps.report(job: .download, progress: 0, subject: url.lastPathComponent)
         do {
-            let local = try await deps.transport.downloadIPA(from: url)
+            let local = try await deps.transport.downloadIPA(from: url, expectedSHA256: expectedSHA256)
             deps.report(job: nil, progress: 1, status: "Downloaded")
-            workspace.evaluate(local, requireTunnel: requireTunnel)
+            workspace.evaluate(local, requireTunnel: requireTunnel, dependencies: deps)
         } catch {
             workspace.routerError = error.localizedDescription
             deps.report(job: nil, progress: 1, status: "Failed")

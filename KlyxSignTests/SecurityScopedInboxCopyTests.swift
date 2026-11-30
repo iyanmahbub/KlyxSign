@@ -38,6 +38,63 @@ final class SecurityScopedInboxCopyTests: XCTestCase {
         XCTAssertTrue(fileManager.fileExists(atPath: source.path))
     }
 
+    func testFailedCopyLeavesThePreviouslyStagedFileUntouched() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("KlyxSignFailedStage-\(UUID().uuidString)", isDirectory: true)
+        let stagingDirectory = root.appendingPathComponent("StagedIPAs", isDirectory: true)
+        let providerDirectory = root.appendingPathComponent("provider", isDirectory: true)
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: providerDirectory, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let previous = Data("last known good IPA".utf8)
+        let destination = stagingDirectory.appendingPathComponent("sample.ipa")
+        try previous.write(to: destination)
+        let missingSource = providerDirectory.appendingPathComponent("sample.ipa")
+
+        XCTAssertThrowsError(try SecurityScopedInboxCopy.copy(
+            from: missingSource,
+            into: stagingDirectory,
+            documentsDirectory: root.appendingPathComponent("Documents", isDirectory: true)
+        ))
+        XCTAssertEqual(try Data(contentsOf: destination), previous)
+    }
+
+    func testDistinctHandoffsCanBeStagedWithoutReplacingOneAnother() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("KlyxSignUniqueStage-\(UUID().uuidString)", isDirectory: true)
+        let stagingDirectory = root.appendingPathComponent("StagedIPAs", isDirectory: true)
+        let providerA = root.appendingPathComponent("provider-a", isDirectory: true)
+        let providerB = root.appendingPathComponent("provider-b", isDirectory: true)
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: providerA, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: providerB, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: root) }
+
+        let sourceA = providerA.appendingPathComponent("identity.p12")
+        let sourceB = providerB.appendingPathComponent("identity.p12")
+        try Data("first identity".utf8).write(to: sourceA)
+        try Data("second identity".utf8).write(to: sourceB)
+
+        let stagedA = try SecurityScopedInboxCopy.copy(
+            from: sourceA,
+            into: stagingDirectory,
+            documentsDirectory: root.appendingPathComponent("Documents", isDirectory: true),
+            destinationFileName: "identity-a1.p12"
+        )
+        let stagedB = try SecurityScopedInboxCopy.copy(
+            from: sourceB,
+            into: stagingDirectory,
+            documentsDirectory: root.appendingPathComponent("Documents", isDirectory: true),
+            destinationFileName: "identity-b2.p12"
+        )
+
+        XCTAssertNotEqual(stagedA, stagedB)
+        XCTAssertEqual(try Data(contentsOf: stagedA), Data("first identity".utf8))
+        XCTAssertEqual(try Data(contentsOf: stagedB), Data("second identity".utf8))
+    }
+
     func testSuccessfulImportRemovesTheSystemInboxHandoffCopy() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("KlyxSignSystemInbox-\(UUID().uuidString)", isDirectory: true)

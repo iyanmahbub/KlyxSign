@@ -206,13 +206,15 @@ enum RepoParser {
             if desc.isEmpty { desc = str(latest, ["localizedDescription"]) }
             var size = int(latest, ["size"])
             if size == 0 { size = int(a, ["size"]) }
+            let versionSHA = str(latest, ["sha256", "sha256sum", "hash"])
+            let sha256 = versionSHA.isEmpty ? str(a, ["sha256", "sha256sum", "hash"]) : versionSHA
             let shots = (a["screenshotURLs"] as? [String]) ?? ((a["screenshots"] as? [Any])?.compactMap { ($0 as? String) ?? (($0 as? [String: Any])?["imageURL"] as? String) } ?? [])
             apps.append(RepoApp(sourceID: id, name: str(a, ["name", "Name"]),
                                 bundleID: str(a, ["bundleIdentifier", "bundleID", "bundleId"]),
                                 developer: str(a, ["developerName", "dev", "developer"]),
                                 subtitle: str(a, ["subtitle"]), description: desc,
                                 iconURL: str(a, ["iconURL", "icon", "iconUrl"]),
-                                version: version, date: date, downloadURL: download, size: size,
+                                version: version, date: date, downloadURL: download, sha256: sha256, size: size,
                                 tint: a["tintColor"] as? String, screenshots: shots))
         }
         return RepoSource(id: id, url: url.absoluteString, name: name, iconURL: str(root, ["iconURL", "icon"]),

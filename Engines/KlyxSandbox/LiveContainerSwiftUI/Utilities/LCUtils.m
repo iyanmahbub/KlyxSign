@@ -6,6 +6,7 @@
 #import <IOKit/IOKitLib.h>
 
 #import "LCUtils.h"
+#import "KlyxSignerShim.h"
 #import "../../LiveContainer/LCSharedUtils.h"
 #import "LCAppInfo.h"
 #import "../MultitaskSupport/DecoratedAppSceneViewController.h"
@@ -24,17 +25,16 @@
 #pragma mark Certificate & password
 
 + (NSData *)certificateData {
-    NSUserDefaults* nud = [[NSUserDefaults alloc] initWithSuiteName:[LCSharedUtils appGroupID]];
-    if(!nud) {
-        nud = NSUserDefaults.standardUserDefaults;
-    }
-    return [nud objectForKey:@"LCCertificateData"];
+    return [ZSigner certificateData];
 }
 
 
++ (BOOL)setCertificateData:(NSData *)data password:(NSString *)password {
+    return [ZSigner setCertificateData:data password:password];
+}
+
 + (void)setCertificatePassword:(NSString *)certPassword {
-    [NSUserDefaults.standardUserDefaults setObject:certPassword forKey:@"LCCertificatePassword"];
-    [[[NSUserDefaults alloc] initWithSuiteName:[LCSharedUtils appGroupID]] setObject:certPassword forKey:@"LCCertificatePassword"];
+    [ZSigner setCertificatePassword:certPassword];
 }
 
 
@@ -45,7 +45,7 @@
     if(liveProcessBundle) {
         return liveProcessBundle.bundleIdentifier;
     }
-    
+
     // in LC2, attempt to guess LC1's LiveProcess extension
     NSString *team = LCSharedUtils.teamIdentifier;
     if(!team) {
@@ -58,7 +58,7 @@
     if([NSExtension extensionWithIdentifier:bundleID error:nil]) {
         return bundleID;
     }
-    
+
     return nil;
 }
 
@@ -68,14 +68,14 @@
         if (completionHandler) completionHandler(nil, error);
         return;
     }
-    
+
     NSUserDefaults *lcUserDefaults = NSUserDefaults.standardUserDefaults;
     NSString* bundleId = [lcUserDefaults stringForKey:@"selected"];
     NSString* dataUUID = [lcUserDefaults stringForKey:@"selectedContainer"];
-    
+
     [lcUserDefaults removeObjectForKey:@"selected"];
     [lcUserDefaults removeObjectForKey:@"selectedContainer"];
-    
+
     dispatch_async(dispatch_get_main_queue(), ^{
         if (@available(iOS 16.1, *)) {
             if(UIApplication.sharedApplication.supportsMultipleScenes && [NSUserDefaults.lcSharedDefaults integerForKey:@"LCMultitaskMode"] == 1) {
@@ -85,7 +85,7 @@
                 return;
             }
         }
-        
+
         UIViewController *rootVC = ((UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject).keyWindow.rootViewController;
         DecoratedAppSceneViewController *launcherView = [[DecoratedAppSceneViewController alloc] initWindowName:displayName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC];
         // Wire PID callback
@@ -122,7 +122,7 @@
         NSLog(@"[LC] %s", dlerr);
         return;
     }
-    
+
     loaded = YES;
 }
 
@@ -155,9 +155,9 @@
     }
 
     NSLog(@"[LC] starting signing...");
-    
+
     NSProgress* ans = [NSClassFromString(@"ZSigner") signWithAppPath:[path path] bundleId:NSBundle.mainBundle.bundleIdentifier cert:self.certificateData pass:LCSharedUtils.certificatePassword completionHandler:completionHandler];
-    
+
     return ans;
 }
 
@@ -172,7 +172,7 @@
     for (NSURL *url in urls) {
         [paths addObject:url.path];
     }
-    
+
     return [NSClassFromString(@"ZSigner") signMachOPathArr:paths bundleId:NSBundle.mainBundle.bundleIdentifier cert:self.certificateData
                                                       pass:LCSharedUtils.certificatePassword completionHandler:completionHandler];
 }
@@ -237,11 +237,11 @@
         } else {
             ans = Unknown;
         }
-        
+
         if(ans != Unknown) {
             return;
         }
-        
+
         if([[LCSharedUtils appGroupID] containsString:@"AltStore"] && ![[LCSharedUtils appGroupID] isEqualToString:@"group.com.rileytestut.AltStore"]) {
             ans = AltStore;
         } else if ([[LCSharedUtils appGroupID] containsString:@"SideStore"] && ![[LCSharedUtils appGroupID] isEqualToString:@"group.com.SideStore.SideStore"]) {
@@ -295,7 +295,7 @@
     dispatch_semaphore_t sema = dispatch_semaphore_create(0);
     __block bool signSuccess = false;
     __block NSError* signError = nil;
-    
+
     // Sign the test app bundle
 
     [LCUtils signFilesWithZSignWithURLs:@[[NSURL fileURLWithPath:tmpLibPath]]
@@ -306,7 +306,7 @@
     }];
 
     dispatch_semaphore_wait(sema, DISPATCH_TIME_FOREVER);
-    
+
     dispatch_async(dispatch_get_main_queue(), ^{
         if(!signSuccess) {
             completionHandler(NO, signError);
@@ -331,13 +331,13 @@
     [manager removeItemAtURL:tmpPayloadPath error:nil];
     [manager createDirectoryAtURL:tmpPayloadPath withIntermediateDirectories:YES attributes:nil error:error];
     if (*error) return nil;
-    
+
     NSURL *tmpIPAPath = [tmpPath URLByAppendingPathComponent:[NSString stringWithFormat:@"%@.ipa", newBundleName]];
-    
+
 
     [manager copyItemAtURL:bundlePath toURL:[tmpPayloadPath URLByAppendingPathComponent:@"App.app"] error:error];
     if (*error) return nil;
-    
+
     NSURL *infoPath = [tmpPayloadPath URLByAppendingPathComponent:@"App.app/Info.plist"];
     NSMutableDictionary *infoDict = [NSMutableDictionary dictionaryWithContentsOfURL:infoPath];
     if (!infoDict) return nil;
@@ -355,21 +355,21 @@
         infoDict[@"CFBundleIcons"][@"CFBundlePrimaryIcon"][@"CFBundleIconName"] = @"AppIconGrey";
     }
     infoDict[@"CFBundleIcons"][@"CFBundlePrimaryIcon"][@"CFBundleIconFiles"][0] = @"AppIconGrey60x60";
-    
+
     if (infoDict[@"CFBundleIcons~ipad"][@"CFBundlePrimaryIcon"][@"CFBundleIconName"]) {
         infoDict[@"CFBundleIcons~ipad"][@"CFBundlePrimaryIcon"][@"CFBundleIconName"] = @"AppIconGrey";
     }
     infoDict[@"CFBundleIcons~ipad"][@"CFBundlePrimaryIcon"][@"CFBundleIconFiles"][0] = @"AppIconGrey60x60";
     infoDict[@"CFBundleIcons~ipad"][@"CFBundlePrimaryIcon"][@"CFBundleIconFiles"][1] = @"AppIconGrey76x76";
     [infoDict addEntriesFromDictionary:extraInfoDict];
-    
+
     // reset a executable name so they don't look the same on the log
     NSURL* appBundlePath = [tmpPayloadPath URLByAppendingPathComponent:@"App.app"];
-    
+
     NSURL* execFromPath = [appBundlePath URLByAppendingPathComponent:infoDict[@"CFBundleExecutable"]];
     infoDict[@"CFBundleExecutable"] = newBundleName;
     NSURL* execToPath = [appBundlePath URLByAppendingPathComponent:infoDict[@"CFBundleExecutable"]];
-    
+
     // MARK: patch main executable
     // we remove the teamId after app group id so it can be correctly signed by AltSign.
     NSString* entitlementXML = getExecutableEntitlementXML(NSBundle.mainBundle.executablePath);
@@ -381,7 +381,7 @@
     if(*error) {
         return nil;
     }
-    
+
     NSString* teamId = dict[@"com.apple.developer.team-identifier"];
     if(![teamId isKindOfClass:NSString.class]) {
         *error = [NSError errorWithDomain:@"archiveIPAWithBundleName" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"com.apple.developer.team-identifier is not a string!"}];
@@ -392,7 +392,7 @@
         @"group.com.SideStore.SideStore",
         @"group.com.rileytestut.AltStore",
     ];
-    
+
     // remove the team id prefix in app group id added by SideStore/AltStore
     for(NSString* appGroup in appGroupsToFind) {
         NSUInteger appGroupCount = [dict[@"com.apple.security.application-groups"] count];
@@ -403,17 +403,17 @@
             }
         }
     }
-    
+
     // set correct application-identifier
     dict[@"application-identifier"] = [NSString stringWithFormat:@"%@.%@", teamId, infoDict[@"CFBundleIdentifier"]];
-    
+
     // For TrollStore
     NSString* containerId = dict[@"com.apple.private.security.container-required"];
     if(containerId) {
         dict[@"com.apple.private.security.container-required"] = infoDict[@"CFBundleIdentifier"];
     }
-    
-    
+
+
     // We have to change executable's UUID so iOS won't consider 2 executables the same
     NSString* errorChangeUUID = LCParseMachO([execFromPath.path UTF8String], false, ^(const char *path, struct mach_header_64 *header, int fd, void* filePtr) {
         LCChangeMachOUUID(header);
@@ -426,7 +426,7 @@
         NSLog(@"[LC] %@", errorChangeUUID);
         return nil;
     }
-    
+
     NSData* newEntitlementData = [NSPropertyListSerialization dataWithPropertyList:dict format:NSPropertyListXMLFormat_v1_0 options:0 error:error];
     [LCUtils loadStoreFrameworksWithError2:error];
     BOOL adhocSignSuccess = [NSClassFromString(@"ZSigner") adhocSignMachOAtPath:execFromPath.path bundleId:infoDict[@"CFBundleIdentifier"] entitlementData:newEntitlementData];
@@ -434,15 +434,15 @@
         *error = [NSError errorWithDomain:@"archiveIPAWithBundleName" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Failed to adhoc sign main executable!"}];
         return nil;
     }
-    
+
     // MARK: archive bundle
-    
+
     [manager moveItemAtURL:execFromPath toURL:execToPath error:error];
     if (*error) {
         NSLog(@"[LC] %@", *error);
         return nil;
     }
-    
+
     // we don't care about errors when removing unnecessary files. errors occur probably because the file does not exist
     // we remove the extension and all sidestore stuff
     [manager removeItemAtURL:[appBundlePath URLByAppendingPathComponent:@"PlugIns"] error:nil];
@@ -454,16 +454,16 @@
     [manager removeItemAtURL:[appBundlePath URLByAppendingPathComponent:@"Metadata.appintents"] error:nil];
     [infoDict removeObjectForKey:@"INIntentsSupported"];
     [infoDict removeObjectForKey:@"NSUserActivityTypes"];
-    
+
     [infoDict writeToURL:infoPath error:error];
-    
+
     dlopen("/System/Library/PrivateFrameworks/PassKitCore.framework/PassKitCore", RTLD_GLOBAL);
     NSData *zipData = [[NSClassFromString(@"PKZipArchiver") new] zippedDataForURL:tmpPayloadPath.URLByDeletingLastPathComponent];
     if (!zipData) return nil;
 
     [manager removeItemAtURL:tmpPayloadPath error:error];
     if (*error) return nil;
-    
+
     if([manager fileExistsAtPath:tmpIPAPath.path]) {
         [manager removeItemAtURL:tmpIPAPath error:error];
         if (*error) return nil;

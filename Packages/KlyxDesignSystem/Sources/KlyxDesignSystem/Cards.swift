@@ -90,18 +90,36 @@ public struct KlyxSourceIdentityCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(Klyx.displayName)
                         .font(.headline)
-                    Text("By Rayn Mahbub · Stable and Beta release feeds")
+                    Text("By Rayn Mahbub · @raynmahbub")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
+                    if let websiteURL = URL(string: Klyx.websiteURL) {
+                        Link(destination: websiteURL) {
+                            Label("Website / offline portal", systemImage: "globe")
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                    if let repositoryURL = URL(string: Klyx.repositoryURL) {
+                        Link(destination: repositoryURL) {
+                            Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                    if let sourceURL = URL(string: Klyx.sourceCodeURL) {
+                        Link(destination: sourceURL) {
+                            Label("KlyxSign source", systemImage: "doc.text")
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
                     if let stableURL = URL(string: Klyx.sourceFeedURL) {
                         Link(destination: stableURL) {
-                            Label("Stable · source.json", systemImage: "arrow.up.right.square")
+                            Label("Stable release feed", systemImage: "arrow.up.right.square")
                                 .font(.caption.weight(.semibold))
                         }
                     }
                     if let betaURL = URL(string: Klyx.betaFeedURL) {
                         Link(destination: betaURL) {
-                            Label("Beta / Nightly · nightly.json", systemImage: "moon.stars")
+                            Label("Nightly release feed", systemImage: "moon.stars")
                                 .font(.caption.weight(.semibold))
                         }
                     }

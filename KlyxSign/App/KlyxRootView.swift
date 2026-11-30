@@ -50,23 +50,32 @@ final class KlyxWorkspace: ObservableObject {
     private var inspecting = false
     private init() {}
 
-    func presentCredentialHandoff() {
+    func presentCredentialHandoff(dependencies: DependencyContainer = .shared) {
         guard !inspecting else {
             routerError = "Finish reviewing the current IPA before opening a credential handoff."
             return
         }
-        if case .some(.install) = activeSheet { decision = nil }
+        if case let .some(.install(route)) = activeSheet {
+            dependencies.containers.discardStagedIPA(route.input.url)
+            decision = nil
+        }
         activeSheet = .credentialHandoff(CredentialHandoffRoute())
     }
 
-    func dismissActiveSheet() {
-        if case .some(.install) = activeSheet { decision = nil }
+    func dismissActiveSheet(dependencies: DependencyContainer = .shared) {
+        if case let .some(.install(route)) = activeSheet {
+            dependencies.containers.discardStagedIPA(route.input.url)
+            decision = nil
+        }
         activeSheet = nil
     }
 
     /// Runs the router on an IPA and surfaces the result as a sheet.
-    func evaluate(_ ipa: URL, requireTunnel: Bool = false) {
+    func evaluate(_ ipa: URL,
+                  requireTunnel: Bool = false,
+                  dependencies: DependencyContainer = .shared) {
         guard !inspecting, decision == nil, activeSheet == nil else {
+            dependencies.containers.discardStagedIPA(ipa)
             routerError = "Finish the current review or credential handoff before opening another item."
             return
         }
@@ -75,7 +84,7 @@ final class KlyxWorkspace: ObservableObject {
             defer { inspecting = false }
             routerError = nil
             do {
-                let route = try await DependencyContainer.shared.installRouting.evaluate(
+                let route = try await dependencies.installRouting.evaluate(
                     ipa: ipa,
                     requireTunnel: requireTunnel
                 )
@@ -85,6 +94,7 @@ final class KlyxWorkspace: ObservableObject {
                 // Runtime list, SpringBoard installs in the Home Screen list.
                 tab = .containers
             } catch {
+                dependencies.containers.discardStagedIPA(ipa)
                 routerError = error.localizedDescription
             }
         }
@@ -127,7 +137,7 @@ struct KlyxRootView: View {
         .sheet(item: Binding(
             get: { workspace.activeSheet },
             set: { newValue in
-                if newValue == nil { workspace.dismissActiveSheet() }
+                if newValue == nil { workspace.dismissActiveSheet(dependencies: deps) }
             }
         )) { sheet in
             switch sheet {
@@ -202,7 +212,7 @@ struct KlyxRootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .klyxIPAImported)) { note in
             guard let url = note.object as? URL else { return }
-            workspace.evaluate(url)
+            workspace.evaluate(url, dependencies: deps)
         }
         .onReceive(NotificationCenter.default.publisher(for: .klyxCodeScanned)) { note in
             guard let code = note.object as? String else { return }
@@ -215,7 +225,7 @@ struct KlyxRootView: View {
             workspace.tab = tab
         }
         .onReceive(NotificationCenter.default.publisher(for: .klyxCredentialHandoffRequested)) { _ in
-            workspace.presentCredentialHandoff()
+            workspace.presentCredentialHandoff(dependencies: deps)
         }
         .onAppear {
             if !appliedLaunchTab {
@@ -283,8 +293,11 @@ struct KlyxRootView: View {
         // Only ever delete inside the app's own staging areas; never a user file.
         let stagedRoot = KlyxPaths.stagedIPAs.standardizedFileURL.path + "/"
         let workRoot = KlyxPaths.work.standardizedFileURL.path + "/"
+        let downloadRoot = KlyxPaths.downloadedIPAs.standardizedFileURL.path
         let candidate = staged.standardizedFileURL.path
-        guard candidate.hasPrefix(stagedRoot) || candidate.hasPrefix(workRoot) else { return }
+        let isContentAddressedDownload = candidate == downloadRoot || candidate.hasPrefix(downloadRoot + "/")
+        guard !isContentAddressedDownload,
+              candidate.hasPrefix(stagedRoot) || candidate.hasPrefix(workRoot) else { return }
         try? FileManager.default.removeItem(at: staged)
     }
 

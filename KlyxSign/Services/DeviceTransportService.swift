@@ -13,10 +13,15 @@ import Combine
 import Foundation
 import KlyxShared
 
+private enum DownloadArchiveLimit {
+    static let maximumBytes: Int64 = 2 * 1024 * 1024 * 1024
+}
+
 @MainActor
 final class DeviceTransportService: ObservableObject, DeviceTransportPort {
 
     private let service: LocalTransferService
+    private let downloadStore = DownloadIntegrityStore()
     private var cancellables: Set<AnyCancellable> = []
 
     @Published private(set) var isRunning = false
@@ -80,10 +85,11 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
 
     /// Remote-IPA fetch for the deep link. Deliberately here rather than in the link
     /// handler: `App/KlyxDeepLink.swift` routes, it does not do I/O.
-    func downloadIPA(from remote: URL) async throws -> URL {
+    func downloadIPA(from remote: URL, expectedSHA256: String? = nil) async throws -> URL {
         guard Self.isAllowedRemoteURL(remote) else { throw TransportError.invalidRemoteURL }
         let (temporary, response) = try await URLSession.shared.download(from: remote)
         defer { try? FileManager.default.removeItem(at: temporary) }
+
         if let http = response as? HTTPURLResponse {
             guard (200...299).contains(http.statusCode) else { throw TransportError.httpStatus(http.statusCode) }
             if http.expectedContentLength > Self.maximumDownloadedIPABytes {
@@ -93,50 +99,29 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
         guard let finalURL = response.url, Self.permitsRedirect(from: remote, to: finalURL) else {
             throw TransportError.insecureRedirect
         }
-        let fm = FileManager.default
-        let size = (try? fm.attributesOfItem(atPath: temporary.path)[.size]) as? Int64 ?? -1
-        guard Self.isValidDownloadSize(size) else { throw TransportError.downloadTooLarge }
-        let signature: Data
-        do {
-            let handle = try FileHandle(forReadingFrom: temporary)
-            defer { try? handle.close() }
-            signature = try handle.read(upToCount: 4) ?? Data()
-        }
-        guard Self.hasIPAArchiveHeader(signature) else { throw TransportError.invalidArchiveHeader }
 
-        // Accept .ipa and .tipa (both are IPA zips). CDN/redirect URLs often carry
-        // no usable extension in the original URL; fall back to the server's
-        // suggested name, and treat an extensionless name as an archive instead of
-        // rejecting a download that is perfectly fine.
-        var name = remote.lastPathComponent
-        if !Self.isIPAArchive(name),
-           let suggested = (response as? HTTPURLResponse)?.suggestedFilename ?? response.url?.lastPathComponent,
-           Self.isIPAArchive(suggested) {
-            name = suggested
+        // Accept .ipa/.tipa and extensionless CDN URLs, but reject an explicitly
+        // different URL or server-provided filename before staging the bytes.
+        let remoteName = remote.lastPathComponent
+        let remoteExtension = URL(fileURLWithPath: remoteName).pathExtension
+        if !remoteExtension.isEmpty, !Self.isIPAArchive(remoteName) {
+            throw TransportError.notAnIPA(remoteName)
         }
-        if name.isEmpty {
-            name = "download.ipa"
-        } else if !Self.isIPAArchive(name) {
-            if URL(fileURLWithPath: name).pathExtension.isEmpty {
-                name += ".ipa"
-            } else {
-                throw TransportError.notAnIPA(name)
+        let serverNames = [
+            (response as? HTTPURLResponse)?.suggestedFilename,
+            response.url?.lastPathComponent
+        ].compactMap { $0 }
+        for explicitServerName in serverNames where !URL(fileURLWithPath: explicitServerName).pathExtension.isEmpty {
+            guard Self.isIPAArchive(explicitServerName) else {
+                throw TransportError.notAnIPA(explicitServerName)
             }
         }
-
-        // Keep a stable, user-recognizable name; a fresh import replaces an older
-        // staged copy with that name instead of creating another Documents/Inbox file.
-        let stagingDirectory = KlyxPaths.stagedIPAs
-        try fm.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
-        let destination = stagingDirectory.appendingPathComponent(URL(fileURLWithPath: name).lastPathComponent)
-        if fm.fileExists(atPath: destination.path) {
-            try fm.removeItem(at: destination)
-        }
-        try fm.moveItem(at: temporary, to: destination)
-        return destination
+        // Hashing and content-addressed staging are isolated on a service actor; large
+        // archives never block SwiftUI's main actor while their integrity is checked.
+        return try await downloadStore.verifyAndStore(temporary, expectedSHA256: expectedSHA256)
     }
 
-    static let maximumDownloadedIPABytes: Int64 = 2 * 1024 * 1024 * 1024
+    static let maximumDownloadedIPABytes: Int64 = DownloadArchiveLimit.maximumBytes
 
     static func isAllowedRemoteURL(_ url: URL) -> Bool {
         SourceURLPolicy.isAllowed(url)
@@ -147,17 +132,83 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
         return original.scheme?.lowercased() != "https" || final.scheme?.lowercased() == "https"
     }
 
-    static func isValidDownloadSize(_ size: Int64) -> Bool {
-        size > 0 && size <= maximumDownloadedIPABytes
+    nonisolated static func isValidDownloadSize(_ size: Int64) -> Bool {
+        size > 0 && size <= DownloadArchiveLimit.maximumBytes
     }
 
-    static func hasIPAArchiveHeader(_ data: Data) -> Bool {
+    nonisolated static func hasIPAArchiveHeader(_ data: Data) -> Bool {
         data.starts(with: [0x50, 0x4b, 0x03, 0x04])
+    }
+
+    nonisolated static func normalizedSHA256(_ value: String) -> String {
+        var normalized = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized.hasPrefix("sha256:") {
+            normalized.removeFirst("sha256:".count)
+        }
+        return normalized
+    }
+
+    nonisolated static func matchesSHA256(expected: String, actual: String) -> Bool {
+        let normalizedExpected = normalizedSHA256(expected)
+        return normalizedExpected.count == 64
+            && normalizedExpected.allSatisfy(\.isHexDigit)
+            && normalizedExpected == actual.lowercased()
     }
 
     private static func isIPAArchive(_ name: String) -> Bool {
         let ext = URL(fileURLWithPath: name).pathExtension.lowercased()
         return ext == "ipa" || ext == "tipa"
+    }
+}
+
+actor DownloadIntegrityStore {
+    private let stagingDirectory: URL
+
+    init(stagingDirectory: URL = KlyxPaths.downloadedIPAs) {
+        self.stagingDirectory = stagingDirectory
+    }
+
+    func verifyAndStore(_ temporary: URL, expectedSHA256: String?) throws -> URL {
+        let fileManager = FileManager.default
+        let attributes = try? fileManager.attributesOfItem(atPath: temporary.path)
+        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? -1
+        guard DeviceTransportService.isValidDownloadSize(size) else {
+            throw TransportError.downloadTooLarge
+        }
+
+        let signature: Data
+        do {
+            let handle = try FileHandle(forReadingFrom: temporary)
+            defer { try? handle.close() }
+            signature = try handle.read(upToCount: 4) ?? Data()
+        }
+        guard DeviceTransportService.hasIPAArchiveHeader(signature) else {
+            throw TransportError.invalidArchiveHeader
+        }
+
+        let digest = try ArchiveSnapshot.sha256(of: temporary)
+        let digestHex = digest.map { String(format: "%02x", $0) }.joined()
+        if let expectedSHA256 {
+            let expected = DeviceTransportService.normalizedSHA256(expectedSHA256)
+            guard DeviceTransportService.matchesSHA256(expected: expected, actual: digestHex) else {
+                throw TransportError.checksumMismatch(expected: expected, actual: digestHex)
+            }
+        }
+
+        try fileManager.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        let destination = stagingDirectory.appendingPathComponent("\(digestHex).ipa")
+        if fileManager.fileExists(atPath: destination.path) {
+            if let cachedDigest = try? ArchiveSnapshot.sha256(of: destination), cachedDigest == digest {
+                return destination
+            }
+            var quarantine = destination.appendingPathExtension("corrupt")
+            if fileManager.fileExists(atPath: quarantine.path) {
+                quarantine = destination.appendingPathExtension("corrupt-\(UUID().uuidString)")
+            }
+            try fileManager.moveItem(at: destination, to: quarantine)
+        }
+        try fileManager.moveItem(at: temporary, to: destination)
+        return destination
     }
 }
 
@@ -170,6 +221,7 @@ enum TransportError: LocalizedError {
     case insecureRedirect
     case downloadTooLarge
     case invalidArchiveHeader
+    case checksumMismatch(expected: String, actual: String)
 
     var errorDescription: String? {
         switch self {
@@ -190,6 +242,8 @@ enum TransportError: LocalizedError {
             return "The downloaded archive is empty or exceeds the 2 GiB compressed-input limit."
         case .invalidArchiveHeader:
             return "The response does not begin with a ZIP archive header."
+        case .checksumMismatch(let expected, let actual):
+            return "Download integrity check failed (expected SHA-256 \(expected), received \(actual))."
         }
     }
 }

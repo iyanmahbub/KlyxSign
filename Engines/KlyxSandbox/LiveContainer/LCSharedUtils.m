@@ -1,4 +1,5 @@
 #import "LCSharedUtils.h"
+#import "KlyxSignerShim.h"
 #import "FoundationPrivate.h"
 #import "UIKitPrivate.h"
 #import "utils.h"
@@ -65,7 +66,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
             [possibleAppGroups addObject:[@"group.com.SideStore.SideStore" stringByAppendingPathExtension:team]];
             [possibleAppGroups addObject:[@"group.com.rileytestut.AltStore" stringByAppendingPathExtension:team]];
         }
-        
+
         // we prefer app groups with "Apps" in it, which indicate this app group is actually used by the store.
         for (NSString *group in possibleAppGroups) {
             NSURL *path = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
@@ -79,7 +80,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
                 return;
             }
         }
-        
+
         // if no "Apps" is found, we choose a valid group
         for (NSString *group in possibleAppGroups) {
             NSURL *path = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
@@ -89,7 +90,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
             appGroupID = group;
             return;
         }
-        
+
         // if no possibleAppGroup is found, we detect app group from entitlement file
         // Cache app group after importing cert so we don't have to analyze executable every launch
         NSString *cached = [lcUserDefaults objectForKey:@"LCAppGroupID"];
@@ -101,7 +102,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
         void* taskSelf = SecTaskCreateFromSelf(NULL);
         CFTypeRef value = SecTaskCopyValueForEntitlement(taskSelf, CFSTR("com.apple.security.application-groups"), &error);
         CFRelease(taskSelf);
-        
+
         if(!value) {
             return;
         }
@@ -123,8 +124,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 }
 
 + (NSString *)certificatePassword {
-    NSUserDefaults* nud = NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults;
-    return [nud objectForKey:@"LCCertificatePassword"];
+    return [ZSigner certificatePassword];
 }
 
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode {
@@ -137,14 +137,14 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
                               );
         raise(SIGKILL);
     };
-    
+
     if (!self.certificatePassword) {
         NSString *urlScheme = nil;
         NSString *tsPath = [NSString stringWithFormat:@"%@/../_TrollStore", NSBundle.mainBundle.bundlePath];
         if (!access(tsPath.UTF8String, F_OK)) {
             urlScheme = @"apple-magnifier://enable-jit?bundle-id=%@";
         }
-        
+
         if(urlScheme) {
             NSURL *launchURL = [NSURL URLWithString:[NSString stringWithFormat:urlScheme, NSBundle.mainBundle.bundleIdentifier]];
             UIApplication *application = [NSClassFromString(@"UIApplication") sharedApplication];
@@ -161,7 +161,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
         configuration.frontBoardOptions = dict;
     }
     LSApplicationWorkspace* workspace = [PrivClass(LSApplicationWorkspace) defaultWorkspace];
-    
+
     for (int i = 0; i < tries; i++) {
         [workspace openApplicationWithBundleIdentifier:NSUserDefaults.lcMainBundle.bundleIdentifier
                                          configuration:configuration
@@ -193,7 +193,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
         if (openUrl) {
             [lcUserDefaults setObject:openUrl forKey:@"launchAppUrlScheme"];
         }
-        
+
         // Attempt to restart LiveContainer with the selected guest app
         [lcUserDefaults setObject:launchBundleId forKey:@"selected"];
         [lcUserDefaults setObject:containerFolderName forKey:@"selectedContainer"];
@@ -206,7 +206,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
             : 0;
         return [self launchToGuestAppWithClassicMode:classicMode];
     }
-    
+
     return NO;
 }
 
@@ -217,7 +217,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 + (NSURL*)containerLockPath {
     static dispatch_once_t once;
     static NSURL *infoPath;
-    
+
     dispatch_once(&once, ^{
         infoPath = [[LCSharedUtils appGroupPath] URLByAppendingPathComponent:@"LiveContainer/containerLock.plist"];
     });
@@ -230,17 +230,17 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     if (!info) {
         return NO;
     }
-    
+
     NSNumber* num57 = info[lc];
     if(![num57 isKindOfClass:NSNumber.class]) {
         return NO;
     }
-    
+
     uint64_t val57 = [num57 longLongValue];
     audit_token_t token;
     token.val[5] = val57 >> 32;
     token.val[7] = val57 & 0xffffffff;
-    
+
     errno = 0;
     csops_audittoken(token.val[5], 0, NULL, 0, &token);
     return errno != ESRCH;
@@ -252,7 +252,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     if (!info) {
         return nil;
     }
-    
+
     NSDictionary* appUsageInfo = info[folderName];
     if (!appUsageInfo) {
         return nil;
@@ -261,7 +261,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     audit_token_t token;
     token.val[5] = val57 >> 32;
     token.val[7] = val57 & 0xffffffff;
-    
+
     errno = 0;
     csops_audittoken(token.val[5], 0, NULL, 0, &token);
     return errno==ESRCH ? nil : appUsageInfo[@"runningLC"];
@@ -270,16 +270,16 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 // lc can be something like livecontainer or livecontainer2.liveprocess, such that one LC can jump to another LC hosting the multitask app when user presses run while it's running
 + (void)setContainerUsingByLC:(NSString*)lc folderName:(NSString*)folderName auditToken:(uint64_t)val57 {
     NSURL* infoPath = [self containerLockPath];
-    
+
     NSMutableDictionary *info = [NSMutableDictionary dictionaryWithContentsOfFile:infoPath.path];
     if (!info) {
         info = [NSMutableDictionary new];
     }
-    
+
     if(val57 == 0) {
         audit_token_t token;
         mach_msg_type_number_t size = TASK_AUDIT_TOKEN_COUNT;
-        
+
         kern_return_t kr = task_info(mach_task_self(), TASK_AUDIT_TOKEN, (task_info_t)&token, &size);
         if (kr != KERN_SUCCESS) {
             NSLog(@"Error getting task audit_token");
@@ -290,7 +290,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
         @"runningLC": lc,
         @"auditToken57": @(val57)
     };
-    
+
     info[lc] = @(val57);
 
     [info writeBinToFile:infoPath.path atomically:YES];
@@ -305,7 +305,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     NSURL *docPathUrl = [fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask]
         .lastObject;
     NSURL *appGroupFolder = [[LCSharedUtils appGroupPath] URLByAppendingPathComponent:@"LiveContainer"];
-    
+
     NSError *error;
     NSString *sharedAppDataFolderPath = [libraryPathUrl.path stringByAppendingPathComponent:@"SharedDocuments"];
     if(![fm fileExistsAtPath:sharedAppDataFolderPath]){
@@ -313,13 +313,13 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     }
     // move all apps in shared folder back
     NSArray<NSString *> * sharedDataFoldersToMove = [fm contentsOfDirectoryAtPath:sharedAppDataFolderPath error:&error];
-    
+
     // something went wrong with app group
     if(!appGroupFolder && sharedDataFoldersToMove.count > 0) {
         [lcUserDefaults setObject:@"LiveContainer was unable to move the data of shared app back because LiveContainer cannot access app group. Please check JITLess diagnose page in LiveContainer settings for more information." forKey:@"error"];
         return;
     }
-    
+
     for(int i = 0; i < [sharedDataFoldersToMove count]; ++i) {
         NSString* destPath = [appGroupFolder.path stringByAppendingPathComponent:[NSString stringWithFormat:@"Data/Application/%@", sharedDataFoldersToMove[i]]];
         if([fm fileExistsAtPath:destPath]) {
@@ -328,7 +328,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
              toPath:[docPathUrl.path stringByAppendingPathComponent:[NSString stringWithFormat:@"FOLDER_EXISTS_AT_APP_GROUP_%@", sharedDataFoldersToMove[i]]]
              error:&error
             ];
-            
+
         } else {
             [fm
              moveItemAtPath:[sharedAppDataFolderPath stringByAppendingPathComponent:sharedDataFoldersToMove[i]]
@@ -337,14 +337,14 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
             ];
         }
     }
-    
+
 }
 
 + (NSBundle*)findBundleWithBundleId:(NSString*)bundleId isSharedAppOut:(bool*)isSharedAppOut {
     NSString *docPath = [NSString stringWithFormat:@"%s/Documents", getenv("LC_HOME_PATH")];
-    
+
     NSURL *appGroupFolder = nil;
-    
+
     NSString *bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", docPath, bundleId];
     NSBundle *appBundle;
     if([NSFileManager.defaultManager fileExistsAtPath:bundlePath]) {
@@ -354,7 +354,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     // not found locally, let's look for the app in shared folder
     if (!appBundle) {
         appGroupFolder = [[LCSharedUtils appGroupPath] URLByAppendingPathComponent:@"LiveContainer"];
-        
+
         bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", appGroupFolder.path, bundleId];
         if([NSFileManager.defaultManager fileExistsAtPath:bundlePath]) {
             appBundle = [[NSBundle alloc] initWithPath:bundlePath];
@@ -372,12 +372,12 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 + (void)dumpPreferenceToPath:(NSString*)plistLocationTo dataUUID:(NSString*)dataUUID {
     NSFileManager* fm = [[NSFileManager alloc] init];
     NSError* error1;
-    
+
     NSDictionary* preferences = [lcUserDefaults objectForKey:dataUUID];
     if(!preferences) {
         return;
     }
-    
+
     [fm createDirectoryAtPath:plistLocationTo withIntermediateDirectories:YES attributes:@{} error:&error1];
     for(NSString* identifier in preferences) {
         NSDictionary* preference = preferences[identifier];
@@ -395,7 +395,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 + (NSString*)findDefaultContainerWithBundleId:(NSString*)bundleId {
     // find app's default container
     NSURL* appGroupFolder = [[LCSharedUtils appGroupPath] URLByAppendingPathComponent:@"LiveContainer"];
-    
+
     NSString* bundleInfoPath = [NSString stringWithFormat:@"%@/Applications/%@/LCAppInfo.plist", appGroupFolder.path, bundleId];
     NSDictionary* infoDict = [NSDictionary dictionaryWithContentsOfFile:bundleInfoPath];
     return infoDict[@"LCDataUUID"];

@@ -12,7 +12,7 @@
 //
 //  Classification table:
 //    itms-services://...                                    -> .itmsServices
-//    http(s)://.../*.ipa | *.tipa                         -> .ipaArchive
+//    https://.../*.ipa | *.tipa                           -> .ipaArchive
 //    http(s)://.../*.json                                 -> .repoSource
 //    github:owner/repo[@tag]                              -> .githubShorthand
 //
@@ -90,6 +90,7 @@ final class ClipboardInsightService: ClipboardPort {
 
         let lowerPath = url.path.lowercased()
         if lowerPath.hasSuffix(".ipa") || lowerPath.hasSuffix(".tipa") {
+            guard scheme == "https" else { return nil }
             return ClipboardOffer(kind: .ipaArchive,
                                   payload: trimmed,
                                   detail: url.lastPathComponent)

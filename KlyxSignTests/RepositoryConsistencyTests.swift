@@ -235,25 +235,38 @@ final class RepositoryConsistencyTests: XCTestCase {
         }
     }
 
-    func testCertificateStorageKeysMatchSandbox() throws {
-        // CertificateSyncService writes the keys the vendored LCUtils.m reads.
+    func testCertificateStorageKeysUseDeviceOnlyKeychainAcrossSandboxAndHost() throws {
         let lcUtils = try read("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.m")
+        let lcUtilsHeader = try read("Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.h")
+        let lcShared = try read("Engines/KlyxSandbox/LiveContainer/LCSharedUtils.m")
+        let lcSettings = try read("Engines/KlyxSandbox/LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift")
         let shim = try read("KlyxSign/Services/KlyxSignerShim.m")
         let sync = try read("KlyxSign/Services/CertificateSyncService.swift")
-        for key in ["LCCertificateData", "LCCertificatePassword"] {
-            XCTAssertTrue(lcUtils.contains(key), "Sandbox no longer reads \(key)")
-            XCTAssertTrue(sync.contains(key), "CertificateSyncService must write \(key)")
+
+        XCTAssertTrue(lcUtils.contains("[ZSigner certificateData]"))
+        XCTAssertTrue(lcUtils.contains("[ZSigner setCertificateData:data password:password]"))
+        XCTAssertTrue(lcUtilsHeader.contains("setCertificateData:(nullable NSData *)data"))
+        XCTAssertTrue(lcUtils.contains("[ZSigner setCertificatePassword:certPassword]"))
+        XCTAssertTrue(lcSettings.contains("LCUtils.setCertificateData(certificateData, password:"))
+        XCTAssertFalse(lcSettings.contains("appGroupUserDefault.set(certificateData, forKey: \"LCCertificateData\")"))
+        XCTAssertFalse(lcSettings.contains("appGroupUserDefault.set(certificatePassword, forKey: \"LCCertificatePassword\")"))
+        XCTAssertFalse(lcSettings.contains("appGroupUserDefault.set(password, forKey: \"LCCertificatePassword\")"))
+        XCTAssertTrue(lcShared.contains("[ZSigner certificatePassword]"))
+        for key in ["LCCertificateData", "LCCertificatePassword", "LCCertificateDER", "LCCertificateKeyTag"] {
+            XCTAssertTrue(shim.contains(key))
+            XCTAssertTrue(sync.contains(key))
         }
-        for key in ["LCCertificateDER", "LCCertificateKeyTag"] {
-            XCTAssertTrue(shim.contains(key), "Signer shim no longer reads Apple ID material \(key)")
-            XCTAssertTrue(sync.contains(key), "CertificateSyncService must mirror Apple ID material \(key)")
-        }
-        XCTAssertTrue(sync.contains("material = .p12(data: files.p12, password: files.password)"))
-        XCTAssertTrue(sync.contains("defaults.set(data, forKey: Self.dataKey)"))
-        XCTAssertFalse(sync.contains("UserDefaults.standard.set(files.p12"),
-                       "New .p12 mirrors must not duplicate private material in standard defaults")
-        XCTAssertFalse(sync.contains("UserDefaults.standard.set(files.password"),
-                       "New passwords must not be duplicated in standard defaults")
+        XCTAssertTrue(sync.contains("kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly"))
+        XCTAssertTrue(shim.contains("kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly"))
+        XCTAssertTrue(sync.contains("com.klyxsign.engine-credentials"))
+        XCTAssertTrue(shim.contains("com.klyxsign.engine-credentials"))
+        XCTAssertTrue(sync.contains("active-material"))
+        XCTAssertTrue(shim.contains("active-material"))
+        XCTAssertTrue(sync.contains("format: .binary"))
+        XCTAssertTrue(shim.contains("NSPropertyListBinaryFormat_v1_0"))
+        XCTAssertTrue(sync.contains("try materialStore.store(encoded)"))
+        XCTAssertFalse(sync.contains("defaults.set(data, forKey: Self.dataKey)"))
+        XCTAssertFalse(sync.contains("defaults.set(password, forKey: Self.passwordKey)"))
     }
 
     // MARK: - Architectural boundary (hexagonal)

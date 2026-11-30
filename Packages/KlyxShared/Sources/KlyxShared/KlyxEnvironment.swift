@@ -12,6 +12,11 @@ public enum Klyx {
     public static let bundleID = "com.klyxsign.app"
     public static let displayName = "KlyxSign"
     public static let urlScheme = "klyxsign"
+    /// Canonical portal, source checkout, and license metadata.
+    public static let websiteURL = "https://raynmahbub.github.io/KlyxSign/"
+    public static let repositoryURL = "https://github.com/raynmahbub/KlyxSign"
+    public static let sourceCodeURL = "https://github.com/raynmahbub/KlyxSign"
+    public static let licenseName = "AGPL-3.0"
     /// The project's own published source feed, independent of any bootstrapper.
     public static let sourceFeedURL = "https://raynmahbub.github.io/KlyxSign/source.json"
     public static let betaFeedURL = "https://raynmahbub.github.io/KlyxSign/nightly.json"
@@ -76,6 +81,11 @@ public enum KlyxPaths {
     /// iOS reserves that directory for incoming system handoffs.
     public static var stagedIPAs: URL {
         support.appendingPathComponent("StagedIPAs", isDirectory: true)
+    }
+
+    /// Immutable, content-addressed remote downloads, isolated from one-shot imports.
+    public static var downloadedIPAs: URL {
+        stagedIPAs.appendingPathComponent("Downloads", isDirectory: true)
     }
 
     /// Compatibility name for the app's received-file queue. The path is app-owned,
