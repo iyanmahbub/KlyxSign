@@ -25,8 +25,8 @@ struct SignedLibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
+        // No NavigationStack of its own: the parent navigation stack owns the bar.
+        Group {
                 if signed.isEmpty {
                     emptyStateView
                 } else {
@@ -58,7 +58,6 @@ struct SignedLibraryView: View {
             .task {
                 await deps.certificateTrust.refreshIfNeeded()
             }
-        }
         .sheet(item: $missingPrompt) { prompt in
             MissingOriginalPromptSheet(prompt: prompt) { pickedURL in
                 missingPrompt = nil

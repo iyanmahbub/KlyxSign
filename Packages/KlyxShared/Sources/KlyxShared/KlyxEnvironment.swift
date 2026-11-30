@@ -108,28 +108,51 @@ public enum KlyxPaths {
 }
 
 /// Host-level tab selection. Deliberately separate from KlyxSignerUI's `AppState.tab`
-/// and LiveContainer's `SharedModel.selectedTab`: neither models five tabs, so each
-/// vendored view is embedded without letting it drive the host's selection.
+/// and LiveContainer's `SharedModel.selectedTab`: neither models the host's four tabs,
+/// so each vendored view is embedded without letting it drive the host's selection.
+///
+/// The 2026-11 overhaul collapsed Library and Certificates into the Containers and
+/// Settings tabs respectively (Home Screen apps live in Containers; certificate
+/// management lives in Settings ▸ Signing & Apple Account). Deep links keep working:
+/// `klyxsign://tab/library` and `klyxsign://tab/certificates` are accepted aliases
+/// resolved by `KlyxDeepLink`.
 public enum KlyxTab: Int, CaseIterable, Identifiable, Sendable {
-    case containers, discover, library, certificates, settings
+    case discover, containers, sources, settings
     public var id: Int { rawValue }
+
+    /// Stable string identifier used for persistence (launch tab, tab order).
+    public var tabID: KlyxTabID {
+        switch self {
+        case .discover: return .discover
+        case .containers: return .containers
+        case .sources: return .sources
+        case .settings: return .settings
+        }
+    }
+
+    public init?(tabID: KlyxTabID) {
+        switch tabID {
+        case .discover: self = .discover
+        case .containers: self = .containers
+        case .sources: self = .sources
+        case .settings: self = .settings
+        }
+    }
 
     public var title: String {
         switch self {
-        case .containers: return "Containers"
         case .discover: return "Discover"
-        case .library: return "Library"
-        case .certificates: return "Certificates"
+        case .containers: return "Containers"
+        case .sources: return "Sources"
         case .settings: return "Settings"
         }
     }
 
     public var systemImage: String {
         switch self {
-        case .containers: return "shippingbox.fill"
         case .discover: return "globe"
-        case .library: return "square.stack.3d.up.fill"
-        case .certificates: return "checkmark.seal.fill"
+        case .containers: return "shippingbox.fill"
+        case .sources: return "antenna.radiowaves.left.and.right"
         case .settings: return "gearshape.fill"
         }
     }

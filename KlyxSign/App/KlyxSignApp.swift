@@ -92,7 +92,10 @@ final class KlyxAppDelegate: NSObject, UIApplicationDelegate {
         KlyxBootstrap.bootstrap()
         // Escalate to Safe Mode if the previous launch never reported healthy, before
         // the first container screen is built, and reconcile rapid tweak crash-loop records.
-        SafeModeGuard.shared.evaluateAtStartup()
+        // Auto-escalation honors the persisted Safe Mode Guard rule; when off, only the
+        // user's manual toggle arms it.
+        SafeModeGuard.shared.evaluateAtStartup(
+            autoGuard: DependencyContainer.shared.signingRules.rules.safeModeGuard)
         TweakCrashGuardService.shared.reconcilePendingLaunchAtStartup()
         DependencyContainer.shared.start()
         return true

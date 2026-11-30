@@ -74,6 +74,17 @@ struct InstallRoutingSheet: View {
             }
             .navigationTitle("Install")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                // Seed per-attempt strip overrides from the user's IPA & Signing Rules
+                // (Settings → IPA & Signing Rules). Only seeds empty defaults, so a
+                // sheet restored after reconfiguration keeps the user's last choices.
+                if overrides.isEmpty {
+                    let rules = deps.signingRules.rules
+                    overrides.stripWatchApp = rules.stripWatchDefault
+                    overrides.stripAppExtensions = rules.stripExtensionsDefault
+                    overrides.stripAppGroups = rules.stripAppGroupsDefault
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }.disabled(running)

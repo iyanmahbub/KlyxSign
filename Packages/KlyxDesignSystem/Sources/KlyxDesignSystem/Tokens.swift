@@ -24,7 +24,9 @@ public enum KlyxTokens {
     }
 
     public enum Brand {
-        public static let accent: Color = .pink
+        /// Klyx Crimson — the brand accent. Mirrors `#F43F5E`.
+        public static let accent: Color = Color(hex: "#F43F5E")
+        public static let accentHex = "#F43F5E"
     }
 }
 

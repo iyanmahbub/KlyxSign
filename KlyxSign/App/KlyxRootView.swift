@@ -2,7 +2,7 @@
 //  KlyxRootView.swift
 //  KlyxSign
 //
-//  The five-tab workspace. Tab selection is owned by KlyxWorkspace, not by
+//  The four-tab workspace. Tab selection is owned by KlyxWorkspace, not by
 //  AppState.tab (4 tabs) or SharedModel.selectedTab (LiveContainer's own tabs),
 //  so neither vendored view can fight the host for selection.
 //
@@ -11,7 +11,17 @@
 //  AppState / DataManager / LCAppSortManager, which is why those are injected here and
 //  nowhere else.
 //
+//  Global chrome layered by this file:
+//    * the themed background + accent tint from Appearance preferences,
+//    * a persistent signing mini-player above the tab bar (tappable, expands the
+//      OneView Pipeline sheet),
+//    * the clipboard auto-detect banner,
+//    * the `klyxsign://` deep links and the notifications features post
+//      (`.klyxCodeScanned`, `.klyxTabRequested`, `.klyxCredentialHandoffRequested`).
+//
 
+import Foundation
+import KlyxDesignSystem
 import KlyxShared
 import SwiftUI
 
@@ -30,7 +40,7 @@ enum WorkspaceSheet: Identifiable {
 @MainActor
 final class KlyxWorkspace: ObservableObject {
     static let shared = KlyxWorkspace()
-    @Published var tab: KlyxTab = .containers
+    @Published var tab: KlyxTab = .discover
     /// Set when a file arrives from the Inbox/AirDrop and needs a routing decision.
     @Published var decision: RouteDecision?
     @Published var routerError: String?
@@ -71,7 +81,9 @@ final class KlyxWorkspace: ObservableObject {
                 )
                 decision = route
                 activeSheet = .install(route)
-                tab = route.mode == .container ? .containers : .library
+                // Both routes surface in Containers: container guests in the Guest
+                // Runtime list, SpringBoard installs in the Home Screen list.
+                tab = .containers
             } catch {
                 routerError = error.localizedDescription
             }
@@ -82,29 +94,36 @@ final class KlyxWorkspace: ObservableObject {
 struct KlyxRootView: View {
     @EnvironmentObject private var deps: DependencyContainer
     @EnvironmentObject private var workspace: KlyxWorkspace
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var appliedLaunchTab = false
+    @State private var presentingPipeline = false
+
+    private var appearance: KlyxAppearancePreferences { deps.appearance.preferences.validated() }
 
     var body: some View {
-        TabView(selection: $workspace.tab) {
-            ContainersView()
-                .tabItem { Label(KlyxTab.containers.title, systemImage: KlyxTab.containers.systemImage) }
-                .tag(KlyxTab.containers)
-
-            DiscoverView()
-                .tabItem { Label(KlyxTab.discover.title, systemImage: KlyxTab.discover.systemImage) }
-                .tag(KlyxTab.discover)
-
-            SignedLibraryView()
-                .tabItem { Label(KlyxTab.library.title, systemImage: KlyxTab.library.systemImage) }
-                .tag(KlyxTab.library)
-
-            EngineCertificatesView()
-                .tabItem { Label(KlyxTab.certificates.title, systemImage: KlyxTab.certificates.systemImage) }
-                .tag(KlyxTab.certificates)
-
-            SettingsTab()
-                .tabItem { Label(KlyxTab.settings.title, systemImage: KlyxTab.settings.systemImage) }
-                .tag(KlyxTab.settings)
+        ZStack {
+            KlyxThemeBackground(theme: appearance.theme)
+            tabBar
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 8) {
+                        if let offer = deps.clipboard.currentOffer {
+                            ClipboardBanner(offer: offer)
+                                .environmentObject(deps)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                        SigningMiniPlayer(onExpand: { presentingPipeline = true })
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 4)
+                    .animation(.easeInOut(duration: 0.25), value: deps.clipboard.currentOffer)
+                    .animation(.easeInOut(duration: 0.25), value: deps.pipeline.isJobActive)
+                    .animation(.easeInOut(duration: 0.25), value: deps.pipeline.handoffReady)
+                }
         }
+        .tint(appearance.accent.color)
+        .preferredColorScheme(preferredScheme)
         .sheet(item: Binding(
             get: { workspace.activeSheet },
             set: { newValue in
@@ -122,6 +141,7 @@ struct KlyxRootView: View {
                         deps.report(job: .install, progress: 0, subject: decision.displayName)
                         do {
                             let guest = try await deps.containers.importGuest(from: input)
+                            cleanupStagedCopyIfEnabled(decision.input)
                             deps.report(job: nil, progress: 1, status: "Added to Containers")
                             return "\(guest.displayName) was added. Open it from Containers to test launch."
                         } catch {
@@ -152,6 +172,10 @@ struct KlyxRootView: View {
                                                 subject: decision.displayName, status: stage)
                                 }
                             }
+                            cleanupStagedCopyIfEnabled(decision.input)
+                            // iOS owns the install from here — publish the handoff so the
+                            // mini-player and the pipeline sheet confirm it.
+                            JobPipelineCenter.shared.markHandoffReady(subject: decision.displayName)
                             deps.report(job: nil, progress: 1, status: message)
                             return message
                         } catch {
@@ -165,6 +189,10 @@ struct KlyxRootView: View {
                 CredentialHandoffView().environmentObject(deps)
             }
         }
+        .sheet(isPresented: $presentingPipeline) {
+            OneViewPipelineSheet()
+                .environmentObject(deps)
+        }
         .alert("Could not complete this link",
                isPresented: Binding(get: { workspace.routerError != nil },
                                     set: { if !$0 { workspace.routerError = nil } })) {
@@ -176,6 +204,128 @@ struct KlyxRootView: View {
             guard let url = note.object as? URL else { return }
             workspace.evaluate(url)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .klyxCodeScanned)) { note in
+            guard let code = note.object as? String else { return }
+            routeScannedCode(code)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .klyxTabRequested)) { note in
+            guard let raw = note.object as? String,
+                  let id = KlyxTabID(rawValue: raw),
+                  let tab = KlyxTab(tabID: id) else { return }
+            workspace.tab = tab
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .klyxCredentialHandoffRequested)) { _ in
+            workspace.presentCredentialHandoff()
+        }
+        .onAppear {
+            if !appliedLaunchTab {
+                appliedLaunchTab = true
+                if let launch = KlyxTab(tabID: appearance.launchTab) {
+                    workspace.tab = launch
+                }
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                Task { await deps.clipboard.poll() }
+            }
+        }
+    }
+
+    // MARK: - Tab bar
+
+    private var tabBar: some View {
+        TabView(selection: $workspace.tab) {
+            ForEach(appearance.tabOrder, id: \.self) { id in
+                tabScreen(for: id)
+                    .tabItem { tabItem(for: id) }
+                    .tag(tab(for: id))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tabScreen(for id: KlyxTabID) -> some View {
+        switch id {
+        case .discover: DiscoverView()
+        case .containers: ContainersView()
+        case .sources: SourcesTab()
+        case .settings: SettingsTab()
+        }
+    }
+
+    private func tabItem(for id: KlyxTabID) -> some View {
+        let tab = tab(for: id)
+        if appearance.iconOnlyTabBar {
+            return AnyView(Image(systemName: tab.systemImage))
+        }
+        return AnyView(Label(tab.title, systemImage: tab.systemImage))
+    }
+
+    private func tab(for id: KlyxTabID) -> KlyxTab {
+        KlyxTab(tabID: id) ?? .discover
+    }
+
+    private var preferredScheme: ColorScheme? {
+        switch appearance.theme.schemeHint {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    /// Post-install cleanup: when enabled in Settings → IPA & Signing Rules, the
+    /// staged copy is deleted once the app has been handed off to iOS. Failures are
+    /// non-fatal — the staged file is disk usage, not state.
+    private func cleanupStagedCopyIfEnabled(_ input: ReviewedIPA) {
+        guard deps.signingRules.rules.deleteStagedAfterInstall else { return }
+        let staged = input.url
+        // Only ever delete inside the app's own staging areas; never a user file.
+        let stagedRoot = KlyxPaths.stagedIPAs.standardizedFileURL.path + "/"
+        let workRoot = KlyxPaths.work.standardizedFileURL.path + "/"
+        let candidate = staged.standardizedFileURL.path
+        guard candidate.hasPrefix(stagedRoot) || candidate.hasPrefix(workRoot) else { return }
+        try? FileManager.default.removeItem(at: staged)
+    }
+
+    // MARK: - Code routing (QR / Direct URL)
+
+    private func routeScannedCode(_ raw: String) {
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else { return }
+
+        if let url = URL(string: code), url.scheme?.lowercased() == Klyx.urlScheme {
+            KlyxDeepLink.handle(url, workspace: workspace, state: AppState.shared, deps: deps)
+            return
+        }
+
+        let lowered = code.lowercased()
+        if lowered.hasPrefix("github:") || lowered.hasSuffix(".json") || lowered.contains("source.json") {
+            // Route through the same https://-only policy as the add-source sheet —
+            // a raw clipboard string must not reach the network without normalize.
+            guard SourceURLPolicy.normalize(code) != nil else {
+                workspace.routerError = "That source address isn't allowed (https links and github:owner/repo only)."
+                return
+            }
+            Task {
+                do {
+                    try await deps.repository.addSource(code)
+                    workspace.tab = .sources
+                } catch {
+                    workspace.routerError = error.localizedDescription
+                }
+            }
+            return
+        }
+        if lowered.hasPrefix("https://") || lowered.hasPrefix("http://"),
+           lowered.hasSuffix(".ipa") || lowered.hasSuffix(".tipa") {
+            let encoded = code.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? code
+            if let url = URL(string: "klyxsign://install?url=\(encoded)") {
+                KlyxDeepLink.handle(url, workspace: workspace, state: AppState.shared, deps: deps)
+            }
+            return
+        }
+        workspace.routerError = "That code isn't an app link, install link, or source."
     }
 }
 

@@ -104,6 +104,8 @@ final class IPAPreflightService: IPAPreflightPort {
             watchApps: listWatchApps(in: appBundle),
             appGroups: declaredAppGroups(in: appBundle, mainInspection: mainResult)
         )
+        let entitlements = entitlementsPlist(in: appBundle)
+        let privacy = PrivacyNutritionLabelBuilder.privacyLabel(plist: plist, entitlements: entitlements)
         let compatibility = evaluateCompatibility(
             bundleID: bundleID,
             requestedAppGroups: nested.appGroups,
@@ -120,7 +122,8 @@ final class IPAPreflightService: IPAPreflightPort {
             architectures: mainResult.architectures,
             encryption: encryption,
             nestedTargets: nested,
-            certificateCompatibility: compatibility
+            certificateCompatibility: compatibility,
+            privacy: privacy
         )
     }
 
@@ -390,5 +393,17 @@ final class IPAPreflightService: IPAPreflightPort {
             return []
         }
         return groups
+    }
+
+    /// Reads `archived-expanded-entitlements.xcent` when present. This is a plain
+    /// plist in IPAs produced by Xcode's archive pipeline; absence is normal for
+    /// ad-hoc packages, so an empty dictionary is the honest default.
+    nonisolated static func entitlementsPlist(in appBundle: URL) -> [String: Any] {
+        let xcentURL = appBundle.appendingPathComponent("archived-expanded-entitlements.xcent")
+        guard let data = try? Data(contentsOf: xcentURL),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+            return [:]
+        }
+        return plist
     }
 }

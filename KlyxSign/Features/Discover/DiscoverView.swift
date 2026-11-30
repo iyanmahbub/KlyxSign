@@ -36,9 +36,23 @@ struct DiscoverView: View {
     }
 
     private var filteredEntries: [CatalogAppEntry] {
-        snapshot.entries.filter { entry in
-            entry.matches(category: selectedCategory, searchQuery: debouncedSearchQuery)
-        }
+        let skipped = deps.sourceRules.skippedBundleIDs()
+        let pinned = deps.sourceRules.pinnedBundleIDs()
+        // Pinned apps sort first (stable otherwise); skipped apps are hidden from
+        // the catalog entirely and from update suggestions.
+        return snapshot.entries
+            .filter { entry in
+                entry.matches(category: selectedCategory, searchQuery: debouncedSearchQuery)
+                    && !skipped.contains(entry.bundleIdentifier)
+            }
+            .enumerated()
+            .sorted { lhs, rhs in
+                let lp = pinned.contains(lhs.element.bundleIdentifier) ? 0 : 1
+                let rp = pinned.contains(rhs.element.bundleIdentifier) ? 0 : 1
+                if lp != rp { return lp < rp }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
     }
 
     var body: some View {
@@ -96,10 +110,14 @@ struct DiscoverView: View {
         .sheet(item: $selectedEntry) { entry in
             CatalogAppDetailSheet(
                 entry: entry,
-                downloadingOfferingID: downloadingOfferingID
-            ) { offering in
-                Task { await downloadAndRoute(entry: entry, offering: offering) }
-            }
+                downloadingOfferingID: downloadingOfferingID,
+                pinned: deps.sourceRules.pinnedBundleIDs().contains(entry.bundleIdentifier),
+                skipped: deps.sourceRules.skippedBundleIDs().contains(entry.bundleIdentifier),
+                onTogglePin: { deps.sourceRules.setPinned($0, bundleID: entry.bundleIdentifier) },
+                onToggleSkip: { deps.sourceRules.setSkipped($0, bundleID: entry.bundleIdentifier) },
+                onDownload: { offering in
+                    Task { await downloadAndRoute(entry: entry, offering: offering) }
+                })
         }
         .sheet(isPresented: $showingSourcesSheet) {
             sourcesManagementSheet
@@ -218,6 +236,7 @@ struct DiscoverView: View {
                     CatalogAppCardRow(
                         entry: entry,
                         isDownloading: entry.offerings.contains { $0.id == downloadingOfferingID },
+                        isPinned: deps.sourceRules.pinnedBundleIDs().contains(entry.bundleIdentifier),
                         onOpenDetail: { selectedEntry = entry },
                         onQuickGet: {
                             if let top = entry.defaultOffering {

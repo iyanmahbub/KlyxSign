@@ -41,7 +41,8 @@ final class RouteFallbackPlannerTests: XCTestCase {
         appGroups: [String] = [],
         missingAppGroups: [String] = [],
         certificateIssues: [String] = [],
-        hasSelectedCertificate: Bool = true
+        hasSelectedCertificate: Bool = true,
+        isExpired: Bool = false
     ) -> IPAPreflightReport {
         let encryption = BinaryEncryptionSummary(
             isEncrypted: encrypted,
@@ -57,6 +58,7 @@ final class RouteFallbackPlannerTests: XCTestCase {
             hasSelectedCertificate: hasSelectedCertificate,
             bundleIDMatches: true,
             deviceUDIDIncluded: true,
+            isExpired: isExpired,
             grantedAppGroups: [],
             missingAppGroups: missingAppGroups,
             issues: certificateIssues

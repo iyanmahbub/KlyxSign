@@ -15,7 +15,9 @@
 //    klyxsign://install?path=<file path>    route a local IPA
 //    klyxsign://install?url=<https url>&tunnel=1
 //                                          confirm a paired install on the normal route sheet
-//    klyxsign://tab/<containers|discover|library|certificates|settings>
+//    klyxsign://tab/<discover|containers|sources|settings>
+//                                          legacy aliases: library -> containers,
+//                                          certificates -> settings
 //    klyxsign://transfer                    start the local uploader
 //    klyxsign://source?url=<https url>      subscribe an AltStore-style source
 //                                          (the altdirect.app hand-off shape) and
@@ -59,14 +61,17 @@ enum KlyxDeepLink {
 
         switch host {
         case "tab":
-            if let tab = KlyxTab.allCases.first(where: { $0.title.lowercased() == component }) {
+            // Legacy aliases so older links land somewhere sensible.
+            let aliases: [String: KlyxTab] = ["library": .containers, "certificates": .settings]
+            if let tab = aliases[component]
+                ?? KlyxTab.allCases.first(where: { $0.title.lowercased() == component }) {
                 workspace.tab = tab
             } else {
                 workspace.routerError = "Unknown tab \"\(component)\" in the link."
             }
 
         case let route where Self.isCredentialImportRouteHost(route):
-            workspace.tab = .certificates
+            workspace.tab = .settings
             workspace.presentCredentialHandoff()
 
         case "install":

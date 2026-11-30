@@ -214,7 +214,8 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
             material: material,
             expiresAt: cert.expires,
             now: currentNow,
-            materialFingerprint: fingerprint
+            materialFingerprint: fingerprint,
+            nonce: nonceProvider()
         )
     }
 

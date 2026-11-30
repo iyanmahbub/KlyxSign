@@ -107,8 +107,11 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
     /// Call once at launch, before the first container screen is built.
     ///
     /// Escalates to Safe Mode when the last recorded launch never reported healthy
-    /// and is recent enough to be the same incident.
-    func evaluateAtStartup() {
+    /// and is recent enough to be the same incident. `autoGuard` is the persisted
+    /// Safe Mode Guard rule from IPA & Signing Rules; when it is off, the record is
+    /// still consumed (so it cannot escalate later once the rule goes back on) but
+    /// Safe Mode never arms by itself — the user's manual toggle still works.
+    func evaluateAtStartup(autoGuard: Bool = true) {
         guard let pending: String = read(Key.pending) else { return }
         let startedAt: Double = read(Key.pendingAt) ?? 0
         let decision = Self.startupDecision(pendingBundleID: pending,
@@ -121,7 +124,7 @@ final class SafeModeGuard: ObservableObject, SafeModePort {
         remove(Key.pending)
         remove(Key.pendingAt)
 
-        if case .escalate(let bundleID) = decision {
+        if autoGuard, case .escalate(let bundleID) = decision {
             activate(for: bundleID)
         }
     }

@@ -87,7 +87,13 @@ final class OCSPRevocationHardeningTests: XCTestCase {
         return OCSPDERCodec.derTLV(tag: 0x30, value: tbsCert + sigAlgTLV + signatureBits)
     }
 
-    private func makeFixture(now: Date, ocspURLs: [String]) throws -> (leafDER: Data, issuerDER: Data, certID: OCSPCertID) {
+    private struct Fixture {
+        let leafDER: Data
+        let issuerDER: Data
+        let certID: OCSPCertID
+    }
+
+    private func makeFixture(now: Date, ocspURLs: [String]) throws -> Fixture {
         let validity = (notBefore: now.addingTimeInterval(-86_400), notAfter: now.addingTimeInterval(7 * 86_400))
         let issuerDER = makeSyntheticCertificateDER(
             serialBytes: [0x01], issuerCN: "Test Root", subjectCN: "Test WWDR CA",
@@ -104,7 +110,7 @@ final class OCSPRevocationHardeningTests: XCTestCase {
             serialBytes: Data([0x42, 0x99]),
             serialTLV: OCSPDERCodec.derTLV(tag: 0x02, value: Data([0x42, 0x99]))
         )
-        return (leafDER, issuerDER, certID)
+        return Fixture(leafDER: leafDER, issuerDER: issuerDER, certID: certID)
     }
 
     // MARK: - Nonce round-trip & replay rejection
