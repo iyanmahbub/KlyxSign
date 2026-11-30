@@ -88,8 +88,8 @@ enum TwoFactorDiagnostics {
     }
 
     private static func integerValue(_ value: Any) -> Int? {
-        if let number = value as? NSNumber {
-            return number.intValue
+        if let integer = value as? Int {
+            return integer
         }
         if let string = value as? String {
             return Int(string.trimmingCharacters(in: .whitespacesAndNewlines))

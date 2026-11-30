@@ -195,7 +195,7 @@ extension CodeSignerService {
                                                  newRootID: String) -> String? {
         let targetIsNestedUnderSource = newRootID.hasPrefix(oldRootID + ".")
         if targetIsNestedUnderSource,
-           (identifier == newRootID || identifier.hasPrefix(newRootID + ".")) {
+           identifier == newRootID || identifier.hasPrefix(newRootID + ".") {
             return nil
         }
         if identifier == oldRootID { return newRootID }
@@ -483,26 +483,4 @@ extension CodeSignerService {
         return (finalSlice.prepared, cdHash20)
     }
 
-    private static func buildCodeDirectoryForSlice(
-        slice: PreparedMachOSlice,
-        input: MachOSignInput,
-        requirementsBlob: Data,
-        xmlEntitlementsBlob: Data?,
-        derEntitlementsBlob: Data?
-    ) -> Data {
-        buildCodeDirectory(
-            machOBytes: Data(slice.prepared.prefix(slice.codeLimit)),
-            codeLimit: slice.codeLimit,
-            identifier: input.identifier,
-            teamID: input.teamID,
-            execSegBase: slice.info.text_fileoff,
-            execSegLimit: slice.info.text_filesize,
-            isMainExecutable: input.isMainExecutable,
-            infoPlistData: input.infoPlistData,
-            requirementsBlob: requirementsBlob,
-            codeResourcesData: input.codeResourcesData,
-            xmlEntitlementsBlob: xmlEntitlementsBlob,
-            derEntitlementsBlob: derEntitlementsBlob
-        )
-    }
 }

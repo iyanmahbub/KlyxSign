@@ -3,14 +3,20 @@ import KlyxShared
 import XCTest
 @testable import KlyxSign
 
+private struct MachOSliceFixture {
+    let cpuType: UInt32
+    let subtype: UInt32
+    let data: Data
+}
+
 final class IPAToolsTests: XCTestCase {
 
     func testUniversalMachOCanBeReducedToTheRequestedSlice() throws {
         let arm64 = thinHeader(cpuType: 0x0100_000c, subtype: 0)
-        let x86_64 = thinHeader(cpuType: 0x0100_0007, subtype: 3)
+        let intel64 = thinHeader(cpuType: 0x0100_0007, subtype: 3)
         let universal = fatBinary(slices: [
-            (cpuType: 0x0100_000c, subtype: 0, data: arm64),
-            (cpuType: 0x0100_0007, subtype: 3, data: x86_64)
+            MachOSliceFixture(cpuType: 0x0100_000c, subtype: 0, data: arm64),
+            MachOSliceFixture(cpuType: 0x0100_0007, subtype: 3, data: intel64)
         ])
 
         let result = try MachOInspector.thin(data: universal, retaining: "arm64", path: "Payload/App")
@@ -29,7 +35,7 @@ final class IPAToolsTests: XCTestCase {
             }
         }
 
-        var malformed = fatBinary(slices: [(0x0100_000c, 0, arm64)])
+        var malformed = fatBinary(slices: [MachOSliceFixture(cpuType: 0x0100_000c, subtype: 0, data: arm64)])
         malformed[16] = 0xff // Corrupt the 32-bit slice offset.
         XCTAssertTrue(MachOInspector.hasMachOHeaderMagic(malformed))
         XCTAssertThrowsError(try MachOInspector.thin(data: malformed, retaining: "arm64", path: "App")) { error in
@@ -83,10 +89,10 @@ final class IPAToolsTests: XCTestCase {
         try plist.write(to: app.appendingPathComponent("Info.plist"))
 
         let arm64 = thinHeader(cpuType: 0x0100_000c, subtype: 0)
-        let x86_64 = thinHeader(cpuType: 0x0100_0007, subtype: 3)
+        let intel64 = thinHeader(cpuType: 0x0100_0007, subtype: 3)
         let universal = fatBinary(slices: [
-            (cpuType: 0x0100_000c, subtype: 0, data: arm64),
-            (cpuType: 0x0100_0007, subtype: 3, data: x86_64)
+            MachOSliceFixture(cpuType: 0x0100_000c, subtype: 0, data: arm64),
+            MachOSliceFixture(cpuType: 0x0100_0007, subtype: 3, data: intel64)
         ])
         try universal.write(to: app.appendingPathComponent("Thin"))
 
@@ -127,7 +133,7 @@ final class IPAToolsTests: XCTestCase {
         return bytes
     }
 
-    private func fatBinary(slices: [(cpuType: UInt32, subtype: UInt32, data: Data)]) -> Data {
+    private func fatBinary(slices: [MachOSliceFixture]) -> Data {
         let tableEnd = 8 + slices.count * 20
         var offset = tableEnd
         var entries = Data()

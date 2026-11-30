@@ -23,6 +23,12 @@ struct MachOInspectionResult: Equatable {
     var embeddedAppGroups: [String]
 }
 
+struct MachOThinningResult: Equatable {
+    var data: Data
+    var removedArchitectures: [String]
+    var changed: Bool
+}
+
 enum MachOInspector {
     private static let mhMagic: UInt32 = 0xfeed_face
     private static let mhMagic64: UInt32 = 0xfeed_facf
@@ -75,7 +81,7 @@ enum MachOInspector {
     /// Malformed fat tables fail closed instead of silently publishing a partial IPA.
     static func thin(data: Data,
                      retaining architecture: String,
-                     path: String) throws -> (data: Data, removedArchitectures: [String], changed: Bool) {
+                     path: String) throws -> MachOThinningResult {
         let allowedArchitectureCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
         guard !architecture.isEmpty, architecture.utf8.count <= 64,
               architecture.unicodeScalars.allSatisfy({ allowedArchitectureCharacters.contains($0) }) else {
@@ -94,7 +100,7 @@ enum MachOInspector {
                     found: result.architectures
                 )
             }
-            return (data, [], false)
+            return MachOThinningResult(data: data, removedArchitectures: [], changed: false)
         }
 
         let is64BitFat = magic == fatMagic64
@@ -158,7 +164,11 @@ enum MachOInspector {
             )
         }
         let removed = Array(Set(slices.map { $0.architecture }.filter { $0 != architecture })).sorted()
-        return (data.subdata(in: selected.range), removed, true)
+        return MachOThinningResult(
+            data: data.subdata(in: selected.range),
+            removedArchitectures: removed,
+            changed: true
+        )
     }
 
     // MARK: - Fat container

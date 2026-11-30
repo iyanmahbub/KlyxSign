@@ -68,6 +68,23 @@ final class SigningEngineServiceTests: XCTestCase {
         return extensionBundle
     }
 
+    private func addNestedExtensions(to app: URL, executableData: Data) throws {
+        _ = try makeExtension(
+            in: app,
+            container: "PlugIns",
+            name: "Share",
+            bundleID: "com.vendor.share",
+            executableData: executableData
+        )
+        _ = try makeExtension(
+            in: app,
+            container: "Extensions",
+            name: "Widget",
+            bundleID: "com.vendor.widget",
+            executableData: executableData
+        )
+    }
+
     func testWildcardProfileRewritesAndSignsNestedExtension() async throws {
         let files = try fixture()
         let rawProfile = try Data(contentsOf: files.appendingPathComponent("fixture.mobileprovision"))
@@ -89,20 +106,7 @@ final class SigningEngineServiceTests: XCTestCase {
         try ArchiveExtractor.extractZip(at: files.appendingPathComponent("input.ipa"), to: inputTree)
         let sourceApp = try SmartInstallRouter.rootApp(in: inputTree)
         let appExecutable = try Data(contentsOf: sourceApp.appendingPathComponent("Example"))
-        _ = try makeExtension(
-            in: sourceApp,
-            container: "PlugIns",
-            name: "Share",
-            bundleID: "com.vendor.share",
-            executableData: appExecutable
-        )
-        _ = try makeExtension(
-            in: sourceApp,
-            container: "Extensions",
-            name: "Widget",
-            bundleID: "com.vendor.widget",
-            executableData: appExecutable
-        )
+        try addNestedExtensions(to: sourceApp, executableData: appExecutable)
 
         let ipa = work.appendingPathComponent("nested.ipa")
         try ArchiveExtractor.createZip(from: inputTree, to: ipa, compressionLevel: 1)
