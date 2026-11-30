@@ -18,7 +18,7 @@
 #     A Swift target can have exactly one @main and one bridging header, which is
 #     why the excluded-file lists below are not optional.
 #
-#   * KlyxSubstrate.framework is built from Engines/KlyxHook/SayoHook.c. It is
+#   * KlyxSubstrate.framework is built from Core/KlyxHook/SayoHook.c. It is
 #     embedded (never linked) because it exports MSHookFunction & friends for the
 #     *guest* process; linking it into KlyxSign would interpose our own symbols.
 #     Same posture as upstream SayoSign's CydiaSubstrate target.
@@ -76,21 +76,21 @@ packages:
 targets:
 
   # ===========================================================================
-  #  KlyxSubstrate.framework — the hooking engine (Engines/KlyxHook)
+  #  KlyxSubstrate.framework — the hooking engine (Core/KlyxHook)
   # ===========================================================================
   KlyxSubstrate:
     type: framework
     platform: iOS
     deploymentTarget: "15.0"   # vendored C: builds at the old floor unchanged
     sources:
-      - path: Engines/KlyxHook/SayoHook.c
+      - path: Core/KlyxHook/SayoHook.c
     # SayoHook.c implements MSHookMessageEx with the Objective-C runtime
     # (class_/method_ functions). The file is pure C, so nothing auto-links
     # libobjc and the framework fails to link with undefined _class_addMethod,
     # _method_setImplementation & friends.
     dependencies:
       - sdk: libobjc.tbd
-    # No Info.plist is vendored for this framework: Engines/KlyxHook/Info.plist is
+    # No Info.plist is vendored for this framework: Core/KlyxHook/Info.plist is
     # the *hook dylib's* plist (CFBundlePackageType is not FMWK), so XcodeGen
     # generates a correct one instead of reusing it.
     info:
