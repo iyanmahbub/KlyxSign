@@ -135,6 +135,11 @@ public enum RouteFallbackPlanner {
         if report?.encryption.isEncrypted == true {
             return []
         }
+        // Without an audit there is nothing to route on: offer only the re-audit,
+        // never a transport switch or strip based on a guess.
+        if report == nil {
+            return [.recheckRoute]
+        }
 
         let deviceRoute = plan.requireTunnel || plan.mode == .springboard || context.prefersDeviceInstall
         var actions: [RouteFallbackAction] = []
@@ -151,9 +156,6 @@ public enum RouteFallbackPlanner {
             }
         }
 
-        if report == nil {
-            actions.append(.recheckRoute)
-        }
         return actions
     }
 

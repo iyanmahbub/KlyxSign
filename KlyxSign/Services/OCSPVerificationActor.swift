@@ -98,12 +98,14 @@ actor OCSPVerificationActor {
                          material: OCSPP12Material,
                          expiresAt: Date,
                          now: Date,
-                         materialFingerprint: String? = nil) async -> CertificateTrustSnapshot {
+                         materialFingerprint: String? = nil,
+                         nonce: Data? = nil) async -> CertificateTrustSnapshot {
         let outcome = await verifyCertificate(
             leafDER: material.leafDER,
             candidateChain: material.chainDERs,
             expiresAtOverride: expiresAt,
-            now: now
+            now: now,
+            nonce: nonce
         )
         let snapshot = CertificateTrustSnapshot(
             certificateID: certificateID,
