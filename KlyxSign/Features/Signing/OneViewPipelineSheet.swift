@@ -20,22 +20,11 @@ struct OneViewPipelineSheet: View {
 
     private var pipeline: PipelineProgressPort { deps.pipeline }
 
-    @State private var logExpanded = false
-
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 14) {
-                    headerCard
-                    stepperCard
-                    engineLogCard
-                    if pipeline.handoffReady {
-                        handoffCard
-                    } else if pipeline.lastRunFailed {
-                        failureCard
-                    }
-                }
-                .padding(16)
+                OneViewPipelineContent()
+                    .padding(16)
             }
             .klyxScrollEdgeSoft()
             .navigationTitle("OneView Pipeline")
@@ -56,6 +45,29 @@ struct OneViewPipelineSheet: View {
                     }
                     .disabled(pipeline.events.isEmpty)
                 }
+            }
+        }
+    }
+}
+
+/// Shared pipeline dashboard rendered both in the standalone mini-player sheet
+/// and inline in the unified IPA review sheet. The import flow therefore has one
+/// presentation surface without duplicating progress, stepper, log, or recovery UI.
+struct OneViewPipelineContent: View {
+    @EnvironmentObject private var deps: DependencyContainer
+    @State private var logExpanded = false
+
+    private var pipeline: PipelineProgressPort { deps.pipeline }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            headerCard
+            stepperCard
+            engineLogCard
+            if pipeline.handoffReady {
+                handoffCard
+            } else if pipeline.lastRunFailed {
+                failureCard
             }
         }
     }

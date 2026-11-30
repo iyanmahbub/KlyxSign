@@ -5,7 +5,7 @@
 1. **Strict hexagonal boundaries.** `KlyxSign/Features/` and `Packages/KlyxDesignSystem/Sources`
    depend exclusively on generic SDK UI frameworks, `KlyxShared`, and `KlyxDesignSystem`.
    All disk, Keychain, network, Mach-O, Lockdown/AFC, and guest runtime operations live behind
-   protocols in `Packages/KlyxShared/Sources/KlyxShared/Ports.swift` and concrete adapters in
+   protocols in `Packages/KlyxShared/Sources/KlyxShared/*Ports.swift` and concrete adapters in
    `KlyxSign/Services/`, `KlyxSign/Storage/`, and `Core/`.
 2. **AGPL-3.0 licensing.** Do not add third-party code or dependencies incompatible with
    distributing the application under `LICENSE` (AGPL-3.0).

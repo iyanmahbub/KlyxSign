@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the first-party Core/KlyxMachO + Core/KlyxZip C11 signing pipeline.
+"""Exercise the first-party Core/KlyxMachO C11 signing pipeline, including KlyxZip.
 
 Compiles `Core/KlyxMachO/{KlyxMachO.c,KlyxZip.c}` with `-std=c11 -Wall -Wextra -Werror`,
 unpacks the disposable ARM64 IPA fixture, seals nested `ExampleKit.framework` and root

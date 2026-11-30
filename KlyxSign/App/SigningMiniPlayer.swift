@@ -16,6 +16,7 @@ import SwiftUI
 
 struct SigningMiniPlayer: View {
     @ObservedObject private var pipeline = JobPipelineCenter.shared
+    var canExpand = true
     var onExpand: () -> Void
 
     var body: some View {
@@ -24,8 +25,11 @@ struct SigningMiniPlayer: View {
                 pill
             }
             .buttonStyle(.plain)
+            .disabled(!canExpand)
             .accessibilityLabel(accessibilityText)
-            .accessibilityHint("Opens the full pipeline")
+            .accessibilityHint(canExpand
+                               ? "Opens the full pipeline"
+                               : "The open IPA review already contains the OneView Pipeline")
         }
     }
 

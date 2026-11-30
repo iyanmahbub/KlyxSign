@@ -19,7 +19,7 @@ raw fetches are scratch, not repo content). Verdicts:
 ## What we merged
 
 Three capabilities, small and Foundation-only, each behind the existing port
-discipline (`KlyxShared` DTOs in `Packages/KlyxShared/Sources/KlyxShared/Ports.swift`, `Services/` adapter, tests with fixture
+discipline (`KlyxShared` DTOs in `SigningPorts.swift`, `CatalogPorts.swift`, `ContainerPorts.swift`, `TransferPorts.swift`, and `SettingsPorts.swift`; `Services/` adapters; tests with fixture
 bytes):
 
 | Capability | From | Where it landed |
@@ -35,7 +35,7 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 
 | Project | Verdict | Notes |
 |---|---|---|
-| [khcrysalis/Feather](https://github.com/khcrysalis/Feather) (now `claration/Feather`) | present | The reference on-device signer for developer certificates: cert-pair import, signing, install, source repos. KlyxSign covers the same flow through `SigningEnginePort` + `CertificatePort` + `RepositoryCatalogPort`, with its own engines. |
+| [khcrysalis/Feather](https://github.com/khcrysalis/Feather) (now `claration/Feather`) | present | The reference on-device signer for developer certificates: cert-pair import, signing, install, source repos. KlyxSign covers the same flow through `SigningEnginePort` + `CertificatePort` + `RepositoryCatalogPort`, with its first-party Swift services and Core modules. |
 | [TomerGamerTV/FeatherPlus](https://github.com/TomerGamerTV/FeatherPlus), [bendernina/FeatherPlus](https://github.com/bendernina/FeatherPlus) | present | Stock Feather re-releases. No distinct capability to merge. |
 | [FrizzleM/FreeSign](https://github.com/FrizzleM/FreeSign) | present | "BreakFree's version of Feather". Same shape. |
 | [mirazbakis/Odysseus](https://github.com/mirazbakis/Odysseus) | present | Feather + FreeSign based store/signer with a combined catalog. KlyxSign's `RepositoryCatalogService` + Discover tab cover the catalog role. |
@@ -52,13 +52,13 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | Project | Verdict | Notes |
 |---|---|---|
 | [altstoreio/AltStore](https://github.com/altstoreio/AltStore) | present | The original: personal-certificate sideloading + periodic background refresh. KlyxSign's `BackgroundRenewalService` + `CertificatePort.refresh()` are the refresh story. |
-| [SideStore/SideStore](https://github.com/SideStore/SideStore) | present | Compare its paired install and refresh operations. KlyxSign’s PR #5 baseline linked stubs; this branch links Rust on iphoneos. Neither upstream behavior nor that link proves a physical install. |
+| [SideStore/SideStore](https://github.com/SideStore/SideStore) | present | Compare its paired install and refresh operations. KlyxSign’s PR #5 baseline linked stubs; KlyxSign uses the first-party C11 `Core/KlyxDeviceLink` implementation on device. Neither a successful build nor an upstream comparison proves a physical install. |
 | [NexSideloading/NexStore](https://github.com/NexSideloading/NexStore) | present | Feather-style store ("install and manage applications in a single app"). |
 | [Lolendor/LBox](https://github.com/Lolendor/LBox) | present | Repository manager + downloader with LiveContainer integration. `RepositoryCatalogPort.apps(from:)` + the container bridge cover this. |
 | [barismd/BariStore](https://github.com/barismd/BariStore) | present | Install/refresh/update sideloaded apps with a free Apple ID. |
 | [Sami-Wali/ryP0](https://github.com/Sami-Wali/ryP0) | present | Discover, download, and auto-update supported iOS apps. `RepositoryCatalogPort.checkForUpdates()` + `UpdateReport` are the update half. |
 | [lmsld/ipa-catalog](https://github.com/lmsld/ipa-catalog) | out of scope | Self-hosted *web* app publishing AltStore-compatible JSON. Useful as a source, not as app code. |
-| [FrizzleM/SideInstaller](https://github.com/FrizzleM/SideInstaller), [NexSideloading/NexSideloader](https://github.com/NexSideloading/NexSideloader), [mirazbakis/AltLoad](https://github.com/mirazbakis/AltLoad) | present | Bootstrap installers ("install SideStore/LiveContainer from your iPhone"). KlyxSign's analogous tunnel route is not operational in the default build because the Rust static library is not linked. |
+| [FrizzleM/SideInstaller](https://github.com/FrizzleM/SideInstaller), [NexSideloading/NexSideloader](https://github.com/NexSideloading/NexSideloader), [mirazbakis/AltLoad](https://github.com/mirazbakis/AltLoad) | present | Bootstrap installers ("install SideStore/LiveContainer from your iPhone"). KlyxSign's analogous tunnel route uses first-party C11 device-link code; actual pairing and install behavior still require physical-device validation. |
 | [username252510/Purple-Installer](https://github.com/username252510/Purple-Installer) | out of scope | A *web* tool that signs+installs Feather/Ksign with a certificate. The in-app flow supersedes it. |
 
 ## Guest execution and injection

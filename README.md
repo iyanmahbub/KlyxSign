@@ -55,7 +55,7 @@ else's certificate and die with it. You sign it once with your own identity; see
 
 ## ✨ What it is
 
-KlyxSign is an original standalone iOS product for signing, installing and running compatible apps in a guest runtime. The host uses ports for routing, storage and device delivery; some integrated screens call their engines directly. The [capability map](docs/audit/source-feature-map.md) documents the implementation and the [device-validation checklist](docs/device-validation.md) separates implementation claims from physical-device evidence.
+KlyxSign is an original standalone iOS product for signing, installing and running compatible apps in a guest runtime. Its SwiftUI features use Foundation-only ports, first-party Swift services adapt those contracts, and the app is backed by first-party C11 / Objective-C modules under `Core/`. All IPA entry points converge on one review sheet; no import silently signs or installs an archive. The [capability map](docs/audit/source-feature-map.md) documents the implementation and the [device-validation checklist](docs/device-validation.md) separates implementation claims from physical-device evidence.
 
 ---
 
@@ -63,7 +63,7 @@ KlyxSign is an original standalone iOS product for signing, installing and runni
 
 ### 🧭 Smart routing
 
-Import an IPA with **Containers → +** or open it from Files. The sheet identifies the app and recommends guest registration or a Home Screen install. A `remote-notification` background mode or bundled extension suggests that the app needs an installed identity. This is a heuristic, not a compatibility guarantee. The routed signer currently refuses extension/Watch targets: they need separate provisioning. Registering a guest is not a successful launch.
+Import from **Files**, the **Share Sheet**, an HTTPS install URL, **LAN Upload**, or **Discover** and KlyxSign opens the same **IPA X-Ray, Preflight & OneView Pipeline** sheet. It shows archive metadata, Mach-O encryption, nested targets, entitlements, privacy signals, and profile compatibility before choosing guest registration or Home Screen delivery. Suggested one-tap working-copy pills are **Sign Without Watch App**, **Sign Without Extensions**, and **Strip App Groups**; the original IPA is never modified. A `remote-notification` background mode or bundled extension is a routing hint, not a compatibility guarantee. Registering a guest is not a successful launch.
 
 ### 🔏 Signing identities and profiles
 
@@ -100,7 +100,7 @@ Import an IPA with **Containers → +** or open it from Files. The sheet identif
 - **Repository browsing** with real newer-version detection, not just a version string
 - **Remote IPA downloads** — HTTP(S)-only links without embedded credentials; checks final redirect, a 2 GiB size ceiling and ZIP signature before adding the file to Inbox
 - **Device setup & pairing** — on compatible iOS 27+ devices, KlyxSign probes LocalDevVPN's `10.7.0.1:49152` endpoint, starts Apple's on-device pairing flow, and stores the resulting record with complete file protection. Developer Mode can only be enabled by you in iOS Settings; tunnel reachability is not proof of pairing or installation.
-- **Device transport** — device builds require the Rust library; pairing, reachability and actual delivery still require a compatible phone
+- **Device transport** — the phone build uses the first-party C11 `Core/KlyxDeviceLink` implementation and Swift adapters; pairing, reachability and actual delivery still require a compatible phone
 
 ### 📺 Live Activities
 
@@ -131,45 +131,66 @@ Static, offline, and it uploads nothing:
 - **Hexagonal split** enforced at compile time via local Swift packages
   (`Packages/KlyxShared`, `Packages/KlyxDesignSystem`) and checked by
   `Tools/klyx-arch-check.py` *and* `KlyxSignTests` — `Features/` and
-  `KlyxDesignSystem` are physically isolated from `Engines/` and `Services/`
+  `KlyxDesignSystem` depend on ports, not concrete `Services/` adapters or `Core/` modules
 - **Native and script tests** cover repository integrity, vault vectors, routing, pairing/tunnel readiness, Apple ID 2FA diagnostics, shell syntax and URL validation
 - **Deterministic prepare pipeline** — `Tools/klyx-prepare.sh` is idempotent and
   leaves 0 dirty files from a clean clone
 - **Brand artwork is generated** from geometry, with its own assertions — no alpha,
   full bleed, one connected glyph, contrast ≥ 3:1
-- **Upstream untouched** — vendored notices and attribution preserved verbatim
+- **First-party Core** — native C11 and Objective-C modules under `Core/`; source and ownership details remain in the audit docs
 
 ---
 
 ## 🏗️ Architecture
 
-Six host layers, one dependency arrow, enforced at module boundaries and in static/unit checks:
+One four-tab workspace, one dependency arrow, enforced at module boundaries and in static/unit checks:
 
+```text
+Discover · Containers · Sources · Settings
+        │
+KlyxSign/Features/                     SwiftUI; all screens use KlyxShared ports
+        │
+Packages/KlyxShared/                   Foundation-only DTOs and capability ports
+  SigningPorts.swift · CatalogPorts.swift · ContainerPorts.swift · TransferPorts.swift · SettingsPorts.swift
+        │
+KlyxSign/App/                           composition, navigation, routing, and import handoff
+        │
+KlyxSign/Services/ · KlyxSign/Storage/ first-party Swift adapters and persistence
+        │
+Core/                                   first-party C11 / Objective-C runtime and package modules
+  KlyxMachO (includes KlyxZip.c/.h) · KlyxDeviceLink · KlyxGuestRuntime · KlyxHook
 ```
-Features/ · Packages/KlyxDesignSystem   SwiftUI + KlyxShared only — no engine symbol, no FileManager
-        │                               Packages/KlyxShared (Ports.swift + KlyxEnvironment.swift)
-App/                                    DependencyContainer · ScreenFactory · SafeModeGuard
-Services/ · Storage/                    adapters + isolated Swift actors — the only layer touching engines & disk
-Engines/                                vendored upstream, verbatim
-```
+
+The archive ZIP implementation (`KlyxZip.c` and `KlyxZip.h`) lives inside
+`Core/KlyxMachO/`. That module inspects and mutates Mach-O slices and provides the
+bounded ZIP/IPA routines. `Core/KlyxDeviceLink` implements the native device-link
+codecs; `Core/KlyxGuestRuntime` and `Core/KlyxHook` provide guest loading and ARM64
+hooking. These are first-party modules compiled from this repository’s C11 and
+Objective-C sources.
 
 **4 targets:** the app, the Live Activity extension, the test bundle, and
-`KlyxSubstrate` — the hooking engine, embedded but never linked, because it
-exports `MSHookFunction` for the *guest* process.
+`KlyxSubstrate` — the first-party hooking framework, embedded but never linked,
+because it exports `MSHookFunction` for the *guest* process.
 
-The five vendored screens reach `Features/` as `AnyView` through `ScreenFactory`.
-That one type-erased seam keeps the arrow one-way while letting vendored screens
-keep their own `@EnvironmentObject` design.
+`ScreenFactory` supplies picker and capability-screen seams to `Features/`; it does
+not expose concrete storage, signing, or transport implementations. The four tabs
+are `Discover`, `Containers`, `Sources`, and `Settings`. Settings is one searchable
+index with six sections: Signing & Apple Account; IPA & Signing Rules; Delivery,
+Pairing & LAN; Appearance & Experience; Vault, Storage & Diagnostics; and About
+KlyxSign. Files, Share Sheet, HTTPS URLs, LAN Upload, and Discover IPA handoffs all
+enter the same review sheet, which embeds the shared OneView pipeline dashboard; the
+signing mini-player and clipboard banner share a bottom safe-area inset above the tab
+bar.
 
 <details>
 <summary><b>Why one module instead of frameworks?</b></summary>
 
 <br>
 
-The integrated engine models are internal types with no module boundary; splitting
-them into frameworks would mean marking hundreds of types `public`. One target,
-one `@main`, one bridging header — which is why the excluded-file lists in
-`project.yml` are not optional.
+The host app compiles its first-party Swift adapters and native Core modules in one
+target. Splitting those internal contracts into frameworks would require widening
+access across a large set of implementation types. One target, one `@main`, one
+bridging header — which is why the excluded-file lists in `project.yml` are not optional.
 
 </details>
 
@@ -205,7 +226,7 @@ For certificate interoperability, if an external source offers a user-facing exp
 
 ### 🔌 Pairing-tunnel install (requires a compatible device)
 
-The iPhone target builds the locked Rust transport; only the simulator uses unavailable stubs. A linked transport is **not** proof of a valid pairing record, reachable device, compatible signed IPA, install or launch. See the [device-validation checklist](docs/device-validation.md) and [pinned upstream ledger](docs/audit/upstreams.md) before treating any route as validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are not a fallback for profiles requiring paired installation.
+The iPhone target builds the first-party C11 device-link implementation. A successful build is **not** proof of a valid pairing record, reachable device, compatible signed IPA, install or launch. See the [device-validation checklist](docs/device-validation.md) and [pinned upstream ledger](docs/audit/upstreams.md) before treating any route as validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are not a fallback for profiles requiring paired installation.
 
 ### 🧰 The classic route
 
@@ -253,7 +274,7 @@ Package `Payload/KlyxSign.app` into an `.ipa` and sign it out of band.
 
 ```bash
 python3 Tools/klyx-arch-check.py     # boundaries, plists, ATS policy, Live Activity isolation
-python3 Tools/test-signing-core.py   # Core/KlyxMachO + Core/KlyxZip C11 signing & CMS verification
+python3 Tools/test-signing-core.py   # Core/KlyxMachO (`KlyxMachO.c` + `KlyxZip.c`) C11 signing & CMS verification
 python3 Tools/test-idev-link.py      # Core/KlyxDeviceLink C11 ABI & link-map verification
 python3 Tools/test-archive-safety.py # traversal, symlink, collision, bomb & CRC bounds
 python3 Tools/klyx-vault-vector.py   # .klyxbackup format vectors
@@ -271,7 +292,7 @@ python3 Tools/render-icon.py --check # icon: size, alpha, full bleed, contrast
 | [Pinned upstream ledger](docs/audit/upstreams.md) | Immutable revisions, inspected files, licensing notes and reuse boundaries |
 | [Device validation](docs/device-validation.md) | Physical-device run sheet, acceptance gates and evidence record template |
 | 📘 [Getting started](docs/getting-started.md) | Bootstrapping the app, first certificate, first install, failure modes |
-| 🧭 [Using KlyxSign](docs/usage.md) | All five tabs, the routing sheet, importing, automation, backup, storage layout |
+| 🧭 [Using KlyxSign](docs/usage.md) | The four tabs, the unified IPA review sheet, importing, automation, backup, storage layout |
 | ⚖️ [Signing & routing limits](docs/signing-limits.md) | Why it cannot self-install, how routing decides, cleartext policy, Safe Mode's blind spot |
 | 🎨 [Brand artwork](docs/design/README.md) | Where the brand lives, which files are generated, how the master reads at small sizes, and the iOS 26/27 icon appearances |
 | 🗂️ [Repository layout](docs/architecture/layout.md) | Every directory and why it sits there |

@@ -2,8 +2,8 @@
 //  SettingsTab.swift
 //  KlyxSign/Features/Settings
 //
-//  Tab shell for settings. Hosts `HostSettingsView` (the host's own sections) and, as a
-//  navigation destination, the vendored signing settings.
+//  Tab shell for the unified, searchable six-section settings index. Detail
+//  destinations remain inside the same settings navigation stack.
 //
 //  Everything that used to read `BackgroundRenewalService.shared` /
 //  `LocalTransferService.shared` directly now goes through the ports, so this file has
@@ -17,7 +17,7 @@ import SwiftUI
 struct SettingsTab: View {
     var body: some View {
         NavigationStack {
-            HostSettingsView()
+            UnifiedSettingsSections()
         }
     }
 }

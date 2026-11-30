@@ -4,7 +4,7 @@
 //
 //  Pre-Flight IPA Audit card shown before signing or registering a guest.
 //  Strict Foundation + SwiftUI only; consumes `IPAPreflightReport` and
-//  `SigningOverrides` DTOs from Shared/Ports.swift.
+//  `SigningOverrides` DTOs from KlyxShared's signing contracts.
 //
 
 import Foundation
@@ -16,6 +16,7 @@ struct IPAPreflightAuditCard: View {
     let report: IPAPreflightReport
     let deviceRoute: Bool
     let running: Bool
+    let signingReady: Bool
     @Binding var overrides: SigningOverrides
     let onOneTapRetry: (SigningOverrideAction) -> Void
 
@@ -45,7 +46,7 @@ struct IPAPreflightAuditCard: View {
 
     private var headerRow: some View {
         HStack {
-            Label("Pre-Flight Audit", systemImage: "checklist.checked")
+            Label("IPA X-Ray · Preflight", systemImage: "checklist.checked")
                 .font(.subheadline.weight(.semibold))
             Spacer()
             StatusPill(
@@ -238,41 +239,62 @@ struct IPAPreflightAuditCard: View {
 
     private var overridesSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("One-tap working-copy overrides")
+            Text("One-tap working-copy remediation")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            Text("Stripping operates only on a temporary working copy. Your original imported IPA is never modified.")
+            Text("Each pill applies the fix and immediately retries signing. Changes affect only a temporary working copy; the imported IPA stays untouched.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if !signingReady {
+                Label("Select a signing identity to use one-tap remediation.",
+                      systemImage: "person.badge.key")
+                    .font(.caption2)
+                    .foregroundStyle(SemanticColor.warning.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             ForEach(report.suggestedOverrides) { action in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Toggle(isOn: binding(for: action)) {
-                            Text(action.buttonTitle)
-                                .font(.caption.weight(.semibold))
+                VStack(alignment: .leading, spacing: 5) {
+                    Button {
+                        if overrides.contains(action) {
+                            setOverride(action, enabled: false)
+                        } else {
+                            onOneTapRetry(action)
                         }
-                        .disabled(running)
+                    } label: {
+                        Label(action.buttonTitle,
+                              systemImage: overrides.contains(action) ? "checkmark.circle.fill" : "scissors")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(overrides.contains(action)
+                                             ? SemanticColor.positive.color : Color.accentColor)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(
+                                (overrides.contains(action)
+                                 ? SemanticColor.positive.color.opacity(0.12)
+                                 : Color.accentColor.opacity(0.12)),
+                                in: Capsule()
+                            )
+                            .overlay {
+                                Capsule()
+                                    .stroke((overrides.contains(action)
+                                             ? SemanticColor.positive.color.opacity(0.32)
+                                             : Color.accentColor.opacity(0.32)), lineWidth: 1)
+                            }
                     }
+                    .buttonStyle(.plain)
+                    .disabled(running || (!overrides.contains(action) && !signingReady))
+                    .accessibilityHint(overrides.contains(action)
+                                       ? "Removes this override from the current attempt"
+                                       : "Applies this fix to a working copy and retries signing")
 
                     Text(action.warningNote)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-
-                    if !overrides.contains(action) {
-                        Button {
-                            onOneTapRetry(action)
-                        } label: {
-                            Label(action.buttonTitle, systemImage: "scissors")
-                                .font(.caption.weight(.semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(running)
-                    }
                 }
                 .padding(8)
                 .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
@@ -280,17 +302,12 @@ struct IPAPreflightAuditCard: View {
         }
     }
 
-    private func binding(for action: SigningOverrideAction) -> Binding<Bool> {
-        Binding(
-            get: { overrides.contains(action) },
-            set: { enabled in
-                switch action {
-                case .stripAppExtensions: overrides.stripAppExtensions = enabled
-                case .stripWatchApp: overrides.stripWatchApp = enabled
-                case .stripAppGroups: overrides.stripAppGroups = enabled
-                }
-            }
-        )
+    private func setOverride(_ action: SigningOverrideAction, enabled: Bool) {
+        switch action {
+        case .stripAppExtensions: overrides.stripAppExtensions = enabled
+        case .stripWatchApp: overrides.stripWatchApp = enabled
+        case .stripAppGroups: overrides.stripAppGroups = enabled
+        }
     }
 
     private func auditValueRow(label: String, value: String) -> some View {

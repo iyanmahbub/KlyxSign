@@ -123,7 +123,8 @@ struct KlyxRootView: View {
                                     .environmentObject(deps)
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
                             }
-                            SigningMiniPlayer(onExpand: { presentingPipeline = true })
+                            SigningMiniPlayer(canExpand: workspace.activeSheet == nil,
+                                              onExpand: { presentingPipeline = true })
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
@@ -144,9 +145,9 @@ struct KlyxRootView: View {
         )) { sheet in
             switch sheet {
             case .install(let decision):
-            InstallRoutingSheet(
+            IPAReviewPipelineSheet(
                 plan: decision,
-                actions: InstallActions(
+                actions: IPAReviewActions(
                     addToContainers: { input in
                         // Container guests are signed at launch (GuestRuntimeStore does it
                         // before handing over); installing is unpack + register.

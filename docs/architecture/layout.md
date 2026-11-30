@@ -8,7 +8,7 @@ Where everything lives, and why.
 .
 ├── KlyxSign/                 the host application target
 │   ├── App/                  composition: DependencyContainer, ScreenFactory, deep links, Safe Mode
-│   ├── Features/             SwiftUI views — imports Foundation, SwiftUI, KlyxShared, KlyxDesignSystem only
+│   ├── Features/             SwiftUI: Discover, Containers, Sources, Settings, and the unified IPA review flow
 │   ├── Services/             first-party signing, Apple ID, Lockdown/AFC transport, guest runtime, OCSP, vault
 │   ├── Storage/              library, kept originals, and guest sandbox backup stores
 │   ├── Shared/               KlyxSign-Bridging-Header.h
@@ -21,14 +21,15 @@ Where everything lives, and why.
 │           ├── AppIconClear.png     generated · Clear · RGBA frosted glass
 │           └── Brandmark.png        generated · transparent K emblem
 │
-├── Core/                     first-party C11 and Objective-C engines
-│   ├── KlyxDeviceLink/       Lockdown big-endian plist framing, 40-byte AFC codec, cancellation tokens
-│   ├── KlyxMachO/            64-bit/FAT Mach-O parser/mutator/signer and hardened ZIP/IPA engine
+├── Core/                     100% first-party C11 and Objective-C modules
+│   ├── KlyxDeviceLink/       Lockdown plist framing, AFC codec, and native device-link helpers
+│   ├── KlyxMachO/            Mach-O parser/mutator/signer plus KlyxZip.c/.h for bounded ZIP/IPA work
 │   ├── KlyxHook/             ARM64 inline hooker, prologue relocator, GOT rebinder, ObjC swizzler
 │   └── KlyxGuestRuntime/     in-process dlopen guest loader and sandbox/Keychain/NSBundle hooks
 │
 ├── Packages/                 local Swift packages enforcing physical module boundaries
-│   ├── KlyxShared/           Foundation-only ports, DTOs, errors, and environment constants
+│   ├── KlyxShared/           Foundation-only DTOs and capability ports
+│   │   └── SigningPorts.swift · CatalogPorts.swift · ContainerPorts.swift · TransferPorts.swift · SettingsPorts.swift
 │   └── KlyxDesignSystem/     SwiftUI + KlyxShared design tokens, cards, pills, and ScreenFactoryPort
 │
 ├── Platform/                 WidgetKit Live Activity extension target
@@ -49,6 +50,23 @@ Where everything lives, and why.
 ├── project.yml               XcodeGen spec — the source of truth for the build
 └── README.md · CHANGELOG.md · CONTRIBUTING.md · LICENSE
 ```
+
+The ZIP/IPA implementation is in `Core/KlyxMachO/KlyxZip.c` and
+`Core/KlyxMachO/KlyxZip.h`, alongside the Mach-O parser in the same module. The
+first-party C11 / Objective-C surface is `KlyxMachO` (including `KlyxZip`),
+`KlyxDeviceLink`, `KlyxGuestRuntime`, and `KlyxHook`.
+
+The app has one four-tab workspace: **Discover**, **Containers**, **Sources**, and
+**Settings**. Settings is one searchable index with six sections: Signing & Apple
+Account; IPA & Signing Rules; Delivery, Pairing & LAN; Appearance & Experience;
+Vault, Storage & Diagnostics; and About KlyxSign. IPA imports from Files, the Share
+Sheet, HTTPS URLs, LAN Upload, and Discover converge on one **IPA X-Ray, Preflight &
+OneView Pipeline** sheet. The preflight card exposes one-tap working-copy fixes for
+**Sign Without Watch App**, **Sign Without Extensions**, and **Strip App Groups**.
+The shared pipeline dashboard is reused by the review sheet and the standalone
+mini-player sheet. The app shell stacks `SigningMiniPlayer` and `ClipboardBanner` in
+one `.safeAreaInset(edge: .bottom)` above the native tab bar so neither overlays tab
+content.
 
 ## Layout rules
 

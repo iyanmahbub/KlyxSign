@@ -38,7 +38,7 @@ QUIET = "--quiet" in sys.argv
 
 # Top-level directories a reference may start with. Kept explicit so a bare word in
 # prose ("Resources are owned by...") is not mistaken for a path.
-TOPS = ("KlyxSign", "Engines", "Packages", "Platform", "Config", "docs", "Tools", "KlyxSignTests")
+TOPS = ("KlyxSign", "Core", "Packages", "Platform", "Config", "docs", "Tools", "KlyxSignTests")
 
 TEXT_EXT = (".yml", ".yaml", ".py", ".sh", ".md", ".json", ".swift", ".js", ".html")
 
@@ -55,17 +55,8 @@ IGNORE_PREFIX = (
 
 # Absences that are real but outside this gate's power to fix, each with the reason.
 # A path here is reported, never silently dropped, so the list cannot become a place
-# to hide a mistake. These are all pre-existing and none is a path typo: the engine
-# checkpoint under `Engines/` is incomplete, and the rest are runtime artefacts.
+# to hide a mistake. The one copied Pages helper is a runtime artefact.
 KNOWN_ABSENT = {
-    "Engines/KlyxSandbox/Dependencies/OpenSSL.xcframework":
-        "upstream binary not vendored in this checkout",
-    "Engines/KlyxSandbox/ZSign/zsigner.cpp":
-        "only zsigner.h is present; the implementation is C++ kept out of the tree",
-    "Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCBootstrap.m":
-        "lives at Engines/KlyxSandbox/LiveContainer/LCBootstrap.m instead",
-    "Engines/KlyxIdev/lib":
-        "libsayoidev.a is not vendored; the Anisette path does not link yet",
     "docs/site/klyx-shell-bootstrap.sh":
         "copied from Tools/klyx-shell-bootstrap.sh during Pages deploy",
 }

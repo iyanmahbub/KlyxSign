@@ -3,7 +3,7 @@
 //  KlyxSign/Features/Containers
 //
 //  The Containers tab. Everything here talks to `DependencyContainer` and the ports in
-//  `Shared/Ports.swift`; nothing in this file names an engine type, `FileManager`,
+//  KlyxShared capability ports; nothing in this file names an engine type, `FileManager`,
 //  `UserDefaults`, `URLSession`, or `Security`.
 //
 //  Surfaces:

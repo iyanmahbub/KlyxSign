@@ -21,14 +21,14 @@ R2  Those same layers may not name any engine or system-service symbol: AppState
     EncryptedVaultService, LibraryService, RepositoryCatalogService, ...
 R3  Those layers may not touch the file system or the keychain directly:
     FileManager, UserDefaults, Keychain, SecItem*, UIApplication.
-R4  Every port protocol declared in Packages/KlyxShared/Sources/KlyxShared/Ports.swift
-    and ScreenFactoryPort.swift is implemented by exactly one type outside Features/,
+R4  Every port protocol declared in the five cohesive KlyxShared port files and
+    ScreenFactoryPort.swift is implemented by exactly one type outside Features/,
     and DependencyContainer wires all of them.
 R5  Identity is consistent: com.klyxsign.app / group.com.klyxsign.app /
     com.klyxsign.app.liveactivity appear identically in project.yml, Config/,
     Platform/, and the Swift constants.
 R7  `deps.<prop>` in a strict layer resolves: the property's declared type must be a
-    protocol from Ports.swift or ScreenFactoryPort.swift, and the member named on it
+    protocol from KlyxShared's port files or ScreenFactoryPort.swift, and the member named on it
     must exist in that protocol. This is the rule that catches a view quietly reaching
     past a port into a concrete adapter (it caught `deps.safeMode.setActive`, typed
     `SafeModeGuard`); it needs no compiler, which matters because nothing here can be
@@ -63,8 +63,8 @@ R8  The deployment floor agrees with the host code. NavigationStack, LabeledCont
     *uses*, so the app floor must be at least 16.0 while Features/ names them. This
     caught a real mismatch: the layer was written against NavigationStack while
     project.yml still said 15.0.
-R6  Engines/ is not modified by this checker's view of the architecture: no file under
-    KlyxSign/ imports a bridging header directly (only the app target has one).
+R6  Native Core headers are exposed only through the app target's bridging header;
+    no feature or package source imports it directly.
 """
 
 from __future__ import annotations
@@ -86,7 +86,11 @@ ALLOWED_IMPORTS = {
 }
 
 PORTS_FILES = [
-    "Packages/KlyxShared/Sources/KlyxShared/Ports.swift",
+    "Packages/KlyxShared/Sources/KlyxShared/SigningPorts.swift",
+    "Packages/KlyxShared/Sources/KlyxShared/CatalogPorts.swift",
+    "Packages/KlyxShared/Sources/KlyxShared/ContainerPorts.swift",
+    "Packages/KlyxShared/Sources/KlyxShared/TransferPorts.swift",
+    "Packages/KlyxShared/Sources/KlyxShared/SettingsPorts.swift",
     "Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/ScreenFactoryPort.swift",
 ]
 ENV_FILE = "Packages/KlyxShared/Sources/KlyxShared/KlyxEnvironment.swift"
@@ -282,7 +286,7 @@ def check_port_usage(failures: list[str]) -> int:
                                 f"DependencyContainer does not declare")
             elif declared not in protos:
                 failures.append(f"port-usage: {rel} reaches deps.{accessor} typed {declared}; "
-                                f"features may only touch a port from Shared/Ports.swift")
+                                f"features may only touch a port from KlyxShared")
             elif member not in protos[declared]:
                 failures.append(f"port-usage: {rel} calls deps.{accessor}.{member}, "
                                 f"which {declared} does not declare")
@@ -659,7 +663,7 @@ def check_app_transport_security(info: dict, failures: list[str]) -> int:
 def check_pairing_activity_contract(failures: list[str]) -> int:
     """R14: pairing readiness/storage and the shared Live Activity PIN stay wired."""
     checks = {
-        "Packages/KlyxShared/Sources/KlyxShared/Ports.swift": [
+        "Packages/KlyxShared/Sources/KlyxShared/TransferPorts.swift": [
             ("DevicePairingPort contract", "protocol DevicePairingPort"),
             ("pairing job kind", "case pairing"),
         ],

@@ -1,5 +1,5 @@
 //
-//  InstallRoutingSheet.swift
+//  IPAReviewPipelineSheet.swift
 //  KlyxSign/Features/Library
 //
 //  Confirms SmartInstallRouter's decision, displays the Pre-Flight IPA Audit Card
@@ -7,7 +7,7 @@
 //  stripping overrides, and offers one-tap recovery buttons on signing conflicts.
 //
 //  Dependency-free on purpose (Foundation + SwiftUI): the sheet receives plain
-//  closures (`InstallActions`) from the composition layer, so it can be
+//  closures (`IPAReviewActions`) from the composition layer, so it can be
 //  previewed in isolation and the arch checker has nothing to catch.
 //
 
@@ -18,22 +18,20 @@ import SwiftUI
 
 /// The mode-specific work, supplied by the composition layer (KlyxRootView).
 /// Closures, not protocols: the sheet is a leaf view and needs no substitution.
-struct InstallActions {
+struct IPAReviewActions {
     /// Unpacks the IPA and registers the guest; returns an outcome line.
     var addToContainers: (ReviewedIPA) async throws -> String
     /// Signs and installs to SpringBoard; `onProgress` reports (fraction 0...1, stage).
     var signAndInstall: (ArchiveSignRequest, _ onProgress: @escaping (Double, String) -> Void) async throws -> String
 }
 
-struct InstallRoutingSheet: View {
+struct IPAReviewPipelineSheet: View {
     let plan: RouteDecision
-    let actions: InstallActions
+    let actions: IPAReviewActions
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var deps: DependencyContainer
     @State private var running = false
-    @State private var progress: Double?
-    @State private var progressStage: String?
     @State private var outcome: String?
     @State private var recoveryError: SigningRecoveryError?
     @State private var preflight: IPAPreflightReport?
@@ -68,11 +66,11 @@ struct InstallRoutingSheet: View {
                 capabilitiesSection
                 tunnelAvailabilitySection
                 fallbackSection
-                progressSection
+                pipelineSection
                 readinessSection
                 recoveryAndOutcomeSection
             }
-            .navigationTitle("Install")
+            .navigationTitle("IPA X-Ray, Preflight & OneView Pipeline")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 // Seed per-attempt strip overrides from the user's IPA & Signing Rules
@@ -131,10 +129,8 @@ struct InstallRoutingSheet: View {
                     deviceRoute: deviceRoute,
                     running: running,
                     overrides: $overrides,
-                    onOneTapRetry: { action in
-                        overrides.enable(action)
-                        Task { await start(using: overrides) }
-                    }
+                    signingReady: deps.signing.isReady && deps.signing.selectedID != nil,
+                    onOneTapRetry: retryWithOverride
                 )
             } else if loadingPreflight {
                 HStack(spacing: 10) {
@@ -145,6 +141,21 @@ struct InstallRoutingSheet: View {
                 }
             }
         }
+    }
+
+    private var pipelineSection: some View {
+        Section {
+            OneViewPipelineContent()
+                .padding(.vertical, 4)
+        } header: {
+            Text("OneView Pipeline")
+        }
+    }
+
+    private func retryWithOverride(_ action: SigningOverrideAction) {
+        let updated = overrides.enabling(action)
+        overrides = updated
+        Task { await start(using: updated) }
     }
 
     private var deliverySection: some View {
@@ -249,31 +260,16 @@ struct InstallRoutingSheet: View {
         case .selectDifferentIdentity:
             highlightIdentityPicker = true
         case .applySuggestedOverrides:
+            var updated = overrides
             for suggested in activeReport?.suggestedOverrides ?? [] {
-                overrides.enable(suggested)
+                updated.enable(suggested)
             }
-            Task { await start(using: overrides) }
+            overrides = updated
+            Task { await start(using: updated) }
         case .stripComponents(let strip):
-            overrides.enable(strip)
-            Task { await start(using: overrides) }
+            retryWithOverride(strip)
         case .recheckRoute:
             Task { await reloadPreflight() }
-        }
-    }
-
-    @ViewBuilder
-    private var progressSection: some View {
-        if let progress {
-            Section(deviceRoute ? "Signing & installing" : "Adding guest") {
-                ProgressView(value: progress) {
-                    Text("\(Int(progress * 100))%")
-                }
-                if let progressStage, !progressStage.isEmpty {
-                    Text(progressStage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
         }
     }
 
@@ -303,8 +299,7 @@ struct InstallRoutingSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
 
                         Button {
-                            overrides.enable(action)
-                            Task { await start(using: overrides) }
+                            retryWithOverride(action)
                         } label: {
                             Label(action.buttonTitle, systemImage: "scissors")
                                 .font(.callout.weight(.semibold))
@@ -347,13 +342,10 @@ struct InstallRoutingSheet: View {
 
     private func start(using activeOverrides: SigningOverrides, forceContainer: Bool = false) async {
         running = true
-        progress = 0
         recoveryError = nil
         outcome = nil
         defer {
             running = false
-            progress = nil
-            progressStage = nil
         }
         do {
             if forceContainer || !deviceRoute {
@@ -369,10 +361,7 @@ struct InstallRoutingSheet: View {
                     certificateID: selectedID,
                     overrides: activeOverrides
                 )
-                outcome = try await actions.signAndInstall(request) { fraction, stage in
-                    progress = fraction
-                    progressStage = stage
-                }
+                outcome = try await actions.signAndInstall(request) { _, _ in }
             }
         } catch let recovery as SigningRecoveryError {
             recoveryError = recovery

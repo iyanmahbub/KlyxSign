@@ -55,12 +55,25 @@ private func stringLiterals(in source: String) -> [String] {
 @MainActor
 final class RepositoryConsistencyTests: XCTestCase {
 
+    private static let sharedPortFiles = [
+        "Packages/KlyxShared/Sources/KlyxShared/SigningPorts.swift",
+        "Packages/KlyxShared/Sources/KlyxShared/CatalogPorts.swift",
+        "Packages/KlyxShared/Sources/KlyxShared/ContainerPorts.swift",
+        "Packages/KlyxShared/Sources/KlyxShared/TransferPorts.swift",
+        "Packages/KlyxShared/Sources/KlyxShared/SettingsPorts.swift",
+        "Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/ScreenFactoryPort.swift"
+    ]
+
     private func read(_ relative: String) throws -> String {
         try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
     }
 
     private func exists(_ relative: String) -> Bool {
         FileManager.default.fileExists(atPath: root.appendingPathComponent(relative).path)
+    }
+
+    private func sharedPortSources() throws -> String {
+        try Self.sharedPortFiles.map { try read($0) }.joined(separator: "\n")
     }
 
     // MARK: - First-Party Engine & License Invariants
@@ -241,24 +254,21 @@ final class RepositoryConsistencyTests: XCTestCase {
                 let pattern = "(?<![\\w.])\(NSRegularExpression.escapedPattern(for: symbol))\\b"
                 if let range = source.range(of: pattern, options: .regularExpression) {
                     let line = source[source.startIndex..<range.lowerBound].filter { $0 == "\n" }.count + 1
-                    XCTFail("\(file):\(line) names \(symbol); it must go through a port in Shared/Ports.swift")
+                    XCTFail("\(file):\(line) names \(symbol); it must go through a KlyxShared port")
                 }
             }
         }
     }
 
     func testEveryPortHasExactlyOneImplementation() throws {
-        let ports = try [
-            read("Packages/KlyxShared/Sources/KlyxShared/Ports.swift"),
-            read("Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/ScreenFactoryPort.swift")
-        ].joined(separator: "\n")
+        let ports = try sharedPortSources()
         let declared = stringLiterals(in: "")
             + ports.components(separatedBy: "protocol ")
                 .dropFirst()
                 .map { $0.prefix { $0.isLetter || $0.isNumber || $0 == "_" } }
                 .map(String.init)
                 .filter { !$0.isEmpty }
-        XCTAssertGreaterThanOrEqual(declared.count, 8, "Ports.swift should declare the full port set")
+        XCTAssertGreaterThanOrEqual(declared.count, 8, "KlyxShared port files should declare the full port set")
 
         let hostFiles = fileListRecursive("KlyxSign").filter {
             !$0.hasPrefix("KlyxSign/Features") && !$0.hasPrefix("KlyxSign/Shared")
@@ -275,10 +285,7 @@ final class RepositoryConsistencyTests: XCTestCase {
     }
 
     func testDependencyContainerWiresEveryPort() throws {
-        let ports = try [
-            read("Packages/KlyxShared/Sources/KlyxShared/Ports.swift"),
-            read("Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/ScreenFactoryPort.swift")
-        ].joined(separator: "\n")
+        let ports = try sharedPortSources()
         let container = try read("KlyxSign/App/DependencyContainer.swift")
         for piece in ports.components(separatedBy: "protocol ").dropFirst() {
             let name = String(piece.prefix { $0.isLetter || $0.isNumber || $0 == "_" })

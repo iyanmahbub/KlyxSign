@@ -28,7 +28,7 @@ final class ScreenFactory: ScreenFactoryPort {
     }
 
     func libraryScreen() -> AnyView {
-        AnyView(AdHocSigningStudioView())
+        AnyView(IPAImportLauncherView())
     }
 
     func certificatesScreen() -> AnyView {
