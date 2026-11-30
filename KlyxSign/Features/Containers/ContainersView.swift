@@ -317,18 +317,12 @@ struct ContainersView: View {
 
     private func performPlusAction(_ action: KlyxPlusAction) {
         switch action {
-        case .files:
-            showingImportSheet = true
-        case .url:
-            showingDirectURL = true
-        case .lan:
-            NotificationCenter.default.post(name: .klyxTabRequested, object: KlyxRequestedTab.sources.rawValue)
-        case .qr:
-            showingQRScanner = true
+        case .files: showingImportSheet = true
+        case .url: showingDirectURL = true
+        case .lan: NotificationCenter.default.post(name: .klyxTabRequested, object: KlyxRequestedTab.sources.rawValue)
+        case .qr: showingQRScanner = true
         }
     }
-
-    // MARK: - Direct URL sheet
 
     private var directURLSheet: some View {
         NavigationStack {
@@ -395,8 +389,6 @@ struct ContainersView: View {
             }
         }
     }
-
-    // MARK: - Launch Actions
 
     private func launchGuestNormally(_ guestID: String) async {
         do {
