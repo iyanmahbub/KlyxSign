@@ -10,8 +10,8 @@ raw fetches are scratch, not repo content). Verdicts:
 - **merged** — a curated piece now ships in KlyxSign, adapted to the
   ports/adapters architecture (see [What we merged](#what-we-merged));
 - **present** — KlyxSign already covers the capability in its own way;
-- **vendored** — the code is already inside `Engines/` (see
-  `Engines/README.md` for pins and deltas);
+- **first-party** — implemented cleanly inside `Core/` and `KlyxSign/Services/`
+  (see `docs/architecture/layout.md`);
 - **index** — a curated list, used as a map rather than a feature source;
 - **out of scope** — different platform, different problem, or a capability
   that does not fit a signing/container app (e.g. jailbreak-only exploits).
@@ -44,7 +44,7 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | [korboybeats/KorSign](https://github.com/korboybeats/KorSign) | present | RyukSign fork (itself Feather-derived). |
 | [Nyasami/Ksign](https://github.com/Nyasami/Ksign) | present | "Feather + ESign had a child": Feather base with ESign-style UI. No capability KlyxSign lacks. |
 | [8yy/BatSign](https://github.com/8yy/BatSign) | present | "An on-device signer that behaves like the App Store" — store-style presentation of the same signing flow. (`AdGanamey/BatSign` from the brief does not resolve.) |
-| [Mesutcydev/ForgeSign-iOS](https://github.com/Mesutcydev/ForgeSign-iOS) | vendored | On-device signer wrapping **zsign** in SwiftUI. KlyxSign vendors the same API surface at `Engines/KlyxSandbox/ZSign` (Feather's modified copy) — uncompiled, with `KlyxSign/Services/KlyxSignerShim.m` implementing `ZSigner` on KlyxCoreC instead (see `Engines/README.md`). |
+| [Mesutcydev/ForgeSign-iOS](https://github.com/Mesutcydev/ForgeSign-iOS) | present | On-device signer wrapping **zsign** in SwiftUI. KlyxSign implements signing natively in `Core/KlyxMachO` and `KlyxSign/Services/Signing` without OpenSSL. |
 | [SternXD/SideSign](https://github.com/SternXD/SideSign) | out of scope | Swift package pinned to a personal SideStore fork; not a signer capability. |
 
 ## Stores, refresh and install
@@ -52,20 +52,20 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | Project | Verdict | Notes |
 |---|---|---|
 | [altstoreio/AltStore](https://github.com/altstoreio/AltStore) | present | The original: personal-certificate sideloading + periodic background refresh. KlyxSign's `BackgroundRenewalService` + `CertificatePort.refresh()` are the refresh story. |
-| [SideStore/SideStore](https://github.com/SideStore/SideStore) | present | Compare its paired install and refresh operations. KlyxSign's PR #5 baseline linked stubs; the current tree compiles a first-party Swift transport into every device build. Neither upstream behavior nor a linked transport proves a physical install. |
+| [SideStore/SideStore](https://github.com/SideStore/SideStore) | present | Compare its paired install and refresh operations. KlyxSign’s PR #5 baseline linked stubs; this branch links Rust on iphoneos. Neither upstream behavior nor that link proves a physical install. |
 | [NexSideloading/NexStore](https://github.com/NexSideloading/NexStore) | present | Feather-style store ("install and manage applications in a single app"). |
 | [Lolendor/LBox](https://github.com/Lolendor/LBox) | present | Repository manager + downloader with LiveContainer integration. `RepositoryCatalogPort.apps(from:)` + the container bridge cover this. |
 | [barismd/BariStore](https://github.com/barismd/BariStore) | present | Install/refresh/update sideloaded apps with a free Apple ID. |
 | [Sami-Wali/ryP0](https://github.com/Sami-Wali/ryP0) | present | Discover, download, and auto-update supported iOS apps. `RepositoryCatalogPort.checkForUpdates()` + `UpdateReport` are the update half. |
 | [lmsld/ipa-catalog](https://github.com/lmsld/ipa-catalog) | out of scope | Self-hosted *web* app publishing AltStore-compatible JSON. Useful as a source, not as app code. |
-| [FrizzleM/SideInstaller](https://github.com/FrizzleM/SideInstaller), [NexSideloading/NexSideloader](https://github.com/NexSideloading/NexSideloader), [mirazbakis/AltLoad](https://github.com/mirazbakis/AltLoad) | present | Bootstrap installers ("install SideStore/LiveContainer from your iPhone"). KlyxSign's analogous tunnel route is compiled into every device build; whether it installs depends on the pairing record, LocalDevVPN and the device. |
+| [FrizzleM/SideInstaller](https://github.com/FrizzleM/SideInstaller), [NexSideloading/NexSideloader](https://github.com/NexSideloading/NexSideloader), [mirazbakis/AltLoad](https://github.com/mirazbakis/AltLoad) | present | Bootstrap installers ("install SideStore/LiveContainer from your iPhone"). KlyxSign's analogous tunnel route is not operational in the default build because the Rust static library is not linked. |
 | [username252510/Purple-Installer](https://github.com/username252510/Purple-Installer) | out of scope | A *web* tool that signs+installs Feather/Ksign with a certificate. The in-app flow supersedes it. |
 
 ## Guest execution and injection
 
 | Project | Verdict | Notes |
 |---|---|---|
-| [LiveContainer/LiveContainer](https://github.com/LiveContainer/LiveContainer) | vendored | The guest-execution engine itself: `Engines/KlyxSandbox`, pinned and integrated via `ContainerRuntimeService`. |
+| [LiveContainer/LiveContainer](https://github.com/LiveContainer/LiveContainer) | present | Reference for in-process guest hosting; KlyxSign implements guest hosting in `Core/KlyxGuestRuntime` behind `ContainerRuntimeService`. |
 | [Lessica/TrollFools](https://github.com/Lessica/TrollFools) | out of scope | In-place tweak injection with insert_dylib + ChOma, for **TrollStore** devices. KlyxSign injects tweaks the LiveContainer way (`setTweaksEnabled`), not by perma-sign. |
 | [opa334/TrollStore](https://github.com/opa334/TrollStore), [opa334/ChOma](https://github.com/opa334/ChOma) | out of scope | Perma-sign via a CoreTrust bug (iOS ≤ 17.0, specific builds) and the Mach-O/CMS library written for it. Different security model than free-certificate signing; kept as reference only. |
 
@@ -87,18 +87,18 @@ is deliberately pure: if these tests ever need hardware, the port leaked.
 | [doronz88/pymobiledevice3](https://github.com/doronz88/pymobiledevice3) | out of scope | Python device tooling. Reference for protocol behaviour; wrong runtime for an iOS app. |
 | [ios-control/ios-deploy](https://github.com/ios-control/ios-deploy) | out of scope | macOS command-line install/debug (pre-iOS 17). |
 | [NyaMisty/AltServer-Linux](https://github.com/NyaMisty/AltServer-Linux) | out of scope | AltServer CLI for Linux hosts. |
-| [StikDebug-related `idevice`](https://github.com/jkcoxson/idevice) (via StikPair README) | reference | Protocol reference for tunnel pairing. KlyxSign does not vendor or link it: the transport is first-party Swift in `KlyxSign/Services/DeviceTransport`. |
+| [StikDebug-related `idevice`](https://github.com/jkcoxson/idevice) (via StikPair README) | present | Rust device-protocol library; KlyxSign implements Lockdown/AFC/InstallationProxy natively in `Core/KlyxDeviceLink` and `KlyxSign/Services/DeviceTransport`. |
 
 ## Signing engines and binary tools
 
 | Project | Verdict | Notes |
 |---|---|---|
-| [zhlynn/zsign](https://github.com/zhlynn/zsign) | vendored | Cross-platform re-signing + dylib injection. Feather's modified copy ships at `Engines/KlyxSandbox/ZSign`; `SigningEngineService` is the only place that picks an engine. |
-| [ProcursusTeam/ldid](https://github.com/ProcursusTeam/ldid) | out of scope | The classic codesign CLI (OpenSSL 3 fork of saurik's). KlyxSign signs through the C core (`KlyxCoreC`), not by invoking ldid. |
+| [zhlynn/zsign](https://github.com/zhlynn/zsign) | present | Cross-platform re-signing + dylib injection reference; KlyxSign uses `Core/KlyxMachO` and `KlyxSign/Services/Signing`. |
+| [ProcursusTeam/ldid](https://github.com/ProcursusTeam/ldid) | out of scope | The classic codesign CLI (OpenSSL 3 fork of saurik's). KlyxSign signs through `Core/KlyxMachO`, not by invoking ldid. |
 | [DanTheMan827/ios-app-signer](https://github.com/DanTheMan827/ios-app-signer) | out of scope | macOS GUI re-signer (ipa/deb/app/xcarchive). The on-device flow supersedes it for this app. |
 | [xtool-org/xtool](https://github.com/xtool-org/xtool) | out of scope | Cross-platform Xcode replacement (build/deploy from Linux/Windows/macOS). A build tool, not an app feature. |
 | [indygreg/apple-platform-rs](https://github.com/indygreg/apple-platform-rs) | out of scope | Rust crates for Apple platforms. Library material for other tools. |
-| [murk-sus/SayoSign](https://github.com/murk-sus/SayoSign) | vendored | KlyxSign's second engine family, in part: `Engines/KlyxCoreC` (C signing core), `KlyxHook` (tweak hooking), `Engines/KlyxSignerUI` (signer UI). Its pairing crate is not vendored: `sayoidev.h` is implemented in Swift instead. Pinned in `Engines/README.md`. |
+| [murk-sus/SayoSign](https://github.com/murk-sus/SayoSign) | present | Historical signer/transport reference; KlyxSign implements signing, hooking, transport, and UI first-party in `Core/` and `KlyxSign/`. |
 
 ## IPA tooling
 

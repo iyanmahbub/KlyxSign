@@ -178,11 +178,11 @@ recommendation.
 
 ---
 
-## Where the full list lives
+## Where the architecture layout lives
 
-This page covers signing and routing. For build-level gaps — a missing static library,
-an uncompiled tree, engine-level limitations — see
-[Engines/README.md](../Engines/README.md), which keeps the full list.
+This page covers signing and routing. For directory ownership across `KlyxSign/`,
+`Core/`, `Packages/`, and `Platform/`, see
+[Repository layout](architecture/layout.md).
 
 ---
 

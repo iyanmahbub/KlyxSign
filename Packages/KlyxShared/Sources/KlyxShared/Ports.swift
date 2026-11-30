@@ -9,7 +9,7 @@
 //  --------------------
 //  KlyxSign hosts two vendored applications (LiveContainer, SayoSign) in one module.
 //  That makes it very easy for a SwiftUI view to reach straight into `DataManager`,
-//  `AppState`, `LCUtils` or `FileManager` and work — until a vendored file is
+//  `AppState`, `KlyxGuestLoader` or `FileManager` and work — until a vendored file is
 //  re-pinned, excluded, or renamed, and the failure surfaces far from the view that
 //  caused it. The rule this file enforces is one-way and mechanical:
 //
@@ -2359,12 +2359,36 @@ public protocol RepositoryCatalogPort: AnyObject {
     func checkForUpdates() async -> UpdateReport
 }
 
-/// Apple account enrollment policy. Implemented by `AppleAccountEnrollmentService`.
+/// Two-factor verification channel requested during Apple ID GrandSlam sign-in.
+public enum AppleTwoFactorChallenge: String, Codable, Equatable, Sendable {
+    case trustedDeviceCode
+    case smsCode
+}
+
+/// Apple account enrollment policy and Developer Portal provisioning.
+/// Implemented by `AppleAccountEnrollmentService`.
 @MainActor
 public protocol AppleAccountPort: AnyObject {
     var defaultConflictPolicy: CertificateConflictPolicy { get }
     func resolveCertificateConflict(_ context: CertificateConflictContext,
                                     policy: CertificateConflictPolicy?) throws -> CertificateConflictResolution
+    func enrollAppleID(
+        email: String,
+        password: String,
+        conflictPolicy: CertificateConflictPolicy?,
+        twoFactorProvider: @escaping @MainActor (AppleTwoFactorChallenge) async throws -> String
+    ) async throws -> CertificateSummary
+}
+
+public extension AppleAccountPort {
+    func enrollAppleID(
+        email: String,
+        password: String,
+        conflictPolicy: CertificateConflictPolicy?,
+        twoFactorProvider: @escaping @MainActor (AppleTwoFactorChallenge) async throws -> String
+    ) async throws -> CertificateSummary {
+        throw PortError.invalidCredentialHandoff("Apple ID enrollment is unavailable in this test environment.")
+    }
 }
 
 /// Imports a bootstrapper handoff bundle through Services/ without exposing disk or
@@ -2374,14 +2398,39 @@ public protocol CredentialHandoffPort: AnyObject {
     func importCredentials(_ request: CredentialHandoffRequest) async throws -> CredentialHandoffReport
 }
 
-/// Certificate lifecycle. Implemented by `CertificateService`.
+/// Certificate lifecycle and signing preferences. Implemented by `CertificateService`.
 public protocol CertificatePort: AnyObject {
+    var targetUDID: String { get set }
+    var compressionLevel: Int { get set }
+    var appearanceMode: Int { get set }
+    var tunnelAddress: String { get set }
     func certificates() -> [CertificateSummary]
     func selectCertificate(_ id: String)
+    func deleteCertificate(_ id: String)
     func refresh() async -> RenewalReport
-    /// Mirrors the current certificate into the shared suite the engines read.
+    /// Mirrors the current certificate into the Keychain store read by the container runtime.
     @discardableResult
     func syncToEngines() -> Bool
+}
+
+public extension CertificatePort {
+    var targetUDID: String {
+        get { "" }
+        set { _ = newValue }
+    }
+    var compressionLevel: Int {
+        get { 6 }
+        set { _ = newValue }
+    }
+    var appearanceMode: Int {
+        get { 0 }
+        set { _ = newValue }
+    }
+    var tunnelAddress: String {
+        get { Klyx.pairingTunnelAddress }
+        set { _ = newValue }
+    }
+    func deleteCertificate(_ id: String) {}
 }
 
 /// Live OCSP revocation verification and brief result caching. Implemented by `OCSPChecker`.
@@ -2484,7 +2533,7 @@ public enum DocumentPickerKind: String, Sendable, CaseIterable {
     case vaultBackup
 }
 
-/// Presents the system document picker without leaking `Engines/` `FilePicker` into
+/// Presents the system document picker without leaking UIKit document pickers into
 /// composition or feature layers. Implemented by `DocumentPickerService`.
 @MainActor
 public protocol DocumentPickerPort: AnyObject {

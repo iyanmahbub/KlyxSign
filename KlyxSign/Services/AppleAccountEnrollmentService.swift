@@ -48,6 +48,35 @@ final class AppleAccountEnrollmentService: AppleAccountPort {
         )
     }
 
+    func enrollAppleID(
+        email: String,
+        password: String,
+        conflictPolicy: CertificateConflictPolicy?,
+        twoFactorProvider: @escaping @MainActor (AppleTwoFactorChallenge) async throws -> String
+    ) async throws -> CertificateSummary {
+        let state = AppState.shared
+        let stored = try await AppleAccount.enroll(
+            email: email,
+            password: password,
+            udid: state.settings.udid,
+            anisetteURL: state.settings.anisetteURL,
+            conflictPolicy: conflictPolicy,
+            state: state,
+            twoFactorProvider: twoFactorProvider
+        )
+        _ = CertificateSyncService.shared.syncCurrentCertificate(from: state)
+        return CertificateSummary(
+            id: stored.id.uuidString,
+            nickname: stored.nickname,
+            teamName: stored.profile.teamName,
+            serialNumber: stored.details.serial,
+            expiresAt: stored.expires,
+            daysLeft: stored.daysLeft,
+            isMirroredToEngines: CertificateSyncService.shared.isSynced(stored),
+            isSelected: state.settings.selectedCertificate == stored.id
+        )
+    }
+
     private static func sameSerial(_ lhs: String, _ rhs: String) -> Bool {
         let left = normalizedSerial(lhs)
         let right = normalizedSerial(rhs)

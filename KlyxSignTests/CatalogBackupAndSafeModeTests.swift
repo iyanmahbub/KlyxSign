@@ -271,7 +271,7 @@ final class CatalogBackupAndSafeModeTests: XCTestCase {
 
         // Inspect archive contents directly to confirm Caches/ and tmp/ were excluded
         let inspectDir = root.appendingPathComponent("inspect", isDirectory: true)
-        try SayoCore.unzip(archiveURL, to: inspectDir)
+        try ArchiveExtractor.extractZip(at: archiveURL, to: inspectDir)
         let manifestData = try Data(contentsOf: inspectDir.appendingPathComponent("backup-manifest.json"))
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -353,12 +353,12 @@ final class CatalogBackupAndSafeModeTests: XCTestCase {
 
         // 2. Tamper with payload inside archive without updating SHA-256 manifest
         let unpacked = root.appendingPathComponent("tamper-unpacked", isDirectory: true)
-        try SayoCore.unzip(validArchive, to: unpacked)
+        try ArchiveExtractor.extractZip(at: validArchive, to: unpacked)
         try Data("{\"coins\":999999}".utf8).write(
             to: unpacked.appendingPathComponent("Documents/state.json")
         )
         let tamperedArchive = root.appendingPathComponent("tampered.klyxappbackup")
-        try SayoCore.zip(unpacked, to: tamperedArchive, level: 6)
+        try ArchiveExtractor.createZip(from: unpacked, to: tamperedArchive, compressionLevel: 6)
 
         // Live Alpha file must remain intact if tampered restore is rejected
         try Data("{\"coins\":777}".utf8).write(to: alphaDoc)

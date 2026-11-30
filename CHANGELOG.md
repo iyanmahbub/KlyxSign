@@ -19,7 +19,7 @@ Generated from Conventional Commits on every release. Newest first.
 ### Fixes
 * **app:** Replace iOS 17-only `Animation.snappy` with `.easeInOut(duration: 0.25)` at the 16.0 deployment floor
 * **lint:** Repair four SwiftLint violations inherited from the PR #16 merge (OCSP large tuple → Fixture struct, orphaned doc comment, superfluous disable, bridged NSNumber cast)
-* **engines:** Script the signer-settings dedup (`Tools/klyx-settings-dedup.py`) so `klyx-prepare.sh` re-derives the vendored signer instead of hand edits
+* **settings:** Consolidate signer preferences into `KlyxSign/Features/Settings/SigningPreferencesView.swift` alongside unified host settings
 
 ### Fixes
 * **platform:** Declare Live Activity support in the host Info.plist

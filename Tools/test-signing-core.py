@@ -131,6 +131,28 @@ def build_cms_signed_data(cd_bytes: bytes, leaf_der: bytes, key_pem_path: Path) 
     return der_tlv(0x30, oid_signed_data + der_tlv(0xA0, signed_data))
 
 
+def inspect_macho_exec_seg(macho_prefix: bytes) -> tuple[int, int, int]:
+    if len(macho_prefix) < 32:
+        return (0, 0, 0)
+    magic, _, _, filetype, ncmds, _, _, _ = struct.unpack_from('<IIIIIIII', macho_prefix, 0)
+    if magic != 0xFEEDFACF:
+        return (0, 0, 0)
+    off = 32
+    for _ in range(ncmds):
+        if off + 8 > len(macho_prefix):
+            break
+        cmd, cmdsize = struct.unpack_from('<II', macho_prefix, off)
+        if cmd == 0x19 and off + 72 <= len(macho_prefix):  # LC_SEGMENT_64
+            segname = macho_prefix[off + 8:off + 24].split(b'\x00', 1)[0]
+            if segname == b'__TEXT':
+                fileoff, filesize = struct.unpack_from('<QQ', macho_prefix, off + 40)
+                return (fileoff, filesize, 1 if filetype == 2 else 0)
+        if cmdsize < 8:
+            break
+        off += cmdsize
+    return (0, 0, 1 if filetype == 2 else 0)
+
+
 def build_superblob(macho_prefix: bytes, identifier: str, team_id: str,
                     info_plist: bytes, code_resources: bytes,
                     entitlements_dict: dict | None, leaf_der: bytes, key) -> bytes:
@@ -169,12 +191,13 @@ def build_superblob(macho_prefix: bytes, identifier: str, team_id: str,
         hashlib.sha256(macho_prefix[i * 4096:min(code_limit, (i + 1) * 4096)]).digest()
         for i in range(pages)
     ]
+    exec_seg_base, exec_seg_limit, exec_seg_flags = inspect_macho_exec_seg(macho_prefix)
     cd_len = hash_off + pages * 32
     cd_hdr = struct.pack(
         '>IIIIIIIIIBBBBIIIIQQQQ',
         0xFADE0C02, cd_len, 0x20400, 0, hash_off, ident_off, n_special, pages, code_limit,
         32, 2, 0, 12, 0, 0, team_off, 0,
-        0, 0, 0x4000, 1 if entitlements_dict is not None else 0
+        0, exec_seg_base, exec_seg_limit, exec_seg_flags
     )
     cd = cd_hdr + ident_bytes + team_bytes + b''.join(specials) + b''.join(page_hashes)
     cms_der = build_cms_signed_data(cd, leaf_der, key)
@@ -196,27 +219,63 @@ def build_superblob(macho_prefix: bytes, identifier: str, team_id: str,
     return struct.pack('>III', 0xFADE0CC0, cur, len(slots)) + b''.join(index_entries) + b''.join(payloads)
 
 
+NESTED_CODE_DIRS = (
+    'Frameworks/', 'SharedFrameworks/', 'PlugIns/', 'Plug-ins/', 'PlugInKit/',
+    'XPCServices/', 'Helpers/', 'MacOS/',
+)
+
+
 def seal_bundle_resources(bundle: Path, exec_name: str, nested_cdhashes: dict[str, bytes]) -> bytes:
     files1, files2 = {}, {}
     for item in sorted(bundle.rglob('*')):
         rel = item.relative_to(bundle).as_posix()
-        if rel == exec_name or rel.startswith('_CodeSignature/'):
+        if rel == exec_name or rel == '_CodeSignature' or rel.startswith('_CodeSignature/'):
             continue
-        if rel.startswith('Frameworks/'):
+        if rel in ('Info.plist', 'PkgInfo') or rel == '.DS_Store' or rel.endswith('/.DS_Store'):
+            continue
+        if rel.endswith('.lproj/locversion.plist'):
+            continue
+        if item.is_symlink():
+            if not rel.startswith(NESTED_CODE_DIRS):
+                files2[rel] = {'symlink': os.readlink(item)}
             continue
         if item.is_file():
             raw = item.read_bytes()
-            if rel != 'Info.plist' and rel != 'PkgInfo':
+            is_opt_lproj = ('.lproj/' in rel) and not rel.startswith('Base.lproj/')
+            if is_opt_lproj:
+                files1[rel] = {'hash': hashlib.sha1(raw).digest(), 'optional': True}
+            else:
                 files1[rel] = hashlib.sha1(raw).digest()
-            if rel not in ('Info.plist', 'PkgInfo', 'embedded.mobileprovision'):
+            if rel.startswith(NESTED_CODE_DIRS):
+                continue
+            if is_opt_lproj:
+                files2[rel] = {'hash2': hashlib.sha256(raw).digest(), 'optional': True}
+            else:
                 files2[rel] = {'hash2': hashlib.sha256(raw).digest()}
     for rel, cdhash20 in sorted(nested_cdhashes.items()):
-        files2[rel] = {'cdhash': cdhash20, 'requirement': 'anchor apple generic'}
-    rules1 = {'^.*': True, '^.*\\.lproj/': {'optional': True, 'weight': 1000.0}}
+        files2[rel] = {'cdhash': cdhash20, 'requirement': f'cdhash H"{cdhash20.hex()}"'}
+    rules1 = {
+        '^': True,
+        '^.*\\.lproj/': {'optional': True, 'weight': 1000.0},
+        '^.*\\.lproj/locversion.plist$': {'omit': True, 'weight': 1100.0},
+        '^Base\\.lproj/': {'weight': 1010.0},
+        '^version.plist$': True,
+    }
     rules2 = {
+        '.*\\.dSYM($|/)': {'weight': 11.0},
+        '^(.*/)?\\.DS_Store$': {'omit': True, 'weight': 2000.0},
+        '^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/': {
+            'nested': True,
+            'weight': 10.0,
+        },
         '^.*': True,
+        '^.*\\.lproj/': {'optional': True, 'weight': 1000.0},
+        '^.*\\.lproj/locversion.plist$': {'omit': True, 'weight': 1100.0},
+        '^Base\\.lproj/': {'weight': 1010.0},
         '^Info\\.plist$': {'omit': True, 'weight': 20.0},
-        '^embedded\\.mobileprovision$': {'omit': True, 'weight': 20.0},
+        '^PkgInfo$': {'omit': True, 'weight': 20.0},
+        '^embedded\\.provisionprofile$': {'weight': 20.0},
+        '^version\\.plist$': {'weight': 20.0},
     }
     cr_dir = bundle / '_CodeSignature'
     cr_dir.mkdir(exist_ok=True)
@@ -338,7 +397,7 @@ def run(work: Path) -> None:
     entitlements = dict(prof_plist['Entitlements'])
     entitlements['application-identifier'] = 'TESTTEAM.org.example.fixture'
 
-    app_cr = seal_bundle_resources(app, 'Example', {'Frameworks/ExampleKit.framework/ExampleKit': fw_cdhash})
+    app_cr = seal_bundle_resources(app, 'Example', {'Frameworks/ExampleKit.framework': fw_cdhash})
     sign_single_macho(
         lib, app / 'Example', 'org.example.fixture', 'TESTTEAM',
         app_plist_bytes, app_cr, entitlements, leaf_der, key

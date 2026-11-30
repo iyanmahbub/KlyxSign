@@ -2,10 +2,6 @@
 #
 # Run:  swiftlint lint --strict          (CI runs exactly this)
 # Autofix: swiftlint --fix
-#
-# Engines/ is vendored upstream source and is deliberately not linted: reporting
-# thousands of violations in code we do not own would bury KlyxSign's own issues and
-# make `--strict` unusable. Lint only what we write.
 
 included:
   - KlyxSign
@@ -14,7 +10,6 @@ included:
   - Platform
 
 excluded:
-  - Engines
   - KlyxSign/Generated
   - .build
   - DerivedData

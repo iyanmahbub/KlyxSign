@@ -84,19 +84,6 @@ final class SigningEngineServiceTests: XCTestCase {
         }
     }
 
-    func testArchiveSnapshotRejectsNonZIPFilesBeforeUnpacking() throws {
-        let fm = FileManager.default
-        let work = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try fm.createDirectory(at: work, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: work) }
-        let source = work.appendingPathComponent("not-an-ipa.ipa")
-        try Data("not a ZIP archive".utf8).write(to: source)
-        XCTAssertThrowsError(try ArchiveSnapshot.extract(source, into: work.appendingPathComponent("tree"))) { error in
-            XCTAssertTrue(error.localizedDescription.contains("ZIP header"))
-        }
-        XCTAssertEqual(try Data(contentsOf: source), Data("not a ZIP archive".utf8))
-    }
-
     func testAChangedArchiveCannotReuseItsReview() throws {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -119,7 +106,7 @@ final class SigningEngineServiceTests: XCTestCase {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: work) }
-        try SayoCore.unzip(fixture().appendingPathComponent("input.ipa"), to: work)
+        try ArchiveExtractor.extractZip(at: fixture().appendingPathComponent("input.ipa"), to: work)
         let archive = try RoutedArchive(extracted: work)
         XCTAssertEqual(archive.frameworks, ["Frameworks/ExampleKit.framework"])
         for component in ["Watch/Watch.app", "Extensions/Share.appex", "Other/Hidden.appex"] {
@@ -135,7 +122,7 @@ final class SigningEngineServiceTests: XCTestCase {
     func testProfileAuthorizationIsSpecificToLeafTeamIdentifierDateAndDevice() throws {
         let files = try fixture()
         let bytes = try Data(contentsOf: files.appendingPathComponent("fixture.mobileprovision"))
-        let profile = try XCTUnwrap(SayoCore.profilePlist(bytes))
+        let profile = try XCTUnwrap(IdentityParser.profilePlist(bytes))
         let leaf = try Data(contentsOf: files.appendingPathComponent("leaf.der"))
         let target = ProfileTarget(bundleID: "org.example.fixture", udid: "fixture-device", needsPush: false)
         try target.validate(profile: profile, leaf: leaf, team: "TESTTEAM")

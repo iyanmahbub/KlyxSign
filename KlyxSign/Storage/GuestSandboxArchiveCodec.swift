@@ -371,10 +371,8 @@ extension GuestSandboxBackupService {
         }
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count >= 2 else { return false }
-        for part in parts {
-            if part.isEmpty || part == "." || part == ".." {
-                return false
-            }
+        for part in parts where part.isEmpty || part == "." || part == ".." {
+            return false
         }
         return allowedTopLevelDirectories.contains(String(parts[0]))
     }

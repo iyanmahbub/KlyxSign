@@ -7,9 +7,8 @@
 //  X-Mme-Client-Info and User-Agent the anisette server reported at
 //  /v3/client_info — a misaligned request is refused before the account is
 //  even evaluated. This file owns the request shapes and the response
-//  envelope rules so the vendored `GSAuth` flow (patched deterministically by
-//  Tools/credential_patches.py) delegates instead of hardcoding URLs and
-//  bodies, and so every rule is unit-testable without network access.
+//  envelope rules so `KlyxSign/Services/AppleID/AppleAccount.swift` delegates
+//  instead of hardcoding URLs and bodies, and so every rule is unit-testable without network access.
 //
 //  The trusted-device channel speaks the JSON protocol first
 //  (/auth/verify/trusteddevice[/securitycode]) and falls back to the legacy

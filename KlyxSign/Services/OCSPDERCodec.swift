@@ -92,7 +92,7 @@ enum OCSPDERCodec {
         var importedItems: CFArray?
         let options = [kSecImportExportPassphrase as String: password] as CFDictionary
         let status = SecPKCS12Import(data as CFData, options, &importedItems)
-        if status == errSecAuthFailed {
+        if status == errSecAuthFailed || status == errSecPkcs12VerifyFailure {
             throw OCSPCodecError.wrongP12Password
         }
         if status == errSecSuccess,
@@ -118,28 +118,7 @@ enum OCSPDERCodec {
             }
             return OCSPP12Material(leafDER: leafDER, chainDERs: chainDERs)
         }
-
-        // OpenSSL 3 PBES2 fallback: immediately scrub and free the parsed RSA key buffer.
-        var certBuf = sayo_buf()
-        var keyBuf = sayo_buf()
-        let rc = data.withUnsafeBytes { raw in
-            sayo_p12_parse(raw.bindMemory(to: UInt8.self).baseAddress, data.count, password, &certBuf, &keyBuf)
-        }
-        defer {
-            if let keyPtr = keyBuf.data {
-                memset(keyPtr, 0, keyBuf.len)
-            }
-            sayo_buf_free(&certBuf)
-            sayo_buf_free(&keyBuf)
-        }
-        if rc == -2 {
-            throw OCSPCodecError.wrongP12Password
-        }
-        guard rc == 0, let certPtr = certBuf.data, certBuf.len > 0 else {
-            throw OCSPCodecError.unreadableP12
-        }
-        let leafDER = Data(bytes: certPtr, count: certBuf.len)
-        return OCSPP12Material(leafDER: leafDER, chainDERs: [])
+        throw OCSPCodecError.unreadableP12
     }
 
     // MARK: - X.509 Parsing & Issuer Chain Resolution
@@ -212,11 +191,21 @@ enum OCSPDERCodec {
                 return (candidate, false)
             }
         }
-        let appleChain = SayoCore.appleChain(leafDER)
-        for appleCert in appleChain {
-            if let parsed = try? parseCertificate(appleCert),
-               parsed.subjectTLV == leaf.issuerTLV {
-                return (appleCert, true)
+        if let secCert = SecCertificateCreateWithData(nil, leafDER as CFData) {
+            var trust: SecTrust?
+            let policy = SecPolicyCreateBasicX509()
+            if SecTrustCreateWithCertificates(secCert, policy, &trust) == errSecSuccess,
+               let resolvedTrust = trust {
+                _ = SecTrustEvaluateWithError(resolvedTrust, nil)
+                if let chain = SecTrustCopyCertificateChain(resolvedTrust) as? [SecCertificate] {
+                    for certRef in chain.dropFirst() {
+                        let der = SecCertificateCopyData(certRef) as Data
+                        if let parsed = try? parseCertificate(der),
+                           parsed.subjectTLV == leaf.issuerTLV {
+                            return (der, true)
+                        }
+                    }
+                }
             }
         }
         if leaf.subjectTLV == leaf.issuerTLV {

@@ -8,7 +8,7 @@
 //  saved-copy badge is driven by `CatalogSourceHealth.isSavedCopy`.
 //
 //  Note: the file/type are named `SourcesTab`, not `SourcesView`, because the
-//  vendored LiveContainer screen owns `SourcesView` and the arch checker forbids
+//  integrated LiveContainer screen owns `SourcesView` and the arch checker forbids
 //  Features from naming it.
 //
 

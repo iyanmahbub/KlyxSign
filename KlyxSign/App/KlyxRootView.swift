@@ -4,9 +4,9 @@
 //
 //  The four-tab workspace. Tab selection is owned by KlyxWorkspace, not by
 //  AppState.tab (4 tabs) or SharedModel.selectedTab (LiveContainer's own tabs),
-//  so neither vendored view can fight the host for selection.
+//  so neither integrated view can fight the host for selection.
 //
-//  This file is also the single place the vendored environment is set up. The feature
+//  This file is also the single place the integrated environment is set up. The feature
 //  tabs receive `DependencyContainer`; the screens it hands back (ScreenFactory) read
 //  AppState / DataManager / LCAppSortManager, which is why those are injected here and
 //  nowhere else.
@@ -146,7 +146,7 @@ struct KlyxRootView: View {
                 plan: decision,
                 actions: InstallActions(
                     addToContainers: { input in
-                        // Container guests are signed at launch (LCAppModel does it
+                        // Container guests are signed at launch (GuestRuntimeStore does it
                         // before handing over); installing is unpack + register.
                         deps.report(job: .install, progress: 0, subject: decision.displayName)
                         do {

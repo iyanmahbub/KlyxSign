@@ -4,7 +4,7 @@
 //
 //  Handles the klyxsign:// scheme declared in Config/Info.plist.
 //
-//  Split of responsibility: KlyxSignerUI's `AppState.handleOpen(_:)` already knows how to
+//  Split of responsibility: the signer's `AppState.handleOpen(_:)` already knows how to
 //  deal with file URLs, .p12 and .mobileprovision payloads (it is the app's existing
 //  entry point). We only add the host-side routes the brief asks for — installing an IPA
 //  through the router, and opening a tab — then delegate anything else to AppState.

@@ -1,55 +1,28 @@
 # =============================================================================
-#  project.yml — XcodeGen spec for KlyxSign
+#  project.yml — XcodeGen spec for KlyxSign (100% first-party engine & UI)
 #
-#  Generate with:   xcodegen generate
-#  Then:            open KlyxSign.xcodeproj
+#  Prepare & generate:
+#      ./Tools/klyx-prepare.sh
+#      xcodegen generate
+#      open KlyxSign.xcodeproj
 #
-#  Before generating, run Tools/klyx-prepare.sh once. It renames LiveContainer's
-#  dock-local `AppIconView` to avoid a redeclaration error with KlyxSignerUI's
-#  `AppIconView`. Everything else below is expressed with `excludes:` so the
-#  vendored trees stay byte-identical to upstream.
-#
-#  Every path in this file was checked to exist. Design notes that matter:
-#
-#   * ONE app target compiles KlyxSandbox + KlyxSignerUI + KlyxSign together. They
-#     must be one module because SayoSign's Containers/TabView state (AppState) and
-#     LiveContainer's (DataManager) are both plain internal types with no module
-#     boundary; a framework split would require marking ~270 types public.
-#     A Swift target can have exactly one @main and one bridging header, which is
-#     why the excluded-file lists below are not optional.
-#
-#   * KlyxSubstrate.framework is built from Core/KlyxHook/SayoHook.c. It is
-#     embedded (never linked) because it exports MSHookFunction & friends for the
-#     *guest* process; linking it into KlyxSign would interpose our own symbols.
-#     Same posture as upstream SayoSign's CydiaSubstrate target.
-#
-#   * The device pairing transport is first-party Swift: KlyxSign/Services/
-#     DeviceTransport implements the pairing tunnel (Network.framework), the
-#     lockdown/AFC/installation-proxy protocols and the `sayo_idev_*` C ABI that
-#     Engines/KlyxSignerUI/Sources/sayoidev.h declares. There is no prebuilt
-#     library to fetch, no separate build phase and no simulator-only stub: the
-#     bridge itself reports "unavailable in the iOS Simulator".
+#  Target architecture:
+#   * `KlyxSubstrate.framework` compiles `Core/KlyxHook` (ARM64 inline hooker,
+#     PC-relative prologue relocator, Mach-O GOT rebinder, and ObjC swizzler)
+#     and is embedded (never linked) for guest tweak execution.
+#   * `KlyxSign.app` compiles `KlyxSign/` + `Core/KlyxDeviceLink` +
+#     `Core/KlyxMachO` + `Core/KlyxGuestRuntime` + local Swift packages
+#     `KlyxShared` and `KlyxDesignSystem`.
+#   * `KlyxSignLiveActivity.appex` compiles `Platform/` for Lock Screen and
+#     Dynamic Island signing/delivery telemetry on iOS 16.1+.
+#   * `KlyxSignTests.xctest` exercises the host, signing, transport, guest
+#     runtime, vault, OCSP, and hexagonal architecture boundaries.
 # =============================================================================
 
 name: KlyxSign
 
 options:
   bundleIdPrefix: com.klyxsign
-  # The host layer (KlyxSign/App, Features, Services) uses NavigationStack,
-  # ContentUnavailableView, LabeledContent and ShareLink. Those are iOS 16 APIs and,
-  # unlike `#available` type references, they cannot be back-deployed: NavigationStack
-  # is a *type*, so a 15.0 floor fails to compile rather than degrading. The floor is
-  # therefore 16.0, and everything that needs a higher one is separately guarded:
-  #   iOS 16.0 -> AppIntents, ShortcutsLink, NavigationStack (compiler floor)
-  #   iOS 16.1 -> ActivityKit (Services/LiveActivityCoordinator, Platform/ extension)
-  #   iOS 17.0 -> @Observable, if ever adopted
-  # The vendored `Engines/` trees are unaffected; they were written against 14.0 and
-  # compile fine at a higher floor.
-  #
-  # RAISING THIS IS A PRODUCT DECISION, not a workaround: real devices below 15.0 do
-  # not exist in practice and 15.x is a small tail. Reverting to 15.0 requires
-  # replacing every NavigationStack with NavigationView and inlining the other three
-  # APIs, in this repo's own files only.
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -76,23 +49,16 @@ packages:
 targets:
 
   # ===========================================================================
-  #  KlyxSubstrate.framework — the hooking engine (Core/KlyxHook)
+  #  KlyxSubstrate.framework — first-party ARM64 hooking engine (Core/KlyxHook)
   # ===========================================================================
   KlyxSubstrate:
     type: framework
     platform: iOS
-    deploymentTarget: "15.0"   # vendored C: builds at the old floor unchanged
+    deploymentTarget: "16.0"
     sources:
-      - path: Core/KlyxHook/SayoHook.c
-    # SayoHook.c implements MSHookMessageEx with the Objective-C runtime
-    # (class_/method_ functions). The file is pure C, so nothing auto-links
-    # libobjc and the framework fails to link with undefined _class_addMethod,
-    # _method_setImplementation & friends.
+      - path: Core/KlyxHook
     dependencies:
       - sdk: libobjc.tbd
-    # No Info.plist is vendored for this framework: Core/KlyxHook/Info.plist is
-    # the *hook dylib's* plist (CFBundlePackageType is not FMWK), so XcodeGen
-    # generates a correct one instead of reusing it.
     info:
       path: KlyxSign/Generated/KlyxSubstrate-Info.plist
       properties:
@@ -102,20 +68,18 @@ targets:
         CFBundlePackageType: FMWK
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        MinimumOSVersion: "15.0"
+        MinimumOSVersion: "16.0"
     settings:
       base:
         PRODUCT_NAME: KlyxSubstrate
         PRODUCT_BUNDLE_IDENTIFIER: com.klyxsign.app.substrate
         DYLIB_INSTALL_NAME_BASE: "@rpath"
         LD_DYLIB_INSTALL_NAME: "@rpath/KlyxSubstrate.framework/KlyxSubstrate"
-        # Export the hooking ABI (MS*/LH*/LB* symbols are already marked
-        # __attribute__((visibility("default"))) in SayoHook.c).
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/Core/KlyxHook"
         GCC_SYMBOLS_PRIVATE_EXTERN: "NO"
         DEFINES_MODULE: "NO"
         SKIP_INSTALL: "YES"
-        # SayoHook.c imports libkern/OSCacheControl.h and objc/runtime.h only; no
-        # ARC or C++ needed.
         CLANG_ENABLE_OBJC_ARC: "YES"
 
   # ===========================================================================
@@ -127,237 +91,32 @@ targets:
     deploymentTarget: "16.0"
 
     sources:
-      # ---- Host ------------------------------------------------------------
-      - path: Core/KlyxDeviceLink
       - path: KlyxSign
         excludes:
-          # Brand/ is the artwork's source of truth, not a bundled resource. The
-          # catalog below carries the derivatives it needs (AppIcon.*, Logo), so
-          # letting this path sweep Brand/ would ship the master art and every
-          # appearance that never reaches a screen.
-          #
-          # This exclusion is not cosmetic and it is not hypothetical: XcodeGen's
-          # options have no .gitignore integration (SpecOptions.swift has no such
-          # key), and it guesses a build phase from the file extension, so `.png`s
-          # under a source path land in Copy Bundle Resources by default.
           - "Resources/Brand/**"
-
-      # ---- Engines/KlyxCoreC: the C signing core ---------------------------
-      # Public headers are compiled by sources, not added to Headers phase.
-      - path: Engines/KlyxCoreC/include
-        buildPhase: none
+      - path: Core/KlyxDeviceLink
       - path: Core/KlyxMachO
-
-      # ---- Engines/KlyxSandbox: runtime + SwiftUI --------------------------
-      - path: Engines/KlyxSandbox
-        excludes:
-          # Competing entry points (the brief's "duplicate @main"):
-          - "LiveContainerSwiftUI/App/LiveContainerSwiftUIApp.swift"   # @main
-          - "LaunchAppExtension/**"                                    # @main + needs extension target
-          - "LiveContainer/main.c"                                     # C main(); LiveContainerMainC
-          - "litehook/Tests/**"                                        # test harness main()
-
-          # Separate targets in upstream's project (extensions/helpers):
-          - "LiveProcess/**"        # app extension, own entitlements + Info.plist
-          - "ShareExtension/**"     # app extension
-          - "SideStoreSupport/**"   # SideStore integration target
-          - "TweakLoader/**"        # dylib injected into guests, not the host
-          - "TestJITLess/**"        # test target
-
-          # Needs OpenSSL (openssl/cms.h, provider.h). OpenSSL is NOT vendored —
-          # Enignes/KlyxSandbox/.gitignore ignores both
-          # Dependencies/OpenSSL.xcframework and Resources/Frameworks/OpenSSL.framework.
-          # KlyxSign/Services/KlyxSignerShim.m provides the ZSigner class instead.
-          - "ZSign/**"
-
-          # Placeholder AppDelegate that would compete with KlyxAppDelegate. It also
-          # declares SceneDelegate (kept in KlyxSign/App/SceneSupport.swift because
-          # KlyxSandbox's DocModifier/TextFieldAlertModifier require it as an
-          # @EnvironmentObject), the UIApplication scene-activation swizzle (dropped: it
-          # recurses without the exchange that lived in this file), and
-          # ViewAppIntentHandler (dropped: unreachable without an Intents extension).
-          - "LiveContainerSwiftUI/App/AppDelegate.swift"
-
-          # Resources are owned by the folder reference below. Excluding the tree
-          # here prevents every file under Resources/ from being added twice (once by
-          # this group as `sources`, once by the folder reference as `resources`).
-          - "Resources/**"
-
-          # CRITICAL: LiveContainer/Info.plist is a *target* Info.plist, not a resource.
-          # If it were copied as a resource it would land at the bundle root and
-          # overwrite Config/Info.plist, silently reverting our URL scheme, background
-          # modes and document types.
-          - "LiveContainer/Info.plist"
-
-          # Requires the IntelliSense intent-definition build rule and feeds the
-          # AppDelegate that is excluded above, so nothing consumes the generated type.
-          - "LiveContainerSwiftUI/ViewApp.intentdefinition"
-
-          # Build-system files that must not be copied into Resources:
-          - "LiveContainer.xcodeproj/**"
-          - "xcconfigs/**"
-          - ".github/**"
-          - "README.md"
-          - "entitlements.xml"
-          - "entitlements.catalyst.xml"
-
-      # ---- Engines/KlyxSignerUI: SwiftUI signer UI ---------------------------
-      - path: Engines/KlyxSignerUI/Sources
-        excludes:
-          # Host shell: superseded by KlyxSign/App. It also holds the
-          # `extension UTType { ipa, tipa, p12, mobileprovision, deb, dylib }` that
-          # collides with KlyxSandbox's own UTType extension (Utilities/Shared.swift).
-          # KlyxSign/App/Compat.swift re-adds only `mobileprovision`.
-          - "SayoSignApp.swift"
-          # SayoSign's C-main substitute: `if !Container.launchIfRequested() {
-          # SayoSignApp.main() }`. KlyxSign has its own @main and does not use
-          # SayoSign's Container launch path (KlyxSandbox owns guest execution),
-          # so this file would be a second top-level entry point.
-          - "main.swift"
-
-      # ---- Resources -------------------------------------------------------
-      #
-      # Both resource trees are listed as `type: group` (the default for a
-      # directory without an extension) so that XcodeGen expands their .lproj
-      # directories into variant groups and routes each file to the right build
-      # phase. Do NOT convert either of these back to `type: folder`: for a folder
-      # reference XcodeGen computes `excludes` and then ignores them -- the .folder
-      # branch of getSourceFiles builds one PBXFileReference and never consults
-      # excludePaths (SourceGenerator.swift:761-780) -- so an excluded asset or
-      # binary ships anyway while the spec reads as if it does not.
-      #
-      # The .lproj trees do not collide: KlyxSandbox ships 39 languages that carry
-      # only InfoPlist.strings (CFBundleName), KlyxSignerUI 11 different ones that
-      # carry NSLocalNetworkUsageDescription, and the eight shared languages are
-      # reconciled below (their signer copy excluded here, its permission string
-      # merged into the sandbox file). The signer's localization table is named
-      # Signer.strings, not Localizable: Tools/klyx-prepare.sh renames it, because
-      # Xcode 16 refuses to compile Localizable.xcstrings beside .strings tables
-      # of the same name and the sandbox's catalog owns Localizable.
-      - path: Engines/KlyxSandbox/Resources
-        buildPhase: resources
-        excludes:
-          # Replaced by KlyxSign/Resources/Assets.xcassets (see below).
-          - "Assets.xcassets/**"
-          # CydiaSubstrate is a third-party prebuilt binary. Its only consumer,
-          # Bundle.main.privateFrameworksURL + "CydiaSubstrate.framework"
-          # (Engines/KlyxSignerUI/Sources/AppState.swift:494), resolves to
-          # KlyxSign.app/Frameworks regardless of where the copy lands, so
-          # copying it was never sufficient. That call site uses fileExists and
-          # degrades cleanly. KlyxSubstrate.framework -- our build of the same
-          # MSHook* ABI -- is embedded in Frameworks/ by the app target.
-          - "Frameworks/**"
-          # Loose copies of assets that the catalog already provides, plus the
-          # JITLess USBMux shim (no compiled caller; the JIT paths probe for
-          # StikDebug/StosDebug instead).
-          - "AppIconGrey*.png"
-          - "DefaultIcon.png"
-          - "universal.js"
-
-      - path: Engines/KlyxSignerUI/Resources
-        buildPhase: resources
-        excludes:
-          - "Assets.xcassets/**"
-          # These eight languages also exist in KlyxSandbox and would collide at
-          # <lang>.lproj/InfoPlist.strings. Tools/klyx-presentation.py merges this
-          # tree's NSLocalNetworkUsageDescription into the sandbox copy, which
-          # then owns the language. Only the colliding file is excluded -- the
-          # signer's Signer.strings ships for every language.
-          - "ar.lproj/InfoPlist.strings"
-          - "de.lproj/InfoPlist.strings"
-          - "es.lproj/InfoPlist.strings"
-          - "fr.lproj/InfoPlist.strings"
-          - "it.lproj/InfoPlist.strings"
-          - "ja.lproj/InfoPlist.strings"
-          - "ru.lproj/InfoPlist.strings"
-          - "tr.lproj/InfoPlist.strings"
-
-      # ---- KlyxSign: host layers -------------------------------------------
-      # The hexagonal split. `KlyxSign` is listed as a folder, which includes
-      # App/ Features/ Services/ Storage/ Shared/ System/; shared contracts and
-      # design tokens/components live in local Swift packages `Packages/KlyxShared`
-      # and `Packages/KlyxDesignSystem`. `Features/` and `KlyxDesignSystem` are
-      # physically isolated from `Engines/` and `Services/` at the Swift module
-      # and static checker levels.
-      #
-      # ---- Shared ActivityKit contract --------------------------------------
-      # Compiled into BOTH this target and KlyxSignLiveActivity: ActivityKit
-      # requires the same ActivityAttributes declaration on both sides, and a
-      # widget extension is not importable from the app.
+      - path: Core/KlyxGuestRuntime
       - path: Platform/KlyxJobAttributes.swift
-
-    # ---- KlyxSign: our own resources -------------------------------------
-      # One asset catalog for the whole app. An .xcassets is a single file
-      # reference to XcodeGen, so assets cannot be excluded one by one; instead
-      # Tools/stage-assets.py copies the exact set this app uses (its module
-      # docstring names the reason for each asset) and this is the only
-      # catalog compiled. AppIcon and AccentColor live here, which is what
-      # ASSETCATALOG_COMPILER_APPICON_NAME / _GLOBAL_ACCENT_COLOR_NAME below
-      # resolve, and both upstream catalogs are excluded from the copy phase.
       - path: KlyxSign/Resources/Assets.xcassets
         buildPhase: resources
-
-      # ---- Host config -----------------------------------------------------
       - path: Config/Info.plist
         buildPhase: none
 
-    # -------------------------------------------------------------------------
-    #  Build settings
-    # -------------------------------------------------------------------------
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.klyxsign.app
         PRODUCT_NAME: KlyxSign
         INFOPLIST_FILE: Config/Info.plist
         CODE_SIGN_ENTITLEMENTS: Config/KlyxSign.entitlements
-        # KlyxSandbox merges Info.plist keys at build time in upstream
-        # (INFOPLIST_FILE + base configuration). We keep one plist and disable
-        # generating a second one.
         GENERATE_INFOPLIST_FILE: "NO"
-
-        # One bridging header for the whole module. It exposes KlyxCoreC's sayo.h,
-        # the sandbox Objective-C headers, and the ZSigner shim.
         SWIFT_OBJC_BRIDGING_HEADER: KlyxSign/Shared/KlyxSign-Bridging-Header.h
-
-        # Every include path used by the vendored sources:
-        #   KlyxCoreC          -> sayo.h, internal.h (sources include "internal.h")
-        #   KlyxSandbox root   -> "LiveContainer/utils.h", "Models/LCAppInfo.h" etc.
-        #   LiveContainer/     -> LCSharedUtils.h, LCMachOUtils.h, Localization.h
-        #   LiveContainerSwiftUI/ -> Utilities/LCUtils.h, MultitaskSupport/*.h
-        #   ZSign/             -> zsigner.h (the header the shim implements)
-        #   litehook/src/      -> litehook.h used by LiveContainer/*.m
         HEADER_SEARCH_PATHS:
-          - "$(SRCROOT)/Engines/KlyxCoreC/include"
-          - "$(SRCROOT)/Engines/KlyxCoreC/src"
-          - "$(SRCROOT)/Engines/KlyxSandbox"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainer"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/Models"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/MultitaskSupport"
-          # LivePlugInSupport lives under LiveContainer/, not LiveContainerSwiftUI/ (corrected).
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainer/LivePlugInSupport"
-          - "$(SRCROOT)/Engines/KlyxSandbox/ZSign"
-          - "$(SRCROOT)/Engines/KlyxSandbox/litehook/src"
-          - "$(SRCROOT)/Engines/KlyxSandbox/litehook/external/include"
-          # sayoidev.h declares the pairing ABI; KlyxSign/Services/DeviceTransport/
-          # SayoIdevCBridge.swift defines it, so the vendored caller compiles
-          # unchanged against a first-party implementation.
-          - "$(SRCROOT)/Engines/KlyxSignerUI/Sources"
+          - "$(SRCROOT)/Core/KlyxDeviceLink"
+          - "$(SRCROOT)/Core/KlyxMachO"
+          - "$(SRCROOT)/Core/KlyxGuestRuntime"
           - "$(SRCROOT)/KlyxSign/Services"
           - "$(SRCROOT)/KlyxSign/Shared"
-
-        # Darwin linkage for the C core:
-        #   -lz          zip.c / deb.c (zlib.h IS in the iOS SDK)
-        #   -lcompression deb.c's Apple branch (COMPRESSION_LZMA)
-        #   -lobjc       SayoHook / LC Objective-C
-        #   Security     RSA signing callback in the ZSigner shim
-        #   Network      LocalTransferService (Network.framework)
-        #   BackgroundTasks, UniformTypeIdentifiers -> auto-linked by Swift, but
-        #   listed for clarity and for the ObjC side.
-        # The pairing transport is Swift compiled into this target, so there is no
-        # archive to link and no library search path. The linker map stays: CI
-        # proves the `sayo_idev_*` symbols are live in the arm64 executable.
         "LD_GENERATE_MAP_FILE[sdk=iphoneos*]": "YES"
         "LD_MAP_FILE_PATH[sdk=iphoneos*]": "$(TARGET_TEMP_DIR)/KlyxSign-LinkMap-$(CURRENT_ARCH).txt"
         OTHER_LDFLAGS:
@@ -374,24 +133,13 @@ targets:
           - "UniformTypeIdentifiers"
           - "-framework"
           - "Intents"
-        # Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCUtils.h declares
-        # C functions that exist in the sandbox (refreshFile, dyld_get_program_sdk_version,
-        # dyld_get_sdk_version). Those are provided by LCSharedUtils/LCMachOUtils.
-        # $(inherited) first so nothing above is lost.
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
-
-        # The vendored trees are already written; do not turn upstream warnings
-        # into build failures.
-        GCC_WARN_INHIBIT_ALL_WARNINGS: "YES"
-        SWIFT_SUPPRESS_WARNINGS: "YES"
         CLANG_ENABLE_MODULES: "YES"
         CLANG_ENABLE_OBJC_ARC: "YES"
         ENABLE_BITCODE: "NO"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: "AccentColor"
-        # KlyxSignerUI localises into 12 languages; KlyxSandbox ships ~40 .lproj.
-        # Declaring the union avoids a "missing localization" warning storm.
         LOCALIZATION_PREFERS_STRING_CATALOGS: "YES"
         SWIFT_EMIT_LOC_STRINGS: "NO"
 
@@ -408,48 +156,27 @@ targets:
     dependencies:
       - package: KlyxShared
       - package: KlyxDesignSystem
-      # Embedded, not linked: the framework provides guest-process interposition.
       - target: KlyxSubstrate
         embed: true
         link: false
-      # LiveContainer's CydiaSubstrate stubs are already present as a resource
-      # (Resources/Frameworks is excluded above because it is a folder reference
-      # only in upstream); KlyxSubstrate is our build of the same ABI.
       - sdk: Security.framework
       - sdk: Network.framework
       - sdk: BackgroundTasks.framework
       - sdk: UniformTypeIdentifiers.framework
       - sdk: Intents.framework
       - sdk: ActivityKit.framework
-      # Private framework; its tbd ships in the iOS SDK. LCUtils.m's JIT
-      # detection reads IODeviceTree:/chosen/memory-map through it.
-      - sdk: IOKit.framework
-      # libarchive, declared by the vendored Utilities/archive.h shims that
-      # unarchive.m uses for .ipa extraction. /usr/lib/libarchive.tbd ships
-      # in the SDK.
-      - sdk: libarchive.tbd
-      # The Live Activity extension, embedded in PlugIns/. `codeSign: false` keeps the
-      # CI host package unsigned. A signed distribution must provision and sign
-      # the extension as a separate target; the host profile alone is not sufficient.
       - target: KlyxSignLiveActivity
         embed: true
         codeSign: false
 
   # ===========================================================================
-  #  Platform/ -- WidgetKit extension (Lock Screen + Island)
+  #  Platform/ — WidgetKit Live Activity extension
   # ===========================================================================
-  # Separate target on purpose: a Live Activity has to be declared by a widget
-  # extension, and keeping it out of the app means the app's entitlements do not
-  # grow an ActivityKit capability. See Platform/README.md.
   KlyxSignLiveActivity:
     type: app-extension
     platform: iOS
-    # 16.0 like the app it is embedded in: an extension may not declare a lower floor
-    # than its host. ActivityKit's live-activity API is 16.1, so below that the bundle
-    # installs and registers no activity.
     deploymentTarget: "16.0"
     sources:
-      # Platform/ is the extension target's root, the way KlyxSign/ is the app's.
       - path: Platform
         excludes:
           - "README.md"
@@ -485,7 +212,6 @@ targets:
   KlyxSignTests:
     type: bundle.unit-test
     platform: iOS
-    # Must match the host app: a unit-test bundle is loaded into it.
     deploymentTarget: "16.0"
     sources:
       - path: KlyxSignTests
@@ -506,23 +232,10 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
-        # @testable import KlyxSign makes the explicit-module scanner re-scan
-        # the app's bridging header with this target's include paths, so the
-        # test bundle needs the same list as KlyxSign to resolve it.
         HEADER_SEARCH_PATHS:
-          - "$(SRCROOT)/Engines/KlyxCoreC/include"
-          - "$(SRCROOT)/Engines/KlyxCoreC/src"
-          - "$(SRCROOT)/Engines/KlyxSandbox"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainer"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/Models"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainerSwiftUI/MultitaskSupport"
-          - "$(SRCROOT)/Engines/KlyxSandbox/LiveContainer/LivePlugInSupport"
-          - "$(SRCROOT)/Engines/KlyxSandbox/ZSign"
-          - "$(SRCROOT)/Engines/KlyxSandbox/litehook/src"
-          - "$(SRCROOT)/Engines/KlyxSandbox/litehook/external/include"
-          - "$(SRCROOT)/Engines/KlyxSignerUI/Sources"
+          - "$(SRCROOT)/Core/KlyxDeviceLink"
+          - "$(SRCROOT)/Core/KlyxMachO"
+          - "$(SRCROOT)/Core/KlyxGuestRuntime"
           - "$(SRCROOT)/KlyxSign/Services"
           - "$(SRCROOT)/KlyxSign/Shared"
 

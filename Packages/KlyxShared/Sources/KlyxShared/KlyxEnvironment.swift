@@ -24,7 +24,7 @@ public enum Klyx {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }
     public static var userAgent: String { "KlyxSign/\(version) iOS" }
-    /// Shared with the KlyxSandbox engines and the LiveProcess extension.
+    /// Shared with the Core/KlyxGuestRuntime and the LiveProcess extension.
     public static let appGroupID = "group.com.klyxsign.app"
 
     /// Background refresh identifier, also declared in Config/Info.plist.
@@ -61,9 +61,8 @@ public enum KlyxPaths {
         return folder
     }
 
-    /// Where KlyxSignerUI's `Paths.certificates` points (Application Support/KlyxSign/Certificates).
-    /// Must track Paths.support in Engines/KlyxSignerUI/Sources/AppState.swift: the signer UI
-    /// writes there and this service reads back, so the two strings have to agree.
+    /// Where `Paths.certificates` points (`Application Support/KlyxSign/Certificates`).
+    /// Tracked alongside `KlyxSign/Services/State/SignerDomainModels.swift`.
     public static var signerCertificates: URL {
         let folder = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("KlyxSign/Certificates", isDirectory: true)
@@ -108,7 +107,7 @@ public enum KlyxPaths {
     public static var work: URL { dir("Work", in: fm.temporaryDirectory) }
 
     /// LiveContainer-style guest container storage, inside the app group so the
-    /// KlyxSandbox engines and the LiveProcess extension can see the same files.
+    /// Core/KlyxGuestRuntime and the LiveProcess extension can see the same files.
     public static var containers: URL {
         if let group = Klyx.appGroupContainer {
             return dir("Containers", in: group)
@@ -117,9 +116,7 @@ public enum KlyxPaths {
     }
 }
 
-/// Host-level tab selection. Deliberately separate from KlyxSignerUI's `AppState.tab`
-/// and LiveContainer's `SharedModel.selectedTab`: neither models the host's four tabs,
-/// so each vendored view is embedded without letting it drive the host's selection.
+/// Host-level tab selection. Deliberately separate from `AppState` so every tab resolves through `KlyxWorkspace`.
 ///
 /// The 2026-11 overhaul collapsed Library and Certificates into the Containers and
 /// Settings tabs respectively (Home Screen apps live in Containers; certificate

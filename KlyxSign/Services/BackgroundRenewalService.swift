@@ -122,19 +122,21 @@ final class BackgroundRenewalService: ObservableObject {
         // The leaf certificate is not stored on StoredCertificate (its CertDetails holds
         // only display fields), so it is resolved the same way AppState.refreshOCSP does:
         // through `identity(for:)`, which re-reads the .p12 from disk.
+        let checker = OCSPChecker(stateProvider: { state })
         for cert in state.certificates where cert.daysLeft > Self.renewalThresholdDays {
             if Task.isCancelled {
                 lastResult = "Renewal interrupted; it will continue on the next run."
                 return false
             }
-            guard let identity = try? state.identity(for: cert) else {
-                failures.append("\(cert.nickname) could not be opened.")
+            let status = await checker.checkCertificate(cert.id.uuidString, forceRefresh: true)
+            switch status {
+            case .valid, .unknown:
                 continue
+            case .revoked:
+                failures.append("\(cert.nickname) is revoked.")
+            case .expired:
+                failures.append("\(cert.nickname) is expired.")
             }
-            let (status, _) = await SayoCore.checkOCSP(identity.certificate)
-            // OCSPStatus cases: good, revoked, unknown, unchecked (Core.swift).
-            if status == .good || status == .unknown { continue }
-            failures.append("\(cert.nickname) is \(status.rawValue).")
         }
 
         // Keep the KlyxSandbox engines pointed at a usable certificate.
