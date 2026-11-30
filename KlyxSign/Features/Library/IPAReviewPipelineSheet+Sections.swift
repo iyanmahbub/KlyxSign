@@ -90,7 +90,7 @@ extension IPAReviewPipelineSheet {
     @ViewBuilder
     var thinningSection: some View {
         if let report = activeReport, !report.architectures.isEmpty {
-            Section("Universal binary thinning") {
+            Section {
                 Picker("Keep architecture", selection: $selectedArchitecture) {
                     ForEach(report.architectures, id: \.self) { architecture in
                         Text(architecture).tag(architecture)
@@ -122,6 +122,8 @@ extension IPAReviewPipelineSheet {
                         .foregroundStyle(SemanticColor.critical.color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            } header: {
+                Text("Universal binary thinning")
             } footer: {
                 Text("Every Mach-O file must contain the selected architecture. If any framework or extension does not, thinning stops without publishing a partial archive. The generated copy must be reviewed and signed again.")
             }
@@ -138,7 +140,7 @@ extension IPAReviewPipelineSheet {
     }
 
     var deliverySection: some View {
-        Section("Delivery") {
+        Section {
             if plan.mode == .container && !plan.requireTunnel {
                 Toggle("Sign and install on the Home Screen", isOn: $installOnDevice)
                     .disabled(running || thinning)
@@ -151,11 +153,13 @@ extension IPAReviewPipelineSheet {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+        } header: {
+            Text("Delivery")
         }
     }
 
     var transportSection: some View {
-        Section("Delivery transport") {
+        Section {
             Picker("Transport", selection: Binding(
                 get: { deps.appDelivery.transportMode },
                 set: { deps.appDelivery.transportMode = $0 }
@@ -183,25 +187,31 @@ extension IPAReviewPipelineSheet {
                     }
                 }
             }
+        } header: {
+            Text("Delivery transport")
         }
     }
 
     var capabilitiesSection: some View {
-        Section("Detected capabilities") {
+        Section {
             CapabilityRow(title: "Push notifications", present: plan.hasPush)
             CapabilityRow(title: "App extensions / widgets", present: plan.hasExtensions)
+        } header: {
+            Text("Detected capabilities")
         }
     }
 
     @ViewBuilder
     var tunnelAvailabilitySection: some View {
         if deviceRoute && deps.deviceInstall?.isTunnelAvailable != true {
-            Section("Install route availability") {
+            Section {
                 Label("Pairing tunnel unavailable in this build", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(SemanticColor.warning.color)
                 Text("Over-the-air installation may still work with a compatible profile and install-method setting. Free Apple ID profiles or forced tunnel routes may fail.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            } header: {
+                Text("Install route availability")
             }
         }
     }
@@ -241,7 +251,7 @@ extension IPAReviewPipelineSheet {
     @ViewBuilder
     var recoveryAndOutcomeSection: some View {
         if let failureDiagnostic {
-            Section("Diagnostic Error Coach") {
+            Section {
                 SigningDiagnosticCoach(
                     diagnostic: failureDiagnostic,
                     technicalDetails: failureDetails,
@@ -249,6 +259,8 @@ extension IPAReviewPipelineSheet {
                     onAction: performDiagnosticAction
                 )
                 .padding(.vertical, 4)
+            } header: {
+                Text("Diagnostic Error Coach")
             }
         } else if let outcome {
             Section {
