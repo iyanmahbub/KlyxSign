@@ -195,9 +195,14 @@ extension RepositoryCatalogService {
                 var size = int64Value(in: entry, keys: ["size", "sizeBytes"])
                 if size == 0 { size = int64Value(in: raw, keys: ["size", "sizeBytes"]) }
                 let entrySHA = stringValue(in: entry, keys: ["sha256", "sha256sum", "hash"])
-                let sha = CatalogChecksum.normalizedSHA256(
-                    entrySHA.isEmpty ? stringValue(in: raw, keys: ["sha256", "sha256sum", "hash"]) : entrySHA
-                )
+                let topLevelURL = stringValue(in: raw, keys: ["downloadURL", "down", "download", "url", "link"])
+                // A top-level digest describes the top-level download, not every
+                // historical version. Never attach it to a different archive: doing
+                // so both breaks verification and incorrectly merges distinct releases.
+                let inheritedSHA = fallbackDL == topLevelURL
+                    ? stringValue(in: raw, keys: ["sha256", "sha256sum", "hash"])
+                    : ""
+                let sha = CatalogChecksum.normalizedSHA256(entrySHA.isEmpty ? inheritedSHA : entrySHA)
                 let notes = stringValue(in: entry, keys: ["localizedDescription", "versionDescription", "changelog", "notes"])
                 let normalizedVer = resolvedVer.isEmpty ? "0" : resolvedVer
                 offerings.append(CatalogAppOffering(

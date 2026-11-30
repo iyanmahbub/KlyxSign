@@ -217,7 +217,6 @@ struct KlyxAboutView: View {
     private static let stableFeedURL = link(Klyx.sourceFeedURL)
     private static let nightlyFeedURL = link(Klyx.betaFeedURL)
     private static let licenseURL = link("https://github.com/raynmahbub/KlyxSign/blob/main/LICENSE")
-    private static let noticeURL = link("https://github.com/raynmahbub/KlyxSign/blob/main/NOTICE")
 
     var body: some View {
         Form {
@@ -250,9 +249,6 @@ struct KlyxAboutView: View {
                 }
                 Link(destination: Self.licenseURL) {
                     Label("LICENSE (AGPL-3.0)", systemImage: "doc.text")
-                }
-                Link(destination: Self.noticeURL) {
-                    Label("NOTICE & third-party attribution", systemImage: "doc.plaintext")
                 }
             }
 
