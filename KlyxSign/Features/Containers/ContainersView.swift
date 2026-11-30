@@ -2,9 +2,7 @@
 //  ContainersView.swift
 //  KlyxSign/Features/Containers
 //
-//  The Containers tab. Everything here talks to `DependencyContainer` and the ports in
-//  KlyxShared capability ports; nothing in this file names an engine type, `FileManager`,
-//  `UserDefaults`, `URLSession`, or `Security`.
+//  Containers uses DependencyContainer and KlyxShared ports only—not file, network, or security APIs.
 //
 //  Surfaces:
 //   1. Global & per-app Tweak Safe-Mode banners ("Safe Mode Available — Launch Without Tweaks").
