@@ -11,7 +11,7 @@ import KlyxShared
 import XCTest
 @testable import KlyxSign
 
-private final class GrandSlamURLProtocolStub: URLProtocol {
+private class GrandSlamURLProtocolStub: URLProtocol {
     typealias Responder = (URLRequest) -> (status: Int, body: Data)
 
     private static let lock = NSLock()
