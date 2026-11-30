@@ -65,9 +65,14 @@ struct ContainersView: View {
             Menu {
                 ForEach(KlyxPlusAction.allCases) { action in
                     Button {
+                        deps.appearance.update { $0.plusAction = action }
                         performPlusAction(action)
                     } label: {
-                        Label(action.title, systemImage: action.systemImage)
+                        if deps.appearance.preferences.plusAction == action {
+                            Label(action.title, systemImage: "checkmark")
+                        } else {
+                            Label(action.title, systemImage: action.systemImage)
+                        }
                     }
                 }
             } label: {

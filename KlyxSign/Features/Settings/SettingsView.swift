@@ -194,6 +194,7 @@ struct HostSettingsView: View {
         }
         .navigationTitle("Settings")
         .searchable(text: $query, prompt: "Search settings")
+        .klyxScrollEdgeSoft()
     }
 
     // MARK: - Search

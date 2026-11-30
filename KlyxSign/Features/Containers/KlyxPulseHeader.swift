@@ -35,18 +35,55 @@ struct KlyxPulseHeader: View {
         deps.devicePairing.snapshot.tunnelStatus == .connected
     }
 
+    private var isUnconfigured: Bool {
+        selectedCertificate == nil && !tunnelConnected && deps.activeJob == nil
+    }
+
     var body: some View {
         KlyxCard(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 headerRow
-                HStack(alignment: .center, spacing: 12) {
-                    waveform
-                    VStack(alignment: .leading, spacing: 6) {
-                        certRow
-                        engineRow
-                        tunnelRow
+                if isUnconfigured {
+                    quickStartBody
+                } else {
+                    HStack(alignment: .center, spacing: 12) {
+                        waveform
+                        VStack(alignment: .leading, spacing: 6) {
+                            certRow
+                            engineRow
+                            tunnelRow
+                        }
                     }
                 }
+            }
+        }
+        .animation(KlyxTokens.Motion.smooth, value: isUnconfigured)
+    }
+
+    private var quickStartBody: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Quick Start: import a .p12/.mobileprovision or enroll an Apple Account in Settings to unlock one-tap signing and LocalDevVPN delivery.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button {
+                    NotificationCenter.default.post(name: .klyxCredentialHandoffRequested, object: nil)
+                } label: {
+                    Label("Import Credentials", systemImage: "key.horizontal")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+
+                Button {
+                    NotificationCenter.default.post(name: .klyxTabRequested, object: KlyxTabID.settings.rawValue)
+                } label: {
+                    Label("Open Settings", systemImage: "gearshape")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
     }

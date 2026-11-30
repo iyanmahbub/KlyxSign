@@ -58,6 +58,7 @@ struct DiscoverView: View {
     var body: some View {
         NavigationStack {
             unifiedCatalogBody
+                .klyxScrollEdgeSoft()
                 .navigationTitle("Discover")
                 .navigationBarTitleDisplayMode(.inline)
                 .searchable(
