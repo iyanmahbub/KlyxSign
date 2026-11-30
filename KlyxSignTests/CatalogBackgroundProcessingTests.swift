@@ -3,6 +3,29 @@ import XCTest
 @testable import KlyxSign
 
 final class CatalogBackgroundProcessingTests: XCTestCase {
+    func testTopLevelChecksumOnlyAppliesToItsDownload() throws {
+        let digest = String(repeating: "ab", count: 32)
+        let historicalDigest = String(repeating: "cd", count: 32)
+        let data = Data("""
+        {"name":"Source","apps":[{"name":"Sample","bundleIdentifier":"org.example.sample",
+        "downloadURL":"https://example.com/latest.ipa","sha256":"\(digest)",
+        "versions":[
+          {"version":"3","downloadURL":"https://example.com/latest.ipa"},
+          {"version":"2","downloadURL":"https://example.com/old.ipa"},
+          {"version":"1","downloadURL":"https://example.com/older.ipa","sha256":"\(historicalDigest)"},
+          {"version":"4"}
+        ]}]}
+        """.utf8)
+        let feed = try RepositoryCatalogService.parseFeedData(data, sourceID: "a", fallbackName: "A")
+        let offerings = try XCTUnwrap(feed.apps.first).offerings
+        XCTAssertEqual(offerings.first(where: { $0.version == "3" })?.sha256, digest)
+        XCTAssertNil(offerings.first(where: { $0.version == "2" })?.sha256)
+        XCTAssertEqual(offerings.first(where: { $0.version == "1" })?.sha256, historicalDigest)
+        XCTAssertEqual(offerings.first(where: { $0.version == "4" })?.sha256, digest)
+        let merged = RepositoryCatalogService.mergeCatalogFeeds([feed])
+        XCTAssertEqual(merged.first?.offerings.count, 3, "Different archives must not collapse under an inherited digest")
+    }
+
     func testIdenticalSHA256OfferingsCollapseAcrossMirrorsButKeepSourceAttribution() throws {
         let digest = String(repeating: "ab", count: 32)
         let feedA = Data("""
