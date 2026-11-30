@@ -1,10 +1,11 @@
 .DEFAULT_GOAL := verify
 
-.PHONY: verify test prepare-device
+.PHONY: verify test
 
-# One-time online preparation on a Mac. rustup selects rust-toolchain.toml.
-prepare-device:
-	cargo fetch --locked --manifest-path Engines/KlyxIdev/Cargo.toml --target aarch64-apple-ios
+# There is no device-transport preparation step any more: the pairing transport is
+# first-party Swift inside the app target (KlyxSign/Services/DeviceTransport), so a
+# clean checkout plus `xcodegen generate` builds for iphoneos and the simulator
+# alike. Nothing to fetch, nothing to compile offline, no toolchain to install.
 
 # Preparation is only reproducible if it leaves a clean checkout unchanged.
 verify:
@@ -12,6 +13,8 @@ verify:
 	python3 Tools/klyx-arch-check.py
 	python3 Tools/klyx-vault-vector.py
 	python3 Tools/test-bootstrap.py
+	python3 Tools/test-idev-link.py
+	python3 Tools/test-transport-abi.py
 	python3 Tools/render-icon.py --check
 	./Tools/klyx-prepare.sh
 	@if [ -n "$$(git status --porcelain)" ]; then echo 'prepare changed the working tree'; git status --short; exit 1; fi

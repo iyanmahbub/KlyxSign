@@ -95,7 +95,7 @@ final class RepositoryConsistencyTests: XCTestCase {
         let settings = try read("Engines/KlyxSignerUI/Sources/SignerSettingsView.swift")
         XCTAssertTrue(settings.contains("https://github.com/murk-sus/SayoSign"),
                       "The upstream project link must stay reachable: GPL-3.0 attribution.")
-        for engine in ["KlyxSandbox", "KlyxSignerUI", "KlyxCoreC", "KlyxHook", "KlyxIdev"] {
+        for engine in ["KlyxSandbox", "KlyxSignerUI", "KlyxCoreC", "KlyxHook"] {
             XCTAssertTrue(exists("Engines/\(engine)/LICENSE"),
                           "Engines/\(engine)/LICENSE is required for redistribution")
         }

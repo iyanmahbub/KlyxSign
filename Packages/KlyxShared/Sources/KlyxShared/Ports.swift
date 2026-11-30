@@ -1757,7 +1757,7 @@ public protocol DeliveryRecoveryPort: AnyObject {
 
 // MARK: - Dual-Path App Delivery & LAN Transfer
 
-/// Which transport a signed IPA is delivered over. `automatic` prefers the Rust
+/// Which transport a signed IPA is delivered over. `automatic` prefers the
 /// pairing tunnel and falls back to the loopback OTA server when the tunnel is
 /// unavailable or fails its pre-flight handshake.
 public enum InstallTransportMode: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
@@ -1780,7 +1780,7 @@ public enum InstallTransportMode: String, CaseIterable, Codable, Hashable, Ident
         case .automatic:
             return "Installs over the pairing tunnel when it is reachable, otherwise falls back to the loopback OTA server."
         case .pairingTunnel:
-            return "Installs only over the Rust pairing tunnel. Fails when the tunnel or pairing record is unavailable."
+            return "Installs only over the pairing tunnel. Fails when the tunnel or pairing record is unavailable."
         case .loopbackOTA:
             return "Serves the signed IPA from the loopback OTA server and opens the iOS install prompt."
         }

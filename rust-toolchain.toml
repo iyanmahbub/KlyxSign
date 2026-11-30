@@ -1,5 +1,0 @@
-# Used by CI, releases and the Xcode device build phase. Simulators don't need Rust.
-[toolchain]
-channel = "1.95.0"
-profile = "minimal"
-targets = ["aarch64-apple-ios"]

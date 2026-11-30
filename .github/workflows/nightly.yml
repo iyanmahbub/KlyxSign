@@ -32,7 +32,6 @@ jobs:
         run: |
           make verify
           brew install xcodegen
-          make prepare-device
           ./Tools/klyx-prepare.sh
           xcodegen generate
       - name: Build unsigned app

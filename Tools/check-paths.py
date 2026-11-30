@@ -55,8 +55,9 @@ IGNORE_PREFIX = (
 
 # Absences that are real but outside this gate's power to fix, each with the reason.
 # A path here is reported, never silently dropped, so the list cannot become a place
-# to hide a mistake. These are all pre-existing and none is a path typo: the engine
-# checkpoint under `Engines/` is incomplete, and the rest are runtime artefacts.
+# to hide a mistake. None is a path typo: the engine checkpoint under `Engines/` is
+# incomplete, some are runtime artefacts, and some are files a later sprint removed
+# on purpose (the gates that assert their absence still name them).
 KNOWN_ABSENT = {
     "Engines/KlyxSandbox/Dependencies/OpenSSL.xcframework":
         "upstream binary not vendored in this checkout",
@@ -64,8 +65,14 @@ KNOWN_ABSENT = {
         "only zsigner.h is present; the implementation is C++ kept out of the tree",
     "Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCBootstrap.m":
         "lives at Engines/KlyxSandbox/LiveContainer/LCBootstrap.m instead",
-    "Engines/KlyxIdev/lib":
-        "libsayoidev.a is not vendored; the Anisette path does not link yet",
+    "Engines/KlyxIdev":
+        "the Rust pairing crate was removed; KlyxSign/Services/DeviceTransport is Swift",
+    "KlyxSign/Services/SayoIdevStubs.c":
+        "simulator stub removed; SayoIdevCBridge.swift defines the ABI on every SDK",
+    "Tools/build-idev.sh":
+        "Rust build phase removed with the crate",
+    "Tools/idev-abi-smoke.c":
+        "archive smoke test removed; Tools/test-transport-abi.py checks the ABI",
     "docs/site/klyx-shell-bootstrap.sh":
         "copied from Tools/klyx-shell-bootstrap.sh during Pages deploy",
 }

@@ -237,3 +237,24 @@ fi
 
 # 7. Assemble the app's single asset catalog from Brand/ and the engine trees.
 python3 "$ROOT/Tools/stage-assets.py"
+
+# 8. The pairing transport is first-party Swift.
+#
+#    KlyxSign/Services/DeviceTransport implements the pairing tunnel and the
+#    `sayo_idev_*` C ABI that Engines/KlyxSignerUI/Sources/sayoidev.h declares, so
+#    there is no static library to build or link. A checkout that still carries one
+#    would fail at link time with a message about a missing archive rather than
+#    about the real problem, so it is reported here, where the prepare pass already
+#    accounts for every tree it touches. Read-only: this step never modifies files.
+BRIDGE="$ROOT/KlyxSign/Services/DeviceTransport/SayoIdevCBridge.swift"
+if [ ! -f "$BRIDGE" ]; then
+  echo "error: $BRIDGE is missing; the device transport is first-party Swift" >&2
+  exit 1
+fi
+STALE_ARCHIVE=$(find "$ROOT" -maxdepth 4 \( -name 'libsayoidev.a' -o -name 'libklyxidev.a' \) \
+  -not -path '*/.git/*' -print -quit 2>/dev/null)
+if [ -n "$STALE_ARCHIVE" ]; then
+  echo "error: $STALE_ARCHIVE is a prebuilt pairing transport; the transport is Swift now, delete it" >&2
+  exit 1
+fi
+echo "ok: pairing transport is first-party Swift ($(basename "$BRIDGE"))"

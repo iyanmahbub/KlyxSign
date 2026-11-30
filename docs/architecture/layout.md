@@ -20,6 +20,7 @@ paths present and in exact case.
 │   ├── App/                  composition: container, screens, deep links, safe mode
 │   ├── Features/             SwiftUI views — imports Foundation, SwiftUI, KlyxShared, KlyxDesignSystem only
 │   ├── Services/             adapters & isolated actors — the only layer touching engines, network, and disk
+│   │   └── DeviceTransport/  first-party pairing tunnel: lockdown framing, TLS pinning, pairing, AFC install, and the sayo_idev_* C ABI
 │   ├── Storage/
 │   ├── Shared/               KlyxSign-Bridging-Header.h
 │   ├── System/
@@ -45,7 +46,6 @@ paths present and in exact case.
 ├── Engines/                  vendored upstream, verbatim — do not reorganise
 │   ├── KlyxSandbox/          guest sandbox (LiveContainer)
 │   ├── KlyxSignerUI/         signing UI and engine glue
-│   ├── KlyxIdev/             on-device pairing bridge
 │   ├── KlyxCoreC/
 │   └── KlyxHook/
 │
