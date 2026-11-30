@@ -40,6 +40,71 @@ struct ContainersView: View {
         deps.tweakCrashGuard.flaggedRecords()
     }
 
+    @ToolbarContentBuilder
+    private var mainToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            if !guests.isEmpty {
+                Button {
+                    showingVendoredList.toggle()
+                } label: {
+                    Label(
+                        showingVendoredList ? "Guest Cards" : "Runtime View",
+                        systemImage: showingVendoredList ? "rectangle.grid.1x2" : "slider.horizontal.3"
+                    )
+                }
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                ForEach(KlyxPlusAction.allCases) { action in
+                    Button {
+                        performPlusAction(action)
+                    } label: {
+                        Label(action.title, systemImage: action.systemImage)
+                    }
+                }
+            } label: {
+                Label("Add", systemImage: "plus")
+            } primaryAction: {
+                performPlusAction(deps.appearance.preferences.plusAction)
+            }
+            .accessibilityLabel("Add app — \(deps.appearance.preferences.plusAction.title)")
+        }
+    }
+
+    @ViewBuilder
+    private var safeModeBanners: some View {
+        VStack(spacing: 0) {
+            if deps.safeModePort.isBannerVisible {
+                SafeModeBanner(
+                    guestName: deps.safeModePort.faultingGuestName,
+                    onDisable: { deps.safeModePort.setActive(false) },
+                    onKeepOff: { deps.safeModePort.dismissBanner() }
+                )
+            }
+            if let flagged = flaggedCrashRecords.first {
+                TweakCrashSafeModeBanner(
+                    record: flagged,
+                    onLaunchWithoutTweaks: {
+                        Task { await launchGuestWithoutTweaks(flagged.appIdentifier) }
+                    },
+                    onInspectTweaks: {
+                        if let match = guests.first(where: {
+                            $0.id == flagged.appIdentifier || $0.bundleID == flagged.bundleID
+                        }) {
+                            selectedGuest = match
+                        } else {
+                            activeSafeModePrompt = flagged
+                        }
+                    },
+                    onDismiss: {
+                        deps.tweakCrashGuard.clearCrashLoop(for: flagged.appIdentifier)
+                    }
+                )
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             if showingVendoredList {
@@ -49,67 +114,10 @@ struct ContainersView: View {
             }
             .navigationTitle("Containers")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if !guests.isEmpty {
-                        Button {
-                            showingVendoredList.toggle()
-                        } label: {
-                            Label(
-                                showingVendoredList ? "Guest Cards" : "Runtime View",
-                                systemImage: showingVendoredList ? "rectangle.grid.1x2" : "slider.horizontal.3"
-                            )
-                        }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        ForEach(KlyxPlusAction.allCases) { action in
-                            Button {
-                                performPlusAction(action)
-                            } label: {
-                                Label(action.title, systemImage: action.systemImage)
-                            }
-                        }
-                    } label: {
-                        Label("Add", systemImage: "plus")
-                    } primaryAction: {
-                        performPlusAction(deps.appearance.preferences.plusAction)
-                    }
-                    .accessibilityLabel("Add app — \(deps.appearance.preferences.plusAction.title)")
-                }
-            }
+            .toolbar { mainToolbar }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                if deps.safeModePort.isBannerVisible {
-                    SafeModeBanner(
-                        guestName: deps.safeModePort.faultingGuestName,
-                        onDisable: { deps.safeModePort.setActive(false) },
-                        onKeepOff: { deps.safeModePort.dismissBanner() }
-                    )
-                }
-                if let flagged = flaggedCrashRecords.first {
-                    TweakCrashSafeModeBanner(
-                        record: flagged,
-                        onLaunchWithoutTweaks: {
-                            Task { await launchGuestWithoutTweaks(flagged.appIdentifier) }
-                        },
-                        onInspectTweaks: {
-                            if let match = guests.first(where: {
-                                $0.id == flagged.appIdentifier || $0.bundleID == flagged.bundleID
-                            }) {
-                                selectedGuest = match
-                            } else {
-                                activeSafeModePrompt = flagged
-                            }
-                        },
-                        onDismiss: {
-                            deps.tweakCrashGuard.clearCrashLoop(for: flagged.appIdentifier)
-                        }
-                    )
-                }
-            }
+            safeModeBanners
         }
         .sheet(isPresented: $showingImportSheet) {
             importIPASheet
