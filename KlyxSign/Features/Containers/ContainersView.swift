@@ -36,6 +36,17 @@ struct ContainersView: View {
 
     private var flaggedCrashRecords: [TweakCrashGuardRecord] { deps.tweakCrashGuard.flaggedRecords() }
 
+    /// The two chrome roots (vendored runtime list vs. guest cards) unify here so
+    /// the navigation-stack modifiers apply to one concrete opaque type.
+    @ViewBuilder
+    private var rootContent: some View {
+        if showingVendoredList {
+            deps.screens.containersScreen()
+        } else {
+            guestCardsList
+        }
+    }
+
     @ToolbarContentBuilder
     private var mainToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
@@ -103,12 +114,8 @@ struct ContainersView: View {
 
     var body: some View {
         NavigationStack {
-            if showingVendoredList {
-                deps.screens.containersScreen()
-            } else {
-                guestCardsList
-            }
-            .navigationTitle("Containers")
+            rootContent
+                .navigationTitle("Containers")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { mainToolbar }
         }
