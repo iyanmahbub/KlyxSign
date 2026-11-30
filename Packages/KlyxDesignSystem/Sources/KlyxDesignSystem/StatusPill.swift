@@ -14,6 +14,7 @@ public struct StatusPill: View {
     public let title: String
     public var systemImage: String?
     public let tint: SemanticColor
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(title: String, systemImage: String? = nil, tint: SemanticColor) {
         self.title = title
@@ -29,7 +30,9 @@ public struct StatusPill: View {
             }
             Text(title)
                 .font(.caption2.weight(.semibold))
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, KlyxTokens.Spacing.xSmall)

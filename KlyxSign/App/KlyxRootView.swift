@@ -116,20 +116,22 @@ struct KlyxRootView: View {
             KlyxThemeBackground(theme: appearance.theme)
             tabBar
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 8) {
-                        if let offer = deps.clipboard.currentOffer {
-                            ClipboardBanner(offer: offer)
-                                .environmentObject(deps)
+                    KlyxGlassContainer(spacing: KlyxTokens.Spacing.small) {
+                        VStack(spacing: KlyxTokens.Spacing.small) {
+                            if let offer = deps.clipboard.currentOffer {
+                                ClipboardBanner(offer: offer)
+                                    .environmentObject(deps)
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+                            SigningMiniPlayer(onExpand: { presentingPipeline = true })
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
-                        SigningMiniPlayer(onExpand: { presentingPipeline = true })
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 4)
-                    .animation(.easeInOut(duration: 0.25), value: deps.clipboard.currentOffer)
-                    .animation(.easeInOut(duration: 0.25), value: deps.pipeline.isJobActive)
-                    .animation(.easeInOut(duration: 0.25), value: deps.pipeline.handoffReady)
+                    .padding(.horizontal, KlyxTokens.Spacing.small)
+                    .padding(.bottom, KlyxTokens.Spacing.xSmall)
+                    .animation(KlyxTokens.Motion.smooth, value: deps.clipboard.currentOffer)
+                    .animation(KlyxTokens.Motion.smooth, value: deps.pipeline.isJobActive)
+                    .animation(KlyxTokens.Motion.smooth, value: deps.pipeline.handoffReady)
                 }
         }
         .tint(appearance.accent.color)
@@ -264,12 +266,15 @@ struct KlyxRootView: View {
         }
     }
 
+    @ViewBuilder
     private func tabItem(for id: KlyxTabID) -> some View {
         let tab = tab(for: id)
         if appearance.iconOnlyTabBar {
-            return AnyView(Image(systemName: tab.systemImage))
+            Image(systemName: tab.systemImage)
+                .accessibilityLabel(tab.title)
+        } else {
+            Label(tab.title, systemImage: tab.systemImage)
         }
-        return AnyView(Label(tab.title, systemImage: tab.systemImage))
     }
 
     private func tab(for id: KlyxTabID) -> KlyxTab {

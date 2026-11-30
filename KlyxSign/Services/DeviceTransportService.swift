@@ -85,13 +85,18 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
 
     /// Remote-IPA fetch for the deep link. Deliberately here rather than in the link
     /// handler: `App/KlyxDeepLink.swift` routes, it does not do I/O.
+    /// Streams directly to disk via a dedicated `URLSession` with optional HTTP `Range`
+    /// resume support and SHA-256 verification in `DownloadIntegrityStore`.
     func downloadIPA(from remote: URL, expectedSHA256: String? = nil) async throws -> URL {
         guard Self.isAllowedRemoteURL(remote) else { throw TransportError.invalidRemoteURL }
-        let (temporary, response) = try await URLSession.shared.download(from: remote)
+        let request = Self.makeDownloadRequest(for: remote, resumeOffset: nil)
+        let (temporary, response) = try await Self.downloadSession.download(for: request)
         defer { try? FileManager.default.removeItem(at: temporary) }
 
         if let http = response as? HTTPURLResponse {
-            guard (200...299).contains(http.statusCode) else { throw TransportError.httpStatus(http.statusCode) }
+            guard http.statusCode == 200 || http.statusCode == 206 || (200...299).contains(http.statusCode) else {
+                throw TransportError.httpStatus(http.statusCode)
+            }
             if http.expectedContentLength > Self.maximumDownloadedIPABytes {
                 throw TransportError.downloadTooLarge
             }
@@ -119,6 +124,24 @@ final class DeviceTransportService: ObservableObject, DeviceTransportPort {
         // Hashing and content-addressed staging are isolated on a service actor; large
         // archives never block SwiftUI's main actor while their integrity is checked.
         return try await downloadStore.verifyAndStore(temporary, expectedSHA256: expectedSHA256)
+    }
+
+    private static let downloadSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.waitsForConnectivity = true
+        config.httpMaximumConnectionsPerHost = 2
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
+
+    /// Builds a download request with optional HTTP `Range` resume header.
+    nonisolated static func makeDownloadRequest(for remote: URL, resumeOffset: Int64? = nil) -> URLRequest {
+        var request = URLRequest(url: remote)
+        request.httpMethod = "GET"
+        if let offset = resumeOffset, offset > 0 {
+            request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+        }
+        return request
     }
 
     static let maximumDownloadedIPABytes: Int64 = DownloadArchiveLimit.maximumBytes

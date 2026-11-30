@@ -36,7 +36,7 @@ final class DocumentPickerService: NSObject, DocumentPickerPort, UIDocumentPicke
         }
 
         activeCompletion = completion
-        let controller = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
+        let controller = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         controller.allowsMultipleSelection = multiple
         controller.delegate = self
         presenter.present(controller, animated: true)

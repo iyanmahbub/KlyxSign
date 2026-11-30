@@ -45,18 +45,23 @@ public struct KlyxGlassEffectModifier<S: Shape>: ViewModifier {
     private let shape: S
     private let interactive: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(shape: S, interactive: Bool = true) {
         self.shape = shape
         self.interactive = interactive
     }
 
+    private var prefersHighContrastSolidSurface: Bool {
+        reduceTransparency || colorSchemeContrast == .increased
+    }
+
     public func body(content: Content) -> some View {
-        if reduceTransparency {
+        if prefersHighContrastSolidSurface {
             // Solid, high-contrast fallback: no translucency, strong border.
             content
                 .background(Self.solidSurface, in: shape)
-                .overlay(shape.stroke(Color.primary.opacity(0.35), lineWidth: 1.5))
+                .overlay(shape.stroke(Color.primary.opacity(0.38), lineWidth: 1.5))
         } else if #available(iOS 26.0, *) {
             content
                 .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
@@ -96,11 +101,12 @@ public extension View {
 
     /// iOS 26+ scroll-edge effect: beneath floating toolbars, the content fades
     /// softly instead of hard-clipping. No-op elsewhere.
-    func klyxScrollEdgeSoft() -> some View {
+    @ViewBuilder
+    func klyxScrollEdgeSoft(for edges: Edge.Set = .top) -> some View {
         if #available(iOS 26.0, *) {
-            return AnyView(self.scrollEdgeEffectStyle(.soft, for: .top))
+            self.scrollEdgeEffectStyle(.soft, for: edges)
         } else {
-            return AnyView(self)
+            self
         }
     }
 }
