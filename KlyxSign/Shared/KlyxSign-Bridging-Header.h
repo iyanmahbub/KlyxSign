@@ -78,3 +78,5 @@ char ***_NSGetArgv(void);
 
 #endif /* KLYX_SIGN_BRIDGING_HEADER_H */
 #include "KlyxDeviceLink.h"
+#include "KlyxMachO.h"
+#include "KlyxZip.h"

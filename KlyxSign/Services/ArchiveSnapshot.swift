@@ -22,7 +22,7 @@ enum ArchiveSnapshot {
         guard hasZIPLocalFileHeader(snapshot) else {
             throw SayoError("This file does not begin with the required IPA ZIP header.")
         }
-        try SayoCore.unzip(snapshot, to: tree)
+        try ArchiveExtractor.extractZip(at: snapshot, to: tree)
         try removeAppleDoubleEntries(in: tree)
         return ReviewedIPA(url: source, sha256: digest)
     }

@@ -146,7 +146,7 @@ targets:
       # Public headers are compiled by sources, not added to Headers phase.
       - path: Engines/KlyxCoreC/include
         buildPhase: none
-      - path: Engines/KlyxCoreC/src
+      - path: Core/KlyxMachO
 
       # ---- Engines/KlyxSandbox: runtime + SwiftUI --------------------------
       - path: Engines/KlyxSandbox

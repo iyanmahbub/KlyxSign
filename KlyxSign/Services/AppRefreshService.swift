@@ -278,7 +278,7 @@ final class AppRefreshService: AppRefreshPort, ObservableObject {
                     let tempDir = KlyxPaths.work.appendingPathComponent("library-repack-\(UUID().uuidString)", isDirectory: true)
                     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
                     let repackedIPA = tempDir.appendingPathComponent("\(libApp.id.uuidString).ipa")
-                    try SayoCore.zip(libRoot, to: repackedIPA, level: 0)
+                    try ArchiveExtractor.createZip(from: libRoot, to: repackedIPA, compressionLevel: 0)
                     return StagedOriginal(url: repackedIPA, suppliedCopy: nil, temporaryDirectory: tempDir)
                 }
             }

@@ -118,43 +118,55 @@ final class SigningEngineService: SigningEnginePort, ObservableObject {
         let entitlementsOverride = prepared.stripResult.overrideEntitlementsURL
         let tweakURLs = request.injectedTweaks
         let targetContainer = request.targetContainer
-        let hookCandidate = resolveHookFramework()
 
         return try await Task.detached(priority: .userInitiated) {
-            var options = SayoCore.SignOptions()
-            options.bundleID = context.bundleID
-            options.compression = context.compression
-            options.entitlements = entitlementsOverride
-            options.container = targetContainer
-
-            var additionalFrameworks = Set<String>()
-            for tweak in tweakURLs {
-                if tweak.pathExtension.lowercased() == "deb" {
-                    let debDir = work.appendingPathComponent("deb-\(UUID().uuidString)", isDirectory: true)
-                    options.injections += try SayoCore.extractDeb(tweak, to: debDir)
-                } else {
-                    options.injections.append(tweak)
-                }
-            }
-            if !options.injections.isEmpty, let hook = hookCandidate {
-                options.hookFramework = hook
-                additionalFrameworks.insert("Frameworks/\(hook.lastPathComponent)")
-            }
             if targetContainer {
                 let infoData = try Data(contentsOf: input.app.appendingPathComponent("Info.plist"))
                 guard let info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
                       let exeName = info["CFBundleExecutable"] as? String,
-                      sayo_macho_make_dylib(input.app.appendingPathComponent(exeName).path) == 0 else {
-                    throw SayoError.last("Cannot prepare the app to run inside KlyxSign.")
+                      klyx_macho_patch_file_to_dylib(input.app.appendingPathComponent(exeName).path) == KLYX_MACHO_OK else {
+                    throw SayoError("Cannot prepare the app to run inside KlyxSign.")
                 }
             }
 
-            try SayoCore.signApp(app: input.app, profile: context.profile, identity: context.identity, options: options) { fraction, _ in
-                notify(fraction)
+            let initialFrameworks = Set(input.frameworks)
+            let options = KlyxBundleSignOptions(
+                bundleIDOverride: context.bundleID,
+                overrideEntitlementsURL: entitlementsOverride,
+                tweakURLs: tweakURLs,
+                compressionLevel: context.compression,
+                progressHandler: { fraction, _ in notify(fraction) }
+            )
+
+            try CodeSignerService.signAppBundle(
+                at: input.app,
+                profileData: context.profile,
+                identity: context.identity,
+                options: options
+            )
+
+            var additionalFrameworks = Set<String>()
+            let fwDir = input.app.appendingPathComponent("Frameworks", isDirectory: true)
+            if let fwEntries = try? FileManager.default.contentsOfDirectory(
+                at: fwDir,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            ) {
+                for entry in fwEntries where entry.pathExtension.lowercased() == "framework" {
+                    let rel = "Frameworks/\(entry.lastPathComponent)"
+                    if !initialFrameworks.contains(rel) {
+                        additionalFrameworks.insert(rel)
+                    }
+                }
             }
-            try SayoCore.zip(prepared.tree, to: staged, level: context.compression)
+
+            try ArchiveExtractor.createZip(
+                from: prepared.tree,
+                to: staged,
+                compressionLevel: context.compression
+            )
             let check = work.appendingPathComponent("check", isDirectory: true)
-            try SayoCore.unzip(staged, to: check)
+            try ArchiveExtractor.extractZip(at: staged, to: check)
             return try RoutedArchive(extracted: check).checkOutput(
                 against: input,
                 id: context.bundleID,
@@ -162,18 +174,6 @@ final class SigningEngineService: SigningEnginePort, ObservableObject {
                 additionalFrameworks: additionalFrameworks
             )
         }.value
-    }
-
-    nonisolated private static func resolveHookFramework() -> URL? {
-        guard let frameworksURL = Bundle.main.privateFrameworksURL else { return nil }
-        let fm = FileManager.default
-        for candidateName in ["CydiaSubstrate.framework", "KlyxSubstrate.framework"] {
-            let url = frameworksURL.appendingPathComponent(candidateName)
-            if fm.fileExists(atPath: url.path) {
-                return url
-            }
-        }
-        return nil
     }
 }
 

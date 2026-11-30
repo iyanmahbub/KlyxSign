@@ -73,7 +73,7 @@ extension GuestSandboxBackupService {
         try? fm.removeItem(at: destinationURL)
 
         do {
-            try SayoCore.zip(stageDir, to: destinationURL, level: 6)
+            try ArchiveExtractor.createZip(from: stageDir, to: destinationURL, compressionLevel: 6)
         } catch {
             throw GuestSandboxBackupError.archiveFailed(error.localizedDescription)
         }
@@ -101,7 +101,7 @@ extension GuestSandboxBackupService {
 
         try fm.copyItem(at: archiveURL, to: snapshotArchive)
         do {
-            try SayoCore.unzip(snapshotArchive, to: unpackedDir)
+            try ArchiveExtractor.extractZip(at: snapshotArchive, to: unpackedDir)
         } catch {
             throw GuestSandboxBackupError.invalidArchive(error.localizedDescription)
         }
