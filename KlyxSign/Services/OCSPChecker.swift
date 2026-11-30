@@ -283,7 +283,7 @@ final class OCSPChecker: CertificateTrustPort, ObservableObject {
         }
         let extracted = try OCSPDERCodec.extractCertificatesFromP12(data: files.p12, password: files.password)
         var extraChain = extracted.chainDERs
-        for profileCert in SayoCore.profileCertificates(files.profile)
+        for profileCert in IdentityParser.profileCertificates(files.profile)
         where profileCert != extracted.leafDER && !extraChain.contains(profileCert) {
             extraChain.append(profileCert)
         }

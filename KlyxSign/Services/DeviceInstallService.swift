@@ -1,8 +1,8 @@
 import Foundation
 import KlyxShared
 
-/// One paired device, using the ABI declared in sayoidev.h. A pairing file is
-/// a prerequisite, not a successful handshake or an installation receipt.
+/// One paired device over the first-party Lockdown/AFC/InstallationProxy transport.
+/// A pairing file is a prerequisite, not a successful handshake or an installation receipt.
 @MainActor
 protocol PairingBackend {
     var isLinked: Bool { get }
@@ -14,16 +14,10 @@ protocol PairingBackend {
 @MainActor
 private struct NativePairingBackend: PairingBackend {
     var isLinked: Bool {
-        #if targetEnvironment(simulator)
-        return false
-        #else
-        // The Swift transport (Services/DeviceTransport) is linked into every
-        // device build; only the simulator reports itself unavailable.
-        return true
-        #endif
+        LockdownPairingRecord.isTunnelSupportedInBuild
     }
     var hasPairingRecord: Bool {
-        let store = PairingRecordStore(url: DeviceLink.pairingFile)
+        let store = PairingRecordStore(url: LockdownPairingRecord.defaultPairingFileURL)
         guard store.containsRecord else { return false }
         if store.isProtected { return true }
         do {
@@ -35,11 +29,26 @@ private struct NativePairingBackend: PairingBackend {
     }
 
     func check(address: String) async throws -> String {
-        try await DeviceLink.check(address: address, port: Int(Klyx.pairingTunnelPort))
+        let record = try LockdownPairingRecord.load()
+        return try await LockdownMuxClient.checkReachability(
+            pairing: record,
+            address: address,
+            port: Klyx.pairingTunnelPort
+        )
     }
 
     func install(_ ipa: URL, address: String, progress: @escaping (Int, String) -> Void) async throws {
-        try await DeviceLink.install(ipa: ipa, address: address, port: Int(Klyx.pairingTunnelPort), progress: progress)
+        let record = try LockdownPairingRecord.load()
+        try await LockdownMuxClient.installIPA(
+            at: ipa,
+            pairing: record,
+            address: address,
+            port: Klyx.pairingTunnelPort
+        ) { percent, stage in
+            Task { @MainActor in
+                progress(percent, stage)
+            }
+        }
     }
 }
 

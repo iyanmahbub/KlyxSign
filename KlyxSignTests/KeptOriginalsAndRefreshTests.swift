@@ -30,7 +30,7 @@ final class KeptOriginalsAndRefreshTests: XCTestCase {
         let fm = FileManager.default
         let unpacked = workDir.appendingPathComponent("unpacked-fixture", isDirectory: true)
         try fm.createDirectory(at: unpacked, withIntermediateDirectories: true)
-        try SayoCore.unzip(baseIPA, to: unpacked)
+        try ArchiveExtractor.extractZip(at: baseIPA, to: unpacked)
         let appDir = try SmartInstallRouter.rootApp(in: unpacked)
 
         let extDir = appDir.appendingPathComponent("PlugIns/ShareWidget.appex", isDirectory: true)
@@ -48,7 +48,7 @@ final class KeptOriginalsAndRefreshTests: XCTestCase {
         try xcentData.write(to: appDir.appendingPathComponent("archived-expanded-entitlements.xcent"))
 
         let outURL = workDir.appendingPathComponent("augmented-original.ipa")
-        try SayoCore.zip(unpacked, to: outURL, level: 1)
+        try ArchiveExtractor.createZip(from: unpacked, to: outURL, compressionLevel: 1)
         return outURL
     }
 
@@ -257,7 +257,7 @@ final class KeptOriginalsAndRefreshTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: initialArtifact.url.path))
 
         let checkDir = work.appendingPathComponent("verify-refreshed", isDirectory: true)
-        try SayoCore.unzip(state.ipaURL(updatedRecord), to: checkDir)
+        try ArchiveExtractor.extractZip(at: state.ipaURL(updatedRecord), to: checkDir)
         let refreshedApp = try SmartInstallRouter.rootApp(in: checkDir)
         XCTAssertFalse(fm.fileExists(atPath: refreshedApp.appendingPathComponent("PlugIns").path))
         XCTAssertFalse(fm.fileExists(atPath: refreshedApp.appendingPathComponent("Watch").path))

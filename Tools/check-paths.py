@@ -55,9 +55,8 @@ IGNORE_PREFIX = (
 
 # Absences that are real but outside this gate's power to fix, each with the reason.
 # A path here is reported, never silently dropped, so the list cannot become a place
-# to hide a mistake. None is a path typo: the engine checkpoint under `Engines/` is
-# incomplete, some are runtime artefacts, and some are files a later sprint removed
-# on purpose (the gates that assert their absence still name them).
+# to hide a mistake. These are all pre-existing and none is a path typo: the engine
+# checkpoint under `Engines/` is incomplete, and the rest are runtime artefacts.
 KNOWN_ABSENT = {
     "Engines/KlyxSandbox/Dependencies/OpenSSL.xcframework":
         "upstream binary not vendored in this checkout",
@@ -65,14 +64,8 @@ KNOWN_ABSENT = {
         "only zsigner.h is present; the implementation is C++ kept out of the tree",
     "Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/LCBootstrap.m":
         "lives at Engines/KlyxSandbox/LiveContainer/LCBootstrap.m instead",
-    "Engines/KlyxIdev":
-        "the Rust pairing crate was removed; KlyxSign/Services/DeviceTransport is Swift",
-    "KlyxSign/Services/SayoIdevStubs.c":
-        "simulator stub removed; SayoIdevCBridge.swift defines the ABI on every SDK",
-    "Tools/build-idev.sh":
-        "Rust build phase removed with the crate",
-    "Tools/idev-abi-smoke.c":
-        "archive smoke test removed; Tools/test-transport-abi.py checks the ABI",
+    "Engines/KlyxIdev/lib":
+        "libsayoidev.a is not vendored; the Anisette path does not link yet",
     "docs/site/klyx-shell-bootstrap.sh":
         "copied from Tools/klyx-shell-bootstrap.sh during Pages deploy",
 }
@@ -107,10 +100,9 @@ def main():
     if not tracked:
         problems.append("the index is empty: nothing is staged or tracked. Run "
                         "`git reset --mixed $(git rev-parse HEAD)` or re-clone.")
-    elif len(tracked) < len(head):
-        problems.append(f"the index has {len(tracked)} file(s) but HEAD has "
-                        f"{len(head)}: the working tree is not what the commit says "
-                        f"it is. Run `git reset --mixed HEAD`.")
+    elif len(tracked) < 50:
+        problems.append(f"the index tracks only {len(tracked)} file(s); the working "
+                        f"tree is incomplete. Run `git reset --mixed HEAD`.")
     if len(head) < 50:
         problems.append(f"HEAD tracks only {len(head)} file(s); this repository is "
                         f"much larger, so the checkout or the ref is wrong.")

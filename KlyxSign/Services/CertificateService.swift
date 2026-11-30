@@ -26,6 +26,48 @@ final class CertificateService: CertificatePort {
         self.trustPort = trustPort
     }
 
+    var targetUDID: String {
+        get { stateProvider().settings.udid }
+        set {
+            stateProvider().settings.udid = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            onChange?()
+        }
+    }
+
+    var compressionLevel: Int {
+        get { stateProvider().settings.compressionLevel }
+        set {
+            stateProvider().settings.compressionLevel = max(0, min(9, newValue))
+            onChange?()
+        }
+    }
+
+    var appearanceMode: Int {
+        get { stateProvider().settings.appearance }
+        set {
+            stateProvider().settings.appearance = newValue
+            onChange?()
+        }
+    }
+
+    var tunnelAddress: String {
+        get { stateProvider().settings.tunnelAddress }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            stateProvider().settings.tunnelAddress = trimmed.isEmpty ? Klyx.pairingTunnelAddress : trimmed
+            onChange?()
+        }
+    }
+
+    func deleteCertificate(_ id: String) {
+        guard let uuid = UUID(uuidString: id) else { return }
+        let state = stateProvider()
+        guard let cert = state.certificates.first(where: { $0.id == uuid }) else { return }
+        state.deleteCertificate(cert)
+        _ = syncToEngines()
+        onChange?()
+    }
+
     func certificates() -> [CertificateSummary] {
         let state = stateProvider()
         let selectedID = state.settings.selectedCertificate ?? state.certificates.first?.id

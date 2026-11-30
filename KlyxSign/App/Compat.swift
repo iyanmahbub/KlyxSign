@@ -2,28 +2,62 @@
 //  Compat.swift
 //  KlyxSign
 //
-//  Small shims required because the merged target compiles KlyxSandbox and
-//  KlyxSignerUI into one module.
-//
-//  1. UTType.mobileprovision
-//     KlyxSignerUI's SayoSignApp.swift declares `extension UTType { static let ipa … deb …
-//     mobileprovision }`. That file is excluded from the target (it is an @main-bearing
-//     host shell and must not compete with KlyxSignApp.swift), which also removes its
-//     UTType members. LiveContainer's own `extension UTType` in
-//     LiveContainerSwiftUI/Utilities/Shared.swift supplies ipa/tipa/dylib/deb/lcFramework/p12,
-//     so the only missing member is `mobileprovision`. Found by diffing the two extensions.
-//
-//  2. File type registry
-//     The vendored Info.plists declare document types with UTIs that must resolve to
-//     actual exported types. KlyxSign/Config/Info.plist owns that declaration; nothing
-//     to do in code beyond the member above.
+//  Shared `UTType` identifiers and active `UIWindowScene` presentation helpers
+//  used across host services and picker flows.
 //
 
+import UIKit
 import UniformTypeIdentifiers
 
 extension UTType {
-    /// Was provided by KlyxSignerUI/Sources/SayoSignApp.swift (excluded from the target).
-    static let mobileprovision = UTType(filenameExtension: "mobileprovision") ?? .data
-    /// Portable per-guest container sandbox archive (`.klyxappbackup`).
-    static let klyxAppBackup = UTType(filenameExtension: "klyxappbackup") ?? .archive
+    static var ipa: UTType {
+        UTType(filenameExtension: "ipa", conformingTo: .data) ?? .data
+    }
+
+    static var tipa: UTType {
+        UTType(filenameExtension: "tipa", conformingTo: .data) ?? .data
+    }
+
+    static var p12: UTType {
+        UTType.pkcs12
+    }
+
+    static var mobileprovision: UTType {
+        UTType(filenameExtension: "mobileprovision", conformingTo: .data) ?? .data
+    }
+
+    static var deb: UTType {
+        UTType(filenameExtension: "deb", conformingTo: .data) ?? .data
+    }
+
+    static var dylib: UTType {
+        UTType(filenameExtension: "dylib", conformingTo: .data) ?? .data
+    }
+
+    static var lcFramework: UTType {
+        UTType(filenameExtension: "framework", conformingTo: .package) ?? .package
+    }
+
+    /// Exported per-guest sandbox data archive (`.klyxappbackup`), declared in `Config/Info.plist`.
+    static var klyxAppBackup: UTType {
+        UTType(importedAs: "com.klyxsign.appbackup", conformingTo: .zip)
+    }
+}
+
+extension UIApplication {
+    @MainActor
+    static var topViewController: UIViewController? {
+        let activeScene = shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+            ?? shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+
+        let keyWindow = activeScene?.windows.first(where: \.isKeyWindow)
+            ?? activeScene?.windows.first
+        var top = keyWindow?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
+    }
 }

@@ -21,7 +21,7 @@ import zipfile
 import warnings
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ZIP_C = ROOT / "Engines/KlyxCoreC/src/zip.c"
+ZIP_C = ROOT / "Core/KlyxMachO/KlyxZip.c"
 HARNESS_C = ROOT / "Tools/archive-safety-harness.c"
 
 
@@ -103,8 +103,7 @@ def main() -> int:
         compile_command = compiler.split() + [
             "-std=c11", "-D_GNU_SOURCE", "-D_FILE_OFFSET_BITS=64",
             "-ffunction-sections", "-fdata-sections", "-Werror", "-Wall", "-Wextra",
-            f"-I{ROOT / 'Engines/KlyxCoreC/include'}",
-            f"-I{ROOT / 'Engines/KlyxCoreC/src'}",
+            f"-I{ROOT / 'Core/KlyxMachO'}",
             str(HARNESS_C), str(ZIP_C), *linker_gc, "-lz", "-o", str(harness),
         ]
         subprocess.run(compile_command, check=True)
@@ -186,29 +185,22 @@ def main() -> int:
         run(harness, damaged, base / "damaged-out", False)
         print("PASS CRC mismatch rejected")
 
-    # The app also has a separate LiveContainer/libarchive extraction route.
-    # Its actual C/Objective-C source cannot be linked into this POSIX harness,
-    # so keep the safety contract checked against the scripted build input.
-    livecontainer_extractor = (ROOT / "Engines/KlyxSandbox/LiveContainerSwiftUI/Utilities/unarchive.m").read_text()
-    required_contracts = [
-        "ARCHIVE_EXTRACT_SECURE_SYMLINKS",
-        "ARCHIVE_EXTRACT_SECURE_NODOTDOT",
-        "ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS",
-        "archive_entry_symlink(entry)",
-        "archive_entry_hardlink(entry)",
-        "KLYX_UNARCHIVE_MAX_ENTRIES",
-        "KLYX_UNARCHIVE_MAX_TOTAL_BYTES",
-        "KLYX_UNARCHIVE_MAX_PATH_BYTES",
-        "tracked_path_bytes",
-        "extracted_path_bytes",
-        "archive_read_support_format_zip(a)",
-        "[seenPaths containsObject:normalizedPath]",
-        "[extractedPaths containsObject:normalizedPath]",
+    # Verify the guest runtime routes IPA unpacking exclusively through the
+    # hardened first-party `ArchiveExtractor` / `klyx_zip_extract` pipeline,
+    # and that `.deb` tar extraction rejects traversal, links, and oversized payloads.
+    guest_store = (ROOT / "KlyxSign/Services/GuestRuntime/GuestRuntimeStore.swift").read_text()
+    deb_extractor = (ROOT / "KlyxSign/Services/Signing/ArchiveExtractor.swift").read_text()
+    if "ArchiveExtractor.extractIPA(" not in guest_store:
+        raise AssertionError("GuestRuntimeStore must extract IPAs via hardened ArchiveExtractor.extractIPA")
+    required_deb_contracts = [
+        "maxExtractedBytes",
+        "klyx_zip_extract(",
+        '".."',
     ]
-    missing = [contract for contract in required_contracts if contract not in livecontainer_extractor]
+    missing = [contract for contract in required_deb_contracts if contract not in deb_extractor]
     if missing:
-        raise AssertionError(f"LiveContainer extraction safety contract missing: {missing}")
-    print("PASS LiveContainer libarchive safety contract")
+        raise AssertionError(f"First-party archive extraction contract missing: {missing}")
+    print("PASS GuestRuntimeStore & ArchiveExtractor unified archive safety contract")
 
     print("archive safety integration: 12 cases passed")
     return 0

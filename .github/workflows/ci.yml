@@ -48,21 +48,20 @@ jobs:
       - run: python3 Tools/klyx-vault-vector.py
 
   transport-abi:
-    name: Pairing transport ABI (host only)
-    runs-on: ubuntu-latest
+    name: First-party C11 device link & Mach-O ABI (host only)
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The transport is first-party Swift, so there is no archive to build and no
-      # C caller to link against one on this runner. What can be checked here is the
-      # contract itself: every symbol sayoidev.h declares has one @_cdecl definition
-      # with matching arity, the callback typedefs map to @convention(c) closures,
-      # no simulator stub duplicates the symbols, no Rust remains anywhere in the
-      # build, and the new code stays inside the hexagonal boundary. That is the
-      # failure this job exists to catch -- an undefined symbol would otherwise only
-      # surface on the macOS build job.
-      - run: python3 Tools/test-transport-abi.py
-      # Regression cases for the device linker-map evidence gate below.
+      - run: sudo apt-get update -qq && sudo apt-get install -y zlib1g-dev
       - run: python3 Tools/test-idev-link.py
+      - name: Compile Core/KlyxDeviceLink and Core/KlyxMachO with strict C11 flags
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -shared -fPIC \
+            -ICore/KlyxDeviceLink Core/KlyxDeviceLink/KlyxDeviceLink.c \
+            -o "$RUNNER_TEMP/libklyxdevicelink.so"
+          cc -std=c11 -Wall -Wextra -Werror -shared -fPIC \
+            -ICore/KlyxMachO Core/KlyxMachO/KlyxMachO.c Core/KlyxMachO/KlyxZip.c \
+            -lz -o "$RUNNER_TEMP/libklyxmacho.so"
 
   # ---------------------------------------------------------------------------
   # Conventional Commits
@@ -151,31 +150,14 @@ jobs:
       - name: Install Python dependencies
         run: python3 -m pip install pillow numpy cryptography
 
-      # Before prepare, prove every delta to the vendored trees is scripted.
-      #
-      # Engines/ is checked in verbatim from upstream, so the only legitimate way
-      # to change it is the scripts in Tools/. Restoring
-      # Engines/ and re-deriving it must land byte-for-byte on the committed tree.
-      # That is checked FIRST, because the prepare-gate below cannot see it: after
-      # the scripts have run, a hand edit to an *already patched* file looks clean.
-      #
-      # The staged catalog (KlyxSign/Resources/Assets.xcassets) is gitignored and
-      # fully generated, so it is not part of this comparison. Instead the catalog
-      # itself is verified structurally below -- a stale catalog is caught there.
-      - name: Re-vendored trees must be reproducible
+      - name: Verify zero vendored trees and stage first-party assets
         run: |
-          git checkout -- Engines
-          ./Tools/klyx-prepare.sh
-          if [ -n "$(git status --porcelain -- Engines)" ]; then
-            echo "::error::Engines/ does not match what the scripts produce."
-            echo "::error::A hand edit to vendored code is not allowed: add it to the scripts instead."
-            git status --porcelain -- Engines
-            git --no-pager diff -- Engines | head -200
+          if [ -e Engines ] || [ -e NOTICE ]; then
+            echo "::error::Vendored Engines/ and NOTICE must remain removed."
             exit 1
           fi
+          ./Tools/klyx-prepare.sh
 
-      # The catalog is no longer committed, so "it is in the tree" can no longer be
-      # taken as proof it is correct. Check the things a build would fail on.
       - name: Staged asset catalog is complete
         run: |
           python3 - <<'PY'
@@ -185,13 +167,11 @@ jobs:
           if not os.path.isdir(catalog):
               sys.exit("::error::catalog missing; Tools/klyx-prepare.sh did not stage it")
 
-          # Every set the vendored screens and Theme.swift reference.
           required = [
-              "AppIcon.appiconset", "AppIconGrey.appiconset",
-              "AccentColor.colorset", "LaunchBackground.colorset", "Logo.imageset",
-              "DefaultIcon.imageset", "GitHub.imageset", "Twitter.imageset",
-              "32BitBadgeColor.colorset", "AppBannerBG.colorset", "BadgeColor.colorset",
-              "FontColor.colorset", "JITBadgeColor.colorset",
+              "AppIcon.appiconset",
+              "AccentColor.colorset",
+              "LaunchBackground.colorset",
+              "Logo.imageset",
           ]
           missing = [n for n in required if not os.path.isdir(os.path.join(catalog, n))]
           if missing:
@@ -352,9 +332,7 @@ jobs:
                       if re.search(TERMS, line, re.IGNORECASE):
                           hits.append(f"{rel}:{num}: {line.strip()[:100]}")
 
-          # NOTICE and LICENSE are where attribution lives; they may name projects
-          # freely, so they are exempt from the wording rule but not from being read.
-          hits = [h for h in hits if not h.startswith(("NOTICE", "LICENSE"))]
+          hits = [h for h in hits if not h.startswith("LICENSE")]
 
           if hits:
               for h in hits:
@@ -422,7 +400,7 @@ jobs:
 
           FILES = ["README.md", "docs/getting-started.md", "docs/usage.md",
                    "docs/signing-limits.md", "docs/site/vendor/README.md",
-                   "Platform/README.md", "Engines/README.md", "docs/audit/source-feature-map.md",
+                   "Platform/README.md", "docs/audit/source-feature-map.md",
                    "docs/audit/external-handoffs.md", "docs/audit/upstreams.md"]
 
           def slug(heading: str) -> str:
@@ -605,11 +583,9 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow numpy
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
-      - name: Prepare vendored trees
+      - name: Prepare assets
         run: ./Tools/klyx-prepare.sh
 
-      # No transport preparation step: the pairing transport is Swift inside the
-      # app target, so a clean checkout builds for iphoneos with nothing to fetch.
       - name: Generate project
         run: xcodegen generate
 
@@ -690,7 +666,7 @@ jobs:
           fi
           exit "$status"
 
-      - name: Verify the Swift pairing transport is linked into the device executable
+      - name: Verify first-party device transport linked into device executable
         run: python3 Tools/verify-idev-link.py build --receipt device-link.json
 
       - name: Upload xcodebuild logs

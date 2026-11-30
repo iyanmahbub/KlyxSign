@@ -2,10 +2,9 @@
 //  ScreenFactory.swift
 //  KlyxSign
 //
-//  `ScreenFactoryPort` implementation. Lives in App/ because it is composition: it is
-//  the one file that both names an integrated view and hands it to the feature layer.
-//  Document picking is delegated through `DocumentPickerPort` so nothing here calls
-//  `Engines/` `FilePicker` directly.
+//  `ScreenFactoryPort` implementation supplying integrated feature screens,
+//  camera QR scanning, and document-picker buttons without exposing UIKit or
+//  AVFoundation pickers to `Features/`.
 //
 
 import KlyxDesignSystem
@@ -21,23 +20,23 @@ final class ScreenFactory: ScreenFactoryPort {
     }
 
     func containersScreen() -> AnyView {
-        AnyView(LCAppListView())
+        AnyView(ContainerRuntimeInspectorView())
     }
 
     func repositoryScreen() -> AnyView {
-        AnyView(SourcesView())
+        AnyView(CatalogSourcesManagerView())
     }
 
     func libraryScreen() -> AnyView {
-        AnyView(LibraryView())
+        AnyView(AdHocSigningStudioView())
     }
 
     func certificatesScreen() -> AnyView {
-        AnyView(CertificatesView())
+        AnyView(SigningIdentitiesListView())
     }
 
     func signingSettingsScreen() -> AnyView {
-        AnyView(SettingsView())
+        AnyView(SigningPreferencesView())
     }
 
     func credentialFilePicker(onPicked: @escaping ([URL]) -> Void) -> AnyView {

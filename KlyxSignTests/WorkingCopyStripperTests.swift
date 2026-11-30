@@ -70,7 +70,7 @@ final class WorkingCopyStripperTests: XCTestCase {
         try xcentData.write(to: appDir.appendingPathComponent("archived-expanded-entitlements.xcent"))
 
         let ipaURL = directory.appendingPathComponent("original.ipa")
-        try SayoCore.zip(staging, to: ipaURL, level: 1)
+        try ArchiveExtractor.createZip(from: staging, to: ipaURL, compressionLevel: 1)
         return ipaURL
     }
 

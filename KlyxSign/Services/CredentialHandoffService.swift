@@ -47,11 +47,11 @@ final class CredentialHandoffService: CredentialHandoffPort {
         // Validate the pair before duplicate detection: a valid profile for some
         // other key must never be treated as a successful no-op just because this
         // certificate already exists locally.
-        let identity = try SayoCore.importP12(p12, password: request.password)
-        guard let profileDetails = SayoCore.profileDetails(profile) else {
+        let identity = try IdentityParser.importPKCS12(data: p12, password: request.password)
+        guard let profileDetails = IdentityParser.profileDetails(profile) else {
             throw PortError.invalidCredentialHandoff("The selected provisioning profile is invalid.")
         }
-        guard SayoCore.profileCertificates(profile).contains(identity.certificate) else {
+        guard IdentityParser.profileCertificates(profile).contains(identity.certificateDER) else {
             throw PortError.invalidCredentialHandoff("This provisioning profile was not made for the selected certificate.")
         }
 
@@ -61,13 +61,13 @@ final class CredentialHandoffService: CredentialHandoffPort {
                                                  profile: stored.profile)
         }
         var wasDuplicate = Self.isDuplicate(
-            candidate: CredentialIdentityFingerprint(certificateDER: identity.certificate,
+            candidate: CredentialIdentityFingerprint(certificateDER: identity.certificateDER,
                                                      profile: profileDetails),
             existing: existingIdentities
         )
         let duplicate = wasDuplicate ? state.certificates.first { stored in
             stored.profile == profileDetails
-                && (try? state.identity(for: stored).certificate) == identity.certificate
+                && (try? state.identity(for: stored).certificate) == identity.certificateDER
         } : nil
 
         let certificate: StoredCertificate
@@ -87,18 +87,13 @@ final class CredentialHandoffService: CredentialHandoffPort {
         var pairingImported = false
         var pairingWarning: String?
         if let pairingRecordURL = request.pairingRecordURL {
-            if DeviceLink.isPaired {
-                // DeviceLink's upstream adapter replaces an existing RPPairing file.
-                // Preserve it unless the user first removes it in Installing settings.
+            if LockdownPairingRecord.hasRecord() {
+                // Preserve any existing protected pairing record unless the user removes it first.
                 pairingWarning = "The certificate was imported. An existing pairing record was preserved; remove it in Settings → Installing before importing another."
             } else {
                 do {
-                    let scoped = pairingRecordURL.startAccessingSecurityScopedResource()
-                    defer {
-                        if scoped { pairingRecordURL.stopAccessingSecurityScopedResource() }
-                    }
-                    try validateFile(pairingRecordURL, maximumBytes: 2 * 1_024 * 1_024)
-                    try DeviceLink.importPairing(pairingRecordURL)
+                    let pairingBytes = try read(pairingRecordURL, maximumBytes: 2 * 1_024 * 1_024)
+                    try LockdownPairingRecord.importRecord(pairingBytes)
                     pairingImported = true
                 } catch {
                     // Credential import has already succeeded; report the partial result

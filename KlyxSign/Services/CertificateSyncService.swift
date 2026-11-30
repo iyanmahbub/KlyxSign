@@ -8,7 +8,7 @@
 //  kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly. Legacy defaults copies are
 //  removed on every sync and clear.
 //
-//  The signer remains the source of truth: KlyxSignerUI resolves the selected
+//  The signer remains the source of truth: AppState resolves the selected
 //  certificate/profile and its password, then this adapter serializes only the
 //  material that the embedded Objective-C signing shim needs.
 //
@@ -137,7 +137,7 @@ final class CertificateSyncService: ObservableObject {
             }
     }
 
-    /// Mirrors the certificate that KlyxSignerUI currently has selected.
+    /// Mirrors the certificate that AppState currently has selected.
     /// Returns true when the engines now hold a certificate.
     @discardableResult
     func syncCurrentCertificate(from state: AppState) -> Bool {
@@ -162,7 +162,7 @@ final class CertificateSyncService: ObservableObject {
             }
             material = .appleID(der: identity.certificate, keyTag: AppleAccount.keyTag(cert.id))
         } else {
-            // Reuse KlyxSignerUI's own file + Keychain-password resolution.
+            // Reuse AppState's own file + Keychain-password resolution.
             guard let files = state.certificateFiles(cert) else {
                 return sync(material: nil, certificateID: cert.id,
                             unavailableMessage: "The .p12 for \(cert.nickname) is missing or unreadable.")

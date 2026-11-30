@@ -171,7 +171,7 @@ actor DownloadIntegrityStore {
     func verifyAndStore(_ temporary: URL, expectedSHA256: String?) throws -> URL {
         let fileManager = FileManager.default
         let attributes = try? fileManager.attributesOfItem(atPath: temporary.path)
-        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? -1
+        let size = (attributes?[.size] as? Int64) ?? (attributes?[.size] as? Int).map(Int64.init) ?? -1
         guard DeviceTransportService.isValidDownloadSize(size) else {
             throw TransportError.downloadTooLarge
         }

@@ -3,13 +3,13 @@ import Foundation
 import KlyxShared
 import UIKit
 
-/// Host adapter for Apple's iOS 27 device-initiated pairing flow. The existing
-/// vendored transport owns the RemotePairing protocol implementation; this service
+/// Host adapter for Apple's iOS 27 device-initiated pairing flow. The first-party
+/// pairing host owns the RemotePairing protocol implementation; this service
 /// exposes only KlyxSign DTOs, probes LocalDevVPN, protects the resulting record,
 /// and coordinates the pairing Live Activity.
 @MainActor
 final class DevicePairingService: DevicePairingPort {
-    private let host: PairingHost
+    private let host: RemotePairingHostService
     private let address: () -> String
     private let recordStore: PairingRecordStore
     private let tunnelProbe: @MainActor (String, UInt16) async -> DeviceTunnelProbeResult
@@ -18,14 +18,14 @@ final class DevicePairingService: DevicePairingPort {
     private(set) var snapshot: DevicePairingSnapshot
     var onSnapshotChange: (@MainActor (DevicePairingSnapshot) -> Void)?
 
-    init(host: PairingHost? = nil,
+    init(host: RemotePairingHostService? = nil,
          recordStore: PairingRecordStore? = nil,
          address: @escaping () -> String = { Klyx.pairingTunnelAddress },
          tunnelProbe: @escaping @MainActor (String, UInt16) async -> DeviceTunnelProbeResult = { address, port in
              await LocalDevVPNTunnelProbe.probe(address: address, port: port)
          }) {
-        self.host = host ?? PairingHost()
-        let resolvedRecordStore = recordStore ?? PairingRecordStore(url: DeviceLink.pairingFile)
+        let resolvedRecordStore = recordStore ?? PairingRecordStore(url: LockdownPairingRecord.defaultPairingFileURL)
+        self.host = host ?? RemotePairingHostService(outputURL: resolvedRecordStore.url)
         self.recordStore = resolvedRecordStore
         self.address = address
         self.tunnelProbe = tunnelProbe

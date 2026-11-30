@@ -1,3 +1,0 @@
-/* Localized versions of Info.plist keys */
-"CFBundleName" = "KlyxSign";
-"NSLocalNetworkUsageDescription" = "يشغّل KlyxSign خادمًا صغيرًا على هذا iPhone لتثبيت التطبيقات الموقّعة ولإقرانه في وضع المطوّر.";

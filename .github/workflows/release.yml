@@ -88,8 +88,6 @@ jobs:
       - name: Install tools
         run: brew install xcodegen
 
-      # The pairing transport is first-party Swift inside the app target: there is
-      # nothing to fetch and no second toolchain to install before the build.
       - name: Prepare & generate
         run: |
           ./Tools/klyx-prepare.sh
@@ -113,7 +111,7 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build
 
-      - name: Verify the Swift pairing transport is linked into the device executable
+      - name: Verify first-party device transport linked into device executable
         run: python3 Tools/verify-idev-link.py build
 
       - name: Package IPA

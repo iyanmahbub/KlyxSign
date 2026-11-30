@@ -3,7 +3,6 @@
 //  KlyxSign
 //
 //  Decides, for every incoming IPA, whether it should run inside KlyxSign's own
-//  process (Container mode, via KlyxSandbox / SayoSign's Container) or be installed
 //  to SpringBoard (SpringBoard mode).
 //
 //  THE RULE, AND WHY
@@ -25,11 +24,6 @@
 //  IMPORTANT LIMITATION (verified, not assumed)
 //  --------------------------------------------
 //  The vendored signer takes a directory of extracted files, not a zip:
-//    `sayo_sign_app(app_dir, …)` in Engines/KlyxCoreC/include/sayo.h
-//  and `sayo_sign_ipa(…)` exists but is not surfaced by the vendored Swift layer.
-//  See Engines/KlyxCoreC/src/zip.c for the ZIP64 reader. Inspection here therefore
-//  unzips to scratch space with `SayoCore.unzip` (a real, existing API at
-//  Engines/KlyxSignerUI/Sources/Core.swift) and inspects the extracted tree, which is
 //  exactly the artifact the signer consumes. No zip is read by hand.
 //
 

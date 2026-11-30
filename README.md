@@ -100,7 +100,7 @@ Import an IPA with **Containers → +** or open it from Files. The sheet identif
 - **Repository browsing** with real newer-version detection, not just a version string
 - **Remote IPA downloads** — HTTP(S)-only links without embedded credentials; checks final redirect, a 2 GiB size ceiling and ZIP signature before adding the file to Inbox
 - **Device setup & pairing** — on compatible iOS 27+ devices, KlyxSign probes LocalDevVPN's `10.7.0.1:49152` endpoint, starts Apple's on-device pairing flow, and stores the resulting record with complete file protection. Developer Mode can only be enabled by you in iOS Settings; tunnel reachability is not proof of pairing or installation.
-- **Device transport** — a first-party Swift implementation of the pairing tunnel (Network.framework, Security.framework); pairing, reachability and actual delivery still require a compatible phone
+- **Device transport** — device builds require the Rust library; pairing, reachability and actual delivery still require a compatible phone
 
 ### 📺 Live Activities
 
@@ -205,7 +205,7 @@ For certificate interoperability, if an external source offers a user-facing exp
 
 ### 🔌 Pairing-tunnel install (requires a compatible device)
 
-The iPhone target compiles the pairing transport from `KlyxSign/Services/DeviceTransport` (Swift, no external library); the same bridge reports itself unavailable in the simulator. A linked transport is **not** proof of a valid pairing record, reachable device, compatible signed IPA, install or launch. See the [device-validation checklist](docs/device-validation.md) and [pinned upstream ledger](docs/audit/upstreams.md) before treating any route as validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are not a fallback for profiles requiring paired installation.
+The iPhone target builds the locked Rust transport; only the simulator uses unavailable stubs. A linked transport is **not** proof of a valid pairing record, reachable device, compatible signed IPA, install or launch. See the [device-validation checklist](docs/device-validation.md) and [pinned upstream ledger](docs/audit/upstreams.md) before treating any route as validated. Bootstrap KlyxSign with a separate supported signer. OTA prompts are not a fallback for profiles requiring paired installation.
 
 ### 🧰 The classic route
 
@@ -238,7 +238,7 @@ A signed copy is never shipped on purpose: it would be tied to someone else's ce
 git clone https://github.com/raynmahbub/KlyxSign.git
 cd KlyxSign
 
-./Tools/klyx-prepare.sh      # deterministic patch + asset pipeline (idempotent)
+./Tools/klyx-prepare.sh      # deterministic asset staging (idempotent)
 xcodegen generate            # brew install xcodegen
 
 xcodebuild -project KlyxSign.xcodeproj -scheme KlyxSign \
@@ -253,6 +253,9 @@ Package `Payload/KlyxSign.app` into an `.ipa` and sign it out of band.
 
 ```bash
 python3 Tools/klyx-arch-check.py     # boundaries, plists, ATS policy, Live Activity isolation
+python3 Tools/test-signing-core.py   # Core/KlyxMachO + Core/KlyxZip C11 signing & CMS verification
+python3 Tools/test-idev-link.py      # Core/KlyxDeviceLink C11 ABI & link-map verification
+python3 Tools/test-archive-safety.py # traversal, symlink, collision, bomb & CRC bounds
 python3 Tools/klyx-vault-vector.py   # .klyxbackup format vectors
 python3 Tools/test-bootstrap.py      # every generated install link round-trips
 python3 Tools/render-icon.py --check # icon: size, alpha, full bleed, contrast
@@ -271,7 +274,6 @@ python3 Tools/render-icon.py --check # icon: size, alpha, full bleed, contrast
 | 🧭 [Using KlyxSign](docs/usage.md) | All five tabs, the routing sheet, importing, automation, backup, storage layout |
 | ⚖️ [Signing & routing limits](docs/signing-limits.md) | Why it cannot self-install, how routing decides, cleartext policy, Safe Mode's blind spot |
 | 🎨 [Brand artwork](docs/design/README.md) | Where the brand lives, which files are generated, how the master reads at small sizes, and the iOS 26/27 icon appearances |
-| 🔧 [Engines](Engines/README.md) | The vendored upstream projects, the full limitation list, and the app's own known gaps |
 | 🗂️ [Repository layout](docs/architecture/layout.md) | Every directory and why it sits there |
 
 ---
@@ -286,11 +288,10 @@ Commit messages follow Conventional Commits. See
 
 ## 📄 License
 
-**AGPL-3.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+**AGPL-3.0** — see [LICENSE](LICENSE).
 
-KlyxSign embeds AGPL-3.0 and GPL-3.0 code, so any binary you distribute must ship
-with the complete corresponding source. Upstream copies, attribution and license
-headers are preserved verbatim under `Engines/`.
+KlyxSign is a 100% first-party Swift, Objective-C, and C11 codebase distributed
+under the GNU Affero General Public License v3.0.
 
 <div align="center">
 

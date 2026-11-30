@@ -243,17 +243,21 @@ def test_native_workflow_test_coverage():
                    encoding="utf-8").read()
     two_factor = open(os.path.join(ROOT, "KlyxSignTests/AppleIDTwoFactorDiagnosticsTests.swift"),
                       encoding="utf-8").read()
-    two_factor_patch = open(os.path.join(ROOT, "Tools/credential_patches.py"),
-                            encoding="utf-8").read()
+    auth_view = open(os.path.join(ROOT, "KlyxSign/Features/Certificates/AppleIDAuthView.swift"),
+                     encoding="utf-8").read()
+    apple_acct = open(os.path.join(ROOT, "KlyxSign/Services/AppleID/AppleAccount.swift"),
+                      encoding="utf-8").read()
+    two_factor_diag = open(os.path.join(ROOT, "KlyxSign/Services/AppleID/TwoFactorDiagnostics.swift"),
+                           encoding="utf-8").read()
     check("pairing tests cover PIN, tunnel probe and protected storage",
           all(token in pairing for token in ("PairingCode", "probeTunnel", "ProtectedAfterCreation")))
     check("2FA tests cover diagnostics and channel recovery",
           all(token in two_factor for token in ("RateLimit", "DifferentRecoveryPaths", "NetworkTimeout")))
-    check("2FA vendor patch includes SMS autofill and both verification channels",
-          all(token in two_factor_patch for token in (
-              ".textContentType(.oneTimeCode)", "switchToSMS()", "switchToTrustedDevice()",
-              "func sendTwoFactor", "responseFailure(status:",
-          )))
+    check("first-party 2FA implementation includes SMS autofill and both verification channels",
+          ".textContentType(.oneTimeCode)" in auth_view and
+          ".trustedDeviceCode" in apple_acct and
+          ".smsCode" in apple_acct and
+          "responseFailure(" in two_factor_diag)
 
 
 def main():

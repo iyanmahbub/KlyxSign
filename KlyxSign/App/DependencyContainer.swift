@@ -134,20 +134,22 @@ final class DependencyContainer: ObservableObject {
          sourceRules: SourceRulesPort? = nil,
          pipeline: PipelineProgressPort? = nil) {
 
-        let resolvedAppearance = appearance ?? AppearancePreferencesService()
-        self.appearance = resolvedAppearance
-        self.feedback = feedback ?? FeedbackService(appearance: resolvedAppearance)
-        self.signingRules = signingRules ?? SigningRulesService()
-        self.clipboard = clipboard ?? ClipboardInsightService()
-        self.sourceRules = sourceRules ?? SourceRulesService()
-        self.pipeline = pipeline ?? JobPipelineCenter.shared
-
+        let ux = Self.makeExperienceAdapters(appearance: appearance,
+                                             feedback: feedback,
+                                             signingRules: signingRules,
+                                             clipboard: clipboard,
+                                             sourceRules: sourceRules,
+                                             pipeline: pipeline)
+        self.appearance = ux.appearance
+        self.feedback = ux.feedback
+        self.signingRules = ux.signingRules
+        self.clipboard = ux.clipboard
+        self.sourceRules = ux.sourceRules
+        self.pipeline = ux.pipeline
         let guardService = safeMode ?? SafeModeGuard.shared
         self.safeMode = guardService
-
         let resolvedCrashGuard = tweakCrashGuard ?? TweakCrashGuardService.shared
         self.tweakCrashGuard = resolvedCrashGuard
-
         self.guestContainers = guestContainers ?? GuestSandboxBackupService()
 
         let defaultOriginalsStore = KeptOriginalsStore()
@@ -207,41 +209,46 @@ final class DependencyContainer: ObservableObject {
         self.appDelivery = resolvedDelivery
         SpringBoardInstallService.shared.delivery = resolvedDelivery
 
-        let resolvedAppRefresh = appRefresh ?? AppRefreshService(
-            dependencies: AppRefreshService.Dependencies(
-                signing: resolvedSigning,
-                keptOriginals: concreteOriginals,
-                containers: resolvedContainers as? ContainerRuntimeService,
-                trustPort: resolvedTrust,
-                crashGuard: resolvedCrashGuard,
-                deviceProvider: { resolvedDeviceInstall }
-            )
-        )
-        self.appRefresh = resolvedAppRefresh
-
-        bindChangeCallbacks(
-            pairing: resolvedDevicePairing,
+        self.appRefresh = appRefresh ?? Self.makeAppRefresh(
             signing: resolvedSigning,
+            originals: concreteOriginals,
+            containers: resolvedContainers,
             trust: resolvedTrust,
-            originals: resolvedOriginals,
-            refresh: resolvedAppRefresh,
-            transport: self.transport,
-            delivery: resolvedDelivery,
-            repository: resolvedRepository,
-            guestContainers: self.guestContainers,
             crashGuard: resolvedCrashGuard,
-            appearance: self.appearance,
-            signingRules: self.signingRules,
-            clipboard: self.clipboard,
-            sourceRules: self.sourceRules
+            device: resolvedDeviceInstall
         )
-        if let certService = self.certificates as? CertificateService {
-            certService.onChange = { [weak self] in self?.objectWillChange.send() }
-        }
+        bindChangeCallbacks()
     }
 
     /// Guest-container runtime adapter. Split out of `init` to stay under the
     /// function-body ceiling.
+    private struct ExperienceAdapters {
+        let appearance: AppearancePort
+        let feedback: FeedbackPort
+        let signingRules: SigningRulesPort
+        let clipboard: ClipboardPort
+        let sourceRules: SourceRulesPort
+        let pipeline: PipelineProgressPort
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    private static func makeExperienceAdapters(appearance: AppearancePort?,
+                                               feedback: FeedbackPort?,
+                                               signingRules: SigningRulesPort?,
+                                               clipboard: ClipboardPort?,
+                                               sourceRules: SourceRulesPort?,
+                                               pipeline: PipelineProgressPort?) -> ExperienceAdapters {
+        let resolvedAppearance = appearance ?? AppearancePreferencesService()
+        return ExperienceAdapters(
+            appearance: resolvedAppearance,
+            feedback: feedback ?? FeedbackService(appearance: resolvedAppearance),
+            signingRules: signingRules ?? SigningRulesService(),
+            clipboard: clipboard ?? ClipboardInsightService(),
+            sourceRules: sourceRules ?? SourceRulesService(),
+            pipeline: pipeline ?? JobPipelineCenter.shared
+        )
+    }
+
     private static func makeContainers(safeMode: SafeModeGuard,
                                        crashGuard: TweakCrashGuardPort,
                                        originals: KeptOriginalsStore) -> ContainerRuntimePort {
@@ -301,36 +308,44 @@ final class DependencyContainer: ObservableObject {
     }
 
     // swiftlint:disable:next function_parameter_count
-    private func bindChangeCallbacks(
-        pairing: DevicePairingPort,
+    private static func makeAppRefresh(
         signing: SigningEnginePort,
+        originals: KeptOriginalsStore,
+        containers: ContainerRuntimePort,
         trust: CertificateTrustPort,
-        originals: KeptOriginalsPort,
-        refresh: AppRefreshPort,
-        transport: DeviceTransportPort,
-        delivery: AppDeliveryPort,
-        repository: RepositoryCatalogPort,
-        guestContainers: GuestContainerPort,
         crashGuard: TweakCrashGuardPort,
-        appearance: AppearancePort,
-        signingRules: SigningRulesPort,
-        clipboard: ClipboardPort,
-        sourceRules: SourceRulesPort
-    ) {
-        pairing.onSnapshotChange = { [weak self] _ in self?.objectWillChange.send() }
-        trust.onChange = { [weak self] in self?.objectWillChange.send() }
-        originals.onChange = { [weak self] in self?.objectWillChange.send() }
-        refresh.onChange = { [weak self] in self?.objectWillChange.send() }
+        device: DeviceInstallPort
+    ) -> AppRefreshPort {
+        AppRefreshService(
+            dependencies: AppRefreshService.Dependencies(
+                signing: signing,
+                keptOriginals: originals,
+                containers: containers as? ContainerRuntimeService,
+                trustPort: trust,
+                crashGuard: crashGuard,
+                deviceProvider: { device }
+            )
+        )
+    }
+
+    private func bindChangeCallbacks() {
+        devicePairing.onSnapshotChange = { [weak self] _ in self?.objectWillChange.send() }
+        certificateTrust.onChange = { [weak self] in self?.objectWillChange.send() }
+        keptOriginals.onChange = { [weak self] in self?.objectWillChange.send() }
+        appRefresh.onChange = { [weak self] in self?.objectWillChange.send() }
         transport.onChange = { [weak self] in self?.objectWillChange.send() }
-        delivery.onChange = { [weak self] in self?.objectWillChange.send() }
+        appDelivery.onChange = { [weak self] in self?.objectWillChange.send() }
         repository.onChange = { [weak self] in self?.objectWillChange.send() }
         guestContainers.onChange = { [weak self] in self?.objectWillChange.send() }
-        crashGuard.onChange = { [weak self] in self?.objectWillChange.send() }
+        tweakCrashGuard.onChange = { [weak self] in self?.objectWillChange.send() }
         appearance.onChange = { [weak self] in self?.objectWillChange.send() }
         signingRules.onChange = { [weak self] in self?.objectWillChange.send() }
         clipboard.onChange = { [weak self] in self?.objectWillChange.send() }
         sourceRules.onChange = { [weak self] in self?.objectWillChange.send() }
 
+        if let certService = certificates as? CertificateService {
+            certService.onChange = { [weak self] in self?.objectWillChange.send() }
+        }
         if let engine = signing as? SigningEngineService {
             engine.onProgress = { [weak self] fraction in
                 guard let self, let job = self.activeJob, fraction > 0 else { return }

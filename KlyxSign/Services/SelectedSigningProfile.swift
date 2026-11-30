@@ -6,7 +6,7 @@ import Security
 /// shim still has its own readers; routed IPA signing never reads that mirror.
 struct ArchiveSigningContext {
     let certificate: StoredCertificate
-    let identity: Identity
+    let identity: KlyxSigningIdentity
     let profile: Data
     let bundleID: String
     let localProvision: Bool
@@ -96,27 +96,36 @@ struct SelectedSigningProfile {
         }()
         let profile: Data
         let bundleID: String
-        let identity: Identity
+        let identity: KlyxSigningIdentity
         if cert.fromAppleID {
-            identity = try state.identity(for: cert)
+            let legacy = try state.identity(for: cert)
+            let metadata = try X509CertificateInspector.parseMetadata(from: legacy.certificate)
+            identity = KlyxSigningIdentity(
+                certificateDER: legacy.certificate,
+                certificateChainDER: legacy.chain,
+                privateKey: legacy.key,
+                customSignBlock: nil,
+                metadata: metadata
+            )
             (profile, bundleID) = try await AppleAccount.profile(for: cert, bundleID: requestedBundleID,
                                                                  name: app.displayName, anisetteURL: settings.anisetteURL)
         } else {
             guard let files = state.certificateFiles(cert) else { throw SayoError("The selected certificate, profile or Keychain password is unavailable.") }
-            identity = try SayoCore.importP12(files.p12, password: files.password)
+            identity = try IdentityParser.importPKCS12(data: files.p12, password: files.password)
             profile = files.profile
             bundleID = requestedBundleID // Never silently change an ID to fit an unrelated explicit profile.
         }
         guard selected?.id == cert.id else { throw SayoError("The selected certificate changed during preparation.") }
-        guard identity.details.notBefore <= Date(), Date() < identity.details.notAfter else { throw SayoError("The certificate is not currently valid.") }
-        guard let certificate = SecCertificateCreateWithData(nil, identity.certificate as CFData),
-              let certKey = SecCertificateCopyKey(certificate), let publicKey = SecKeyCopyPublicKey(identity.key),
+        guard identity.metadata.notBefore <= Date(), Date() < identity.metadata.notAfter else { throw SayoError("The certificate is not currently valid.") }
+        guard let secKey = identity.privateKey,
+              let certificate = SecCertificateCreateWithData(nil, identity.certificateDER as CFData),
+              let certKey = SecCertificateCopyKey(certificate), let publicKey = SecKeyCopyPublicKey(secKey),
               let expected = SecKeyCopyExternalRepresentation(certKey, nil) as Data?,
               let actual = SecKeyCopyExternalRepresentation(publicKey, nil) as Data?, actual == expected,
-              SecKeyIsAlgorithmSupported(identity.key, .sign, .rsaSignatureMessagePKCS1v15SHA256) else {
+              SecKeyIsAlgorithmSupported(secKey, .sign, .rsaSignatureMessagePKCS1v15SHA256) else {
             throw SayoError("This signer needs a matching RSA private key and leaf certificate.")
         }
-        guard let plist = SayoCore.profilePlist(profile), let expiry = plist["ExpirationDate"] as? Date else { throw SayoError("Cannot read the selected provisioning profile.") }
+        guard let plist = IdentityParser.profilePlist(profile), let expiry = plist["ExpirationDate"] as? Date else { throw SayoError("Cannot read the selected provisioning profile.") }
         let target = ProfileTarget(
             bundleID: bundleID,
             udid: settings.udid.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -124,10 +133,10 @@ struct SelectedSigningProfile {
             requestedAppGroups: declaredAppGroups,
             stripAppGroups: request.overrides.stripAppGroups
         )
-        try target.validate(profile: plist, leaf: identity.certificate, team: identity.details.team)
+        try target.validate(profile: plist, leaf: identity.certificateDER, team: identity.teamID)
         guard bundleID.caseInsensitiveCompare(Bundle.main.bundleIdentifier ?? "") != .orderedSame else { throw SayoError("Unsupported target bundle identifier.") }
         return ArchiveSigningContext(certificate: cert, identity: identity, profile: profile, bundleID: bundleID,
-                                     localProvision: plist["LocalProvision"] as? Bool == true, validUntil: min(expiry, identity.details.notAfter),
+                                     localProvision: plist["LocalProvision"] as? Bool == true, validUntil: min(expiry, identity.metadata.notAfter),
                                      compression: Int32(settings.compressionLevel))
     }
 }
