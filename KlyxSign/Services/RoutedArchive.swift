@@ -94,7 +94,7 @@ struct RoutedArchive {
         guard oldRootID != newRootID else { return bundleID }
         let targetIsNestedUnderSource = newRootID.hasPrefix(oldRootID + ".")
         if targetIsNestedUnderSource,
-           (bundleID == newRootID || bundleID.hasPrefix(newRootID + ".")) {
+           bundleID == newRootID || bundleID.hasPrefix(newRootID + ".") {
             return bundleID
         }
         if bundleID == oldRootID { return newRootID }

@@ -123,15 +123,12 @@ actor IPAThinningService: IPAThinningPort {
                 staleProfileURLs.append(url)
             }
         }
-        for url in removals.sorted(by: { $0.path.count > $1.path.count }) {
-            if fileManager.fileExists(atPath: url.path) {
-                try fileManager.removeItem(at: url)
-            }
+        for url in removals.sorted(by: { $0.path.count > $1.path.count })
+        where fileManager.fileExists(atPath: url.path) {
+            try fileManager.removeItem(at: url)
         }
-        for url in staleProfileURLs {
-            if fileManager.fileExists(atPath: url.path) {
-                try fileManager.removeItem(at: url)
-            }
+        for url in staleProfileURLs where fileManager.fileExists(atPath: url.path) {
+            try fileManager.removeItem(at: url)
         }
     }
 

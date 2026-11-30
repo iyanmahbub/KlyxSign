@@ -24,6 +24,14 @@ struct PreparedWorkingCopy {
     let stripResult: WorkingCopyStripResult
 }
 
+private struct NestedExtensionBundle {
+    let bundleURL: URL
+    let infoURL: URL
+    var info: [String: Any]
+    let bundleID: String
+    let originalBundleID: String
+}
+
 enum WorkingCopyStripper {
     static let appGroupsEntitlementKey = "com.apple.security.application-groups"
 
@@ -81,44 +89,16 @@ enum WorkingCopyStripper {
                                                teamID: String,
                                                profileApplicationIdentifier: String) throws -> [String] {
         guard profileApplicationIdentifier.hasSuffix(".*") else { return [] }
-        let fm = FileManager.default
         guard let rootInfo = CodeSignerService.loadPropertyListDict(at: appBundle.appendingPathComponent("Info.plist")),
               let sourceRootBundleID = rootInfo["CFBundleIdentifier"] as? String,
               !sourceRootBundleID.isEmpty else {
             throw SayoError("Cannot read the root bundle identifier before preparing nested extensions.")
         }
-
-        var extensions: [(bundleURL: URL,
-                          infoURL: URL,
-                          info: [String: Any],
-                          bundleID: String,
-                          originalBundleID: String)] = []
-        for folder in ["PlugIns", "Extensions"] {
-            let directory = appBundle.appendingPathComponent(folder, isDirectory: true)
-            guard fm.fileExists(atPath: directory.path) else { continue }
-            let entries = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-                .filter { $0.pathExtension.lowercased() == "appex" }
-                .sorted { $0.lastPathComponent < $1.lastPathComponent }
-            for extensionBundle in entries {
-                let infoURL = extensionBundle.appendingPathComponent("Info.plist")
-                let data = try Data(contentsOf: infoURL)
-                guard var info = (try PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
-                      let originalBundleID = info["CFBundleIdentifier"] as? String,
-                      !originalBundleID.isEmpty else {
-                    throw SayoError("Cannot read the bundle identifier in \(extensionBundle.lastPathComponent).")
-                }
-                let bundleID = remappedBundleIdentifier(
-                    originalBundleID,
-                    oldRootID: sourceRootBundleID,
-                    newRootID: rootBundleID
-                ) ?? originalBundleID
-                if bundleID != originalBundleID {
-                    info["CFBundleIdentifier"] = bundleID
-                    rewriteCompanionIdentifiers(in: &info, oldRootID: sourceRootBundleID, newRootID: rootBundleID)
-                }
-                extensions.append((extensionBundle, infoURL, info, bundleID, originalBundleID))
-            }
-        }
+        let extensions = try nestedExtensionBundles(
+            in: appBundle,
+            sourceRootBundleID: sourceRootBundleID,
+            rootBundleID: rootBundleID
+        )
 
         // Reserve the root ID and every already-authorized unique extension ID
         // before rewriting anything, so iteration order cannot create collisions.
@@ -180,6 +160,48 @@ enum WorkingCopyStripper {
         return rewritten
     }
 
+    private static func nestedExtensionBundles(
+        in appBundle: URL,
+        sourceRootBundleID: String,
+        rootBundleID: String
+    ) throws -> [NestedExtensionBundle] {
+        let fileManager = FileManager.default
+        var extensions: [NestedExtensionBundle] = []
+        for folder in ["PlugIns", "Extensions"] {
+            let directory = appBundle.appendingPathComponent(folder, isDirectory: true)
+            guard fileManager.fileExists(atPath: directory.path) else { continue }
+            let bundles = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension.lowercased() == "appex" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for bundleURL in bundles {
+                let infoURL = bundleURL.appendingPathComponent("Info.plist")
+                let data = try Data(contentsOf: infoURL)
+                guard var info = (try PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
+                      let originalBundleID = info["CFBundleIdentifier"] as? String,
+                      !originalBundleID.isEmpty else {
+                    throw SayoError("Cannot read the bundle identifier in \(bundleURL.lastPathComponent).")
+                }
+                let bundleID = remappedBundleIdentifier(
+                    originalBundleID,
+                    oldRootID: sourceRootBundleID,
+                    newRootID: rootBundleID
+                ) ?? originalBundleID
+                if bundleID != originalBundleID {
+                    info["CFBundleIdentifier"] = bundleID
+                    rewriteCompanionIdentifiers(in: &info, oldRootID: sourceRootBundleID, newRootID: rootBundleID)
+                }
+                extensions.append(NestedExtensionBundle(
+                    bundleURL: bundleURL,
+                    infoURL: infoURL,
+                    info: info,
+                    bundleID: bundleID,
+                    originalBundleID: originalBundleID
+                ))
+            }
+        }
+        return extensions
+    }
+
     private static func isValidNestedBundleID(_ bundleID: String) -> Bool {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
         guard !bundleID.isEmpty, bundleID.utf8.count <= 255 else { return false }
@@ -217,12 +239,14 @@ enum WorkingCopyStripper {
         return suffix
     }
 
-    private static func remappedBundleIdentifier(_ identifier: String,
-                                                oldRootID: String,
-                                                newRootID: String) -> String? {
+    private static func remappedBundleIdentifier(
+        _ identifier: String,
+        oldRootID: String,
+        newRootID: String
+    ) -> String? {
         let targetIsNestedUnderSource = newRootID.hasPrefix(oldRootID + ".")
         if targetIsNestedUnderSource,
-           (identifier == newRootID || identifier.hasPrefix(newRootID + ".")) {
+           identifier == newRootID || identifier.hasPrefix(newRootID + ".") {
             return nil
         }
         if identifier == oldRootID { return newRootID }
