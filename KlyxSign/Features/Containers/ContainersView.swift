@@ -4,12 +4,7 @@
 //
 //  Containers uses DependencyContainer and KlyxShared ports only—not file, network, or security APIs.
 //
-//  Surfaces:
-//   1. Global & per-app Tweak Safe-Mode banners ("Safe Mode Available — Launch Without Tweaks").
-//   2. Per-guest detail sheets (`GuestAppDetailSheet`) with **Export App Data**
-//      (`.klyxappbackup`), **Restore App Data**, one-shot **Launch Without Tweaks**, and
-//      individual `.dylib` tweak toggles.
-//   3. Toggle between the host container manager and the vendored container list.
+//  Surfaces: safe-mode banners, guest-detail backup/tweak controls, and runtime-list modes.
 //
 
 import Foundation
@@ -63,7 +58,9 @@ struct ContainersView: View {
             Menu {
                 ForEach(KlyxPlusAction.allCases) { action in
                     Button {
-                        deps.appearance.update { $0.plusAction = action }
+                        var preferences = deps.appearance.preferences
+                        preferences.plusAction = action
+                        deps.appearance.update(preferences.validated())
                         performPlusAction(action)
                     } label: {
                         if deps.appearance.preferences.plusAction == action {

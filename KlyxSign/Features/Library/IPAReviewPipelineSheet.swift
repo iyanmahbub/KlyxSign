@@ -128,8 +128,8 @@ struct IPAReviewPipelineSheet: View {
                     report: report,
                     deviceRoute: deviceRoute,
                     running: running,
-                    overrides: $overrides,
                     signingReady: deps.signing.isReady && deps.signing.selectedID != nil,
+                    overrides: $overrides,
                     onOneTapRetry: retryWithOverride
                 )
             } else if loadingPreflight {
