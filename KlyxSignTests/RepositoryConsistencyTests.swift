@@ -102,10 +102,12 @@ final class RepositoryConsistencyTests: XCTestCase {
         XCTAssertTrue(plist.contains("<string>klyxsign</string>"))
     }
 
-    func testKeychainServiceMigrates() throws {
+    func testKeychainServiceIsDerivedFromTheBundleIdentifier() throws {
         let models = try read("KlyxSign/Services/State/SignerDomainModels.swift")
-        XCTAssertTrue(models.contains("static let service = Klyx.bundleID"))
-        XCTAssertTrue(models.contains("legacyService"))
+        XCTAssertTrue(models.contains("static let service = Klyx.bundleID"),
+                      "the keychain service must follow the bundle id, not a literal")
+        XCTAssertTrue(models.contains("kSecAttrService as String: service"),
+                      "every keychain query must scope to that service")
     }
 
     func testSingleAssetCatalogOwnsAppIconAndAccent() throws {
