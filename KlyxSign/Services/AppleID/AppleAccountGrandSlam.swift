@@ -16,47 +16,85 @@ import Security
 extension AppleAccount {
 
     static func fetchAnisetteHeaders(baseURLString: String) async throws -> AnisetteBundle {
-        let cleaned = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rootString = cleaned.isEmpty ? AnisettePreset.defaultURL : cleaned
-        guard let rootURL = URL(string: rootString) else {
-            throw SayoError("Configured Anisette URL is invalid: \(rootString)")
+        let candidates = AnisetteSourceService.loginFallbackURLs(configuredURLString: baseURLString)
+        guard !candidates.isEmpty else {
+            throw SayoError(AnisetteSourceService.loginUnreachableMessage(failures: [
+                "The configured URL is invalid and no built-in endpoint is available."
+            ]))
         }
 
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 24
         let urlSession = URLSession(configuration: config)
         defer { urlSession.finishTasksAndInvalidate() }
 
-        let clientInfoURL = AnisetteSourceService.clientInfoEndpoint(for: rootURL)
-        var aligned = (
-            clientInfo: AnisetteClientInfo.defaultClientInfo,
-            userAgent: AnisetteClientInfo.defaultUserAgent
-        )
-        if let (infoBytes, infoResp) = try? await urlSession.data(from: clientInfoURL),
-           (infoResp as? HTTPURLResponse)?.statusCode == 200,
-           let parsed = AnisetteSourceService.parseClientInfo(from: infoBytes) {
-            aligned = AnisetteSourceService.alignedHeaders(from: parsed)
-        }
+        var failures: [String] = []
+        for rootURL in candidates {
+            try Task.checkCancellation()
+            let host = rootURL.host ?? rootURL.absoluteString
+            do {
+                let clientInfoURL = AnisetteSourceService.clientInfoEndpoint(for: rootURL)
+                var clientInfoRequest = URLRequest(url: clientInfoURL, timeoutInterval: 10)
+                clientInfoRequest.httpMethod = "GET"
+                clientInfoRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+                clientInfoRequest.setValue(AnisetteClientInfo.defaultUserAgent, forHTTPHeaderField: "User-Agent")
+                let (infoBytes, infoResponse) = try await urlSession.data(for: clientInfoRequest)
+                guard let infoHTTP = infoResponse as? HTTPURLResponse else {
+                    failures.append("\(host): /v3/client_info returned a non-HTTP response.")
+                    continue
+                }
+                guard (200..<300).contains(infoHTTP.statusCode) else {
+                    failures.append("\(host): /v3/client_info returned HTTP \(infoHTTP.statusCode).")
+                    continue
+                }
+                guard let clientInfo = AnisetteSourceService.parseClientInfo(from: infoBytes) else {
+                    failures.append("\(host): /v3/client_info did not contain valid client_info metadata.")
+                    continue
+                }
 
-        let v3URL = rootURL.path.hasSuffix("/v3") ? rootURL : rootURL.appendingPathComponent("v3")
-        var v3Req = URLRequest(url: v3URL)
-        v3Req.setValue(aligned.userAgent, forHTTPHeaderField: "User-Agent")
-        let (v3Data, v3Resp) = try await urlSession.data(for: v3Req)
-        guard let http = v3Resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: v3Data) as? [String: Any] else {
-            throw SayoError("Anisette server at \(rootURL.host ?? rootString) did not return valid v3 headers.")
-        }
-
-        var headers = GrandSlamTwoFactorProtocol.alignedHeaders(
-            clientInfo: aligned.clientInfo,
-            userAgent: aligned.userAgent
-        )
-        for (key, rawVal) in json {
-            if let strVal = rawVal as? String {
-                headers[key] = strVal
+                let aligned = AnisetteSourceService.alignedHeaders(from: clientInfo)
+                let v3URL = AnisetteSourceService.v3Endpoint(for: rootURL)
+                var v3Request = URLRequest(url: v3URL, timeoutInterval: 10)
+                v3Request.httpMethod = "GET"
+                v3Request.setValue(aligned.userAgent, forHTTPHeaderField: "User-Agent")
+                v3Request.setValue(aligned.clientInfo, forHTTPHeaderField: "X-Mme-Client-Info")
+                v3Request.setValue("application/json", forHTTPHeaderField: "Accept")
+                let (v3Data, v3Response) = try await urlSession.data(for: v3Request)
+                guard let v3HTTP = v3Response as? HTTPURLResponse else {
+                    failures.append("\(host): /v3 returned a non-HTTP response.")
+                    continue
+                }
+                guard (200..<300).contains(v3HTTP.statusCode) else {
+                    failures.append("\(host): /v3 returned HTTP \(v3HTTP.statusCode).")
+                    continue
+                }
+                guard let headers = AnisetteSourceService.parseV3Headers(from: v3Data, clientInfo: clientInfo) else {
+                    failures.append("\(host): /v3 returned invalid or incomplete anisette headers.")
+                    continue
+                }
+                return AnisetteBundle(
+                    headers: headers,
+                    clientInfo: aligned.clientInfo,
+                    userAgent: aligned.userAgent
+                )
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                failures.append("\(host): \(anisetteFailureDetail(error)).")
             }
         }
-        return AnisetteBundle(headers: headers, clientInfo: aligned.clientInfo, userAgent: aligned.userAgent)
+        throw SayoError(AnisetteSourceService.loginUnreachableMessage(failures: failures))
+    }
+
+    private static func anisetteFailureDetail(_ error: Error) -> String {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorTimedOut {
+            return "request timed out"
+        }
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorNotConnectedToInternet {
+            return "device is offline"
+        }
+        return "request failed (\(error.localizedDescription))"
     }
 
     private struct SRPCompleteResult {
@@ -64,7 +102,9 @@ extension AppleAccount {
         var dsid: String
         var idmsToken: String
         var authUpdate: String
+        var errorCode: Int?
         var errorMessage: String?
+        var twoFactorSession: GrandSlamTwoFactorProtocol.SessionHeaders
     }
 
     static func authenticateGrandSlam(
@@ -86,10 +126,14 @@ extension AppleAccount {
                 dsid: srpResult.dsid,
                 idmsToken: srpResult.idmsToken,
                 anisette: anisette,
+                session: srpResult.twoFactorSession,
                 twoFactorProvider: twoFactorProvider
             )
         } else if srpResult.dsid.isEmpty || srpResult.idmsToken.isEmpty {
-            throw SayoError(srpResult.errorMessage ?? "Apple ID authentication rejected.")
+            throw SayoError(GrandSlamAuthDiagnostics.loginFailureMessage(
+                errorCode: srpResult.errorCode,
+                errorMessage: srpResult.errorMessage
+            ))
         }
 
         let xcodeToken = try await fetchXcodeToken(
@@ -134,18 +178,21 @@ extension AppleAccount {
                 "u": email
             ]
         ]
-        let initReply = try await AppleDeveloperPortalClient.postPlist(
+        let initHTTP = try await AppleDeveloperPortalClient.postPlistWithResponse(
             to: gsaURL,
             body: initPayload,
             headers: anisetteHeaders
         )
-        let initResponse = (initReply["Response"] as? [String: Any]) ?? [:]
+        var twoFactorSession = GrandSlamTwoFactorProtocol.sessionHeaders(from: initHTTP.headers)
+        let initResponse = (initHTTP.propertyList["Response"] as? [String: Any]) ?? [:]
         guard let salt = initResponse["s"] as? Data,
               let serverB = initResponse["B"] as? Data,
               let iterations = initResponse["i"] as? Int else {
-            let msg = ((initResponse["Status"] as? [String: Any])?["em"] as? String)
-                ?? "GrandSlam SRP init failed."
-            throw SayoError(msg)
+            let status = (initResponse["Status"] as? [String: Any]) ?? [:]
+            throw SayoError(GrandSlamAuthDiagnostics.loginFailureMessage(
+                errorCode: status["ec"] as? Int,
+                errorMessage: status["em"] as? String
+            ))
         }
 
         let protocolName = (initResponse["sp"] as? String) ?? "s2k"
@@ -172,12 +219,13 @@ extension AppleAccount {
             "u": email
         ]
         if let cookie = initResponse["c"] as? String { completeReq["c"] = cookie }
-        let completeReply = try await AppleDeveloperPortalClient.postPlist(
+        let completeHTTP = try await AppleDeveloperPortalClient.postPlistWithResponse(
             to: gsaURL,
             body: ["Header": ["Version": "1.0.1"], "Request": completeReq],
             headers: anisetteHeaders
         )
-        let compResp = (completeReply["Response"] as? [String: Any]) ?? [:]
+        twoFactorSession.merge(GrandSlamTwoFactorProtocol.sessionHeaders(from: completeHTTP.headers))
+        let compResp = (completeHTTP.propertyList["Response"] as? [String: Any]) ?? [:]
         let statusDict = (compResp["Status"] as? [String: Any]) ?? [:]
         let decryptedSPD = try decryptSPDIfPresent(compResp["spd"] as? Data, sessionKey: srp.sessionKeyK)
         return SRPCompleteResult(
@@ -185,7 +233,9 @@ extension AppleAccount {
             dsid: (decryptedSPD["adsid"] as? String) ?? (compResp["adsid"] as? String) ?? "",
             idmsToken: (decryptedSPD["GsIdmsToken"] as? String) ?? "",
             authUpdate: (statusDict["au"] as? String) ?? "",
-            errorMessage: statusDict["em"] as? String
+            errorCode: statusDict["ec"] as? Int,
+            errorMessage: statusDict["em"] as? String,
+            twoFactorSession: twoFactorSession
         )
     }
 

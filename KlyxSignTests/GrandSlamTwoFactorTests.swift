@@ -2,10 +2,10 @@
 //  GrandSlamTwoFactorTests.swift
 //  KlyxSignTests
 //
-//  Offline tests for the October 2026 GrandSlam JSON 2FA contract:
-//  exact request bytes (sorted JSON keys), JSON-first endpoint routing with
-//  legacy bag fallback, client-info alignment, and client-info rejection
-//  diagnostics. No network, no fixtures — the codec is pure.
+//  Offline tests for the October 2026 GrandSlam 2FA contract:
+//  exact JSON request bytes, legacy trusted-device routing, client-info
+//  alignment, and rejection diagnostics. Network fallback transitions live in
+//  GrandSlamTwoFactorFallbackTests.swift.
 //
 
 import Foundation
@@ -72,6 +72,74 @@ final class GrandSlamTwoFactorTests: XCTestCase {
     func testLegacyBagKeysAreAnchored() {
         XCTAssertEqual(GrandSlamTwoFactorProtocol.legacyTrustedDeviceBagKey, "trustedDeviceSecondaryAuth")
         XCTAssertEqual(GrandSlamTwoFactorProtocol.legacyValidateCodeBagKey, "validateCode")
+    }
+
+    func testLegacyFallbackIsLimitedToTrustedDeviceAndMissingJSONRoutes() {
+        for status in [404, 405, 410] {
+            XCTAssertTrue(GrandSlamTwoFactorProtocol.shouldUseLegacyTrustedDeviceFallback(
+                kind: .trustedDevice,
+                status: status
+            ))
+            XCTAssertFalse(GrandSlamTwoFactorProtocol.shouldUseLegacyTrustedDeviceFallback(
+                kind: .sms,
+                status: status
+            ))
+        }
+        for status in [200, 400, 401, 429, 500, 503] {
+            XCTAssertFalse(GrandSlamTwoFactorProtocol.shouldUseLegacyTrustedDeviceFallback(
+                kind: .trustedDevice,
+                status: status
+            ))
+        }
+    }
+
+    func testLegacyTrustedDeviceRequestsUseCompatibilityEndpointsAndHeaders() throws {
+        let anisetteHeaders = [
+            "X-Mme-Client-Info": "aligned-client",
+            "User-Agent": "aligned-agent",
+            "X-Apple-I-MD": "md-value"
+        ]
+        let request = try XCTUnwrap(GrandSlamTwoFactorProtocol.legacyRequest(
+            kind: .trustedDevice,
+            step: .requestCode,
+            anisetteHeaders: anisetteHeaders,
+            identityToken: "identity-token"
+        ))
+        XCTAssertEqual(request.url?.absoluteString, GrandSlamTwoFactorProtocol.legacyTrustedDeviceRequestPath)
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertNil(request.httpBody)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Mme-Client-Info"), "aligned-client")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), "aligned-agent")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Apple-I-MD"), "md-value")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Apple-Identity-Token"), "identity-token")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "text/x-xml-plist")
+        XCTAssertNil(request.value(forHTTPHeaderField: GrandSlamTwoFactorProtocol.legacySecurityCodeHeader))
+
+        let submit = try XCTUnwrap(GrandSlamTwoFactorProtocol.legacyRequest(
+            kind: .trustedDevice,
+            step: .submitCode,
+            anisetteHeaders: anisetteHeaders,
+            identityToken: "identity-token",
+            code: "004281"
+        ))
+        XCTAssertEqual(submit.url?.absoluteString, GrandSlamTwoFactorProtocol.legacyTrustedDeviceSubmitPath)
+        XCTAssertEqual(submit.httpMethod, "GET")
+        XCTAssertNil(submit.httpBody)
+        XCTAssertEqual(submit.value(forHTTPHeaderField: GrandSlamTwoFactorProtocol.legacySecurityCodeHeader), "004281")
+        XCTAssertFalse(submit.url?.absoluteString.contains("004281") ?? true)
+        XCTAssertNil(try GrandSlamTwoFactorProtocol.legacyRequest(
+            kind: .sms,
+            step: .requestCode,
+            anisetteHeaders: anisetteHeaders,
+            identityToken: "identity-token"
+        ))
+        XCTAssertThrowsError(try GrandSlamTwoFactorProtocol.legacyRequest(
+            kind: .trustedDevice,
+            step: .submitCode,
+            anisetteHeaders: anisetteHeaders,
+            identityToken: "identity-token",
+            code: "12A456"
+        ))
     }
 
     func testLegacyOnlyStatusFamily() {
@@ -174,5 +242,93 @@ final class GrandSlamTwoFactorTests: XCTestCase {
         XCTAssertTrue(rejected.contains("HTTP 500"))
         XCTAssertTrue(rejected.contains("client info"))
         XCTAssertTrue(rejected.contains("Settings"))
+    }
+
+    func testTwoFactorSessionHeadersAreCaseInsensitiveAndMergeLatestValues() {
+        var session = GrandSlamTwoFactorProtocol.sessionHeaders(from: [
+            "x-apple-id-session-id": "session-one",
+            "SCNT": "scnt-one"
+        ])
+        XCTAssertTrue(session.isComplete)
+        session.merge(GrandSlamTwoFactorProtocol.sessionHeaders(from: [
+            "X-Apple-ID-Session-Id": "",
+            "scnt": "scnt-two"
+        ]))
+        XCTAssertEqual(session.sessionID, "session-one")
+        XCTAssertEqual(session.scnt, "scnt-two")
+        XCTAssertFalse(GrandSlamTwoFactorProtocol.sessionHeaders(from: ["scnt": "only-one"]).isComplete)
+    }
+
+    func testTwoFactorHeadersCarryAnisetteIdentityAndSessionValues() {
+        let session = GrandSlamTwoFactorProtocol.SessionHeaders(
+            sessionID: "session-123",
+            scnt: "scnt-456"
+        )
+        let headers = GrandSlamTwoFactorProtocol.twoFactorHeaders(
+            anisetteHeaders: [
+                "X-Mme-Client-Info": "aligned-machine",
+                "User-Agent": "aligned-agent",
+                "X-Apple-I-MD": "md",
+                "X-Apple-I-MD-M": "md-m"
+            ],
+            identityToken: "identity-token",
+            session: session
+        )
+        XCTAssertEqual(headers["X-Mme-Client-Info"], "aligned-machine")
+        XCTAssertEqual(headers["User-Agent"], "aligned-agent")
+        XCTAssertEqual(headers["X-Apple-I-MD"], "md")
+        XCTAssertEqual(headers["X-Apple-Identity-Token"], "identity-token")
+        XCTAssertEqual(headers["X-Apple-ID-Session-Id"], "session-123")
+        XCTAssertEqual(headers["scnt"], "scnt-456")
+        XCTAssertEqual(headers["Content-Type"], "application/json")
+        XCTAssertEqual(headers["Accept"], "application/json")
+    }
+
+    func testLoginFailuresDistinguishCredentialsLockedAccountsAndUnknownCodes() {
+        XCTAssertEqual(
+            GrandSlamAuthDiagnostics.loginFailureMessage(errorCode: -20101, errorMessage: "Unauthorized"),
+            GrandSlamAuthDiagnostics.badPasswordMessage
+        )
+        XCTAssertEqual(
+            GrandSlamAuthDiagnostics.loginFailureMessage(errorCode: -20209, errorMessage: nil),
+            GrandSlamAuthDiagnostics.lockedAccountMessage
+        )
+        XCTAssertEqual(
+            GrandSlamAuthDiagnostics.loginFailureMessage(errorCode: -93210, errorMessage: nil),
+            "Apple ID authentication was rejected (GrandSlam error -93210)."
+        )
+        XCTAssertEqual(
+            GrandSlamAuthDiagnostics.loginFailureMessage(errorCode: nil, errorMessage: "A new server detail."),
+            "A new server detail."
+        )
+    }
+
+    func testAppleIDErrorPresenterClassifiesCredentialAndLockCodes() {
+        XCTAssertEqual(
+            GrandSlamAuthDiagnostics.userFacingMessage(for: SayoError("GrandSlam error -20101")),
+            GrandSlamAuthDiagnostics.badPasswordMessage
+        )
+        XCTAssertEqual(
+            GrandSlamAuthDiagnostics.userFacingMessage(for: SayoError("GrandSlam error -20209")),
+            GrandSlamAuthDiagnostics.lockedAccountMessage
+        )
+    }
+
+    func testHTTPLoginDiagnosticPrefersGrandSlamEnvelopeDetails() {
+        let invalid = Data(#"{"ec":-20101,"em":"Unauthorized"}"#.utf8)
+        XCTAssertEqual(
+            GrandSlamAuthDiagnostics.httpFailureMessage(status: 401, body: invalid),
+            GrandSlamAuthDiagnostics.badPasswordMessage
+        )
+        let locked = Data(#"{"ec":-20209}"#.utf8)
+        XCTAssertEqual(
+            GrandSlamAuthDiagnostics.httpFailureMessage(status: 403, body: locked),
+            GrandSlamAuthDiagnostics.lockedAccountMessage
+        )
+        let unknown = Data(#"{"ec":-93210}"#.utf8)
+        XCTAssertEqual(
+            GrandSlamAuthDiagnostics.httpFailureMessage(status: 500, body: unknown),
+            "Apple ID authentication was rejected (GrandSlam error -93210)."
+        )
     }
 }

@@ -42,6 +42,79 @@ enum TwoFactorDiagnostics {
         return parts.joined(separator: " ")
     }
 
+    static func responseEnvelopeFailure(
+        body: Data,
+        factor: SecondFactor,
+        action: String
+    ) -> String? {
+        guard let envelope = GrandSlamAuthEnvelope.parse(body) else { return nil }
+        return envelopeFailure(envelope, factor: factor, action: action)
+    }
+
+    static func legacyValidationFailure(body: Data) -> String? {
+        if let envelope = GrandSlamAuthEnvelope.parse(body) {
+            return envelopeFailure(envelope, factor: .trustedDevice, action: "Code verification")
+        }
+        guard let propertyList = try? PropertyListSerialization.propertyList(from: body, options: [], format: nil),
+              let root = propertyList as? [String: Any] else {
+            return "Apple returned an unreadable response while verifying the legacy trusted-device code."
+        }
+
+        let response = (root["Response"] as? [String: Any]) ?? root
+        let status = (response["Status"] as? [String: Any]) ?? response
+        if let rawErrorCode = status["ec"] {
+            guard let errorCode = integerValue(rawErrorCode) else {
+                return "Apple returned an unrecognized error code while verifying the legacy trusted-device code."
+            }
+            let envelope = GrandSlamAuthEnvelope(
+                errorCode: errorCode,
+                errorMessage: nil,
+                successFlag: nil,
+                authUpdate: nil
+            )
+            return envelopeFailure(envelope, factor: .trustedDevice, action: "Code verification")
+        }
+        if let successFlag = response["success"] as? Bool {
+            guard !successFlag else { return nil }
+            let envelope = GrandSlamAuthEnvelope(
+                errorCode: nil,
+                errorMessage: nil,
+                successFlag: false,
+                authUpdate: nil
+            )
+            return envelopeFailure(envelope, factor: .trustedDevice, action: "Code verification")
+        }
+        return "Apple returned an unrecognized response while verifying the legacy trusted-device code."
+    }
+
+    private static func integerValue(_ value: Any) -> Int? {
+        if let number = value as? NSNumber {
+            return number.intValue
+        }
+        if let string = value as? String {
+            return Int(string.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return nil
+    }
+
+    private static func envelopeFailure(
+        _ envelope: GrandSlamAuthEnvelope,
+        factor: SecondFactor,
+        action: String
+    ) -> String? {
+        let channel = factor == .sms ? "SMS" : "trusted-device"
+        if envelope.errorCode == -21669 {
+            return "The \(channel) verification code was not accepted. Enter the newest six-digit code and try again."
+        }
+        if let errorCode = envelope.errorCode, errorCode != 0 {
+            return "\(action) failed for \(channel) verification (GrandSlam error \(errorCode)). Check the newest code and try again."
+        }
+        if envelope.successFlag == false {
+            return "Apple did not accept the \(channel) \(action.lowercased()). Check the latest code and try again."
+        }
+        return nil
+    }
+
     static func networkFailure(
         factor: SecondFactor,
         action: String,

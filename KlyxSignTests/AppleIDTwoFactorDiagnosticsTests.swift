@@ -59,6 +59,64 @@ final class AppleIDTwoFactorDiagnosticsTests: XCTestCase {
         XCTAssertFalse(unsafeMessage.contains("code 123456"))
     }
 
+    func testLegacyCodeResponseExplainsIncorrectAndSuccessfulCodes() throws {
+        let incorrect = try PropertyListSerialization.data(
+            fromPropertyList: ["ec": -21669, "em": "Incorrect verification code: 004281"],
+            format: .xml,
+            options: 0
+        )
+        let message = try XCTUnwrap(TwoFactorDiagnostics.legacyValidationFailure(body: incorrect))
+        XCTAssertTrue(message.contains("newest six-digit code"))
+        XCTAssertFalse(message.contains("004281"))
+
+        let accepted = try PropertyListSerialization.data(
+            fromPropertyList: ["ec": 0],
+            format: .xml,
+            options: 0
+        )
+        XCTAssertNil(TwoFactorDiagnostics.legacyValidationFailure(body: accepted))
+
+        let legacyStringError = try PropertyListSerialization.data(
+            fromPropertyList: ["Response": ["Status": ["ec": "-21669"]]],
+            format: .xml,
+            options: 0
+        )
+        let stringCodeMessage = try XCTUnwrap(
+            TwoFactorDiagnostics.legacyValidationFailure(body: legacyStringError)
+        )
+        XCTAssertTrue(stringCodeMessage.contains("newest six-digit code"))
+
+        let unknownDictionary = try PropertyListSerialization.data(
+            fromPropertyList: ["unexpected": "value"],
+            format: .xml,
+            options: 0
+        )
+        XCTAssertNotNil(TwoFactorDiagnostics.legacyValidationFailure(body: unknownDictionary))
+    }
+
+    func testGrandSlamEnvelopeFailuresAreReportedEvenWithHTTP200() {
+        let incorrectCode = Data(#"{"ec":-21669,"em":"Incorrect verification code 004281"}"#.utf8)
+        let message = TwoFactorDiagnostics.responseEnvelopeFailure(
+            body: incorrectCode,
+            factor: .trustedDevice,
+            action: "Code verification"
+        )
+        XCTAssertTrue(message?.contains("newest six-digit code") == true)
+        XCTAssertFalse(message?.contains("004281") ?? false)
+
+        let unsuccessful = Data(#"{"success":false}"#.utf8)
+        XCTAssertNotNil(TwoFactorDiagnostics.responseEnvelopeFailure(
+            body: unsuccessful,
+            factor: .sms,
+            action: "Code request"
+        ))
+        XCTAssertNil(TwoFactorDiagnostics.responseEnvelopeFailure(
+            body: Data(#"{"success":true}"#.utf8),
+            factor: .sms,
+            action: "Code request"
+        ))
+    }
+
     func testNetworkTimeoutGetsActionableContext() {
         let timeout = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: nil)
         let message = TwoFactorDiagnostics.networkFailure(

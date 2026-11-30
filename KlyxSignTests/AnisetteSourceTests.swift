@@ -51,6 +51,79 @@ final class AnisetteSourceTests: XCTestCase {
         XCTAssertEqual(onDeviceChain, [.onDevice])
     }
 
+    func testLoginFallbackCandidatesPutConfiguredEndpointFirstAndDeduplicatePresets() throws {
+        let candidates = AnisetteSourceService.loginFallbackURLs(
+            configuredURLString: "https://ani.iloader.app/"
+        )
+        XCTAssertEqual(candidates.first?.absoluteString, "https://ani.iloader.app")
+        XCTAssertEqual(Set(candidates).count, candidates.count)
+        XCTAssertEqual(candidates, AnisettePreset.curated.compactMap {
+            AnisetteSourceService.normalizeCommunityURL($0.url)
+        })
+
+        let custom = AnisetteSourceService.loginFallbackURLs(
+            configuredURLString: "http://custom.example/anisette/v3"
+        )
+        XCTAssertEqual(custom.first?.absoluteString, "http://custom.example/anisette/v3")
+        XCTAssertEqual(custom.count, AnisettePreset.curated.count + 1)
+    }
+
+    func testLoginEndpointsNormalizeV3AndClientInfoPaths() throws {
+        let base = try XCTUnwrap(URL(string: "https://ani.example/anisette/v3/"))
+        XCTAssertEqual(
+            AnisetteSourceService.clientInfoEndpoint(for: base).absoluteString,
+            "https://ani.example/anisette/v3/client_info"
+        )
+        XCTAssertEqual(
+            AnisetteSourceService.v3Endpoint(for: base).absoluteString,
+            "https://ani.example/anisette/v3"
+        )
+
+        let clientInfo = try XCTUnwrap(URL(string: "https://ani.example/anisette/v3/client_info"))
+        XCTAssertEqual(
+            AnisetteSourceService.clientInfoEndpoint(for: clientInfo).absoluteString,
+            "https://ani.example/anisette/v3/client_info"
+        )
+        XCTAssertEqual(
+            AnisetteSourceService.v3Endpoint(for: clientInfo).absoluteString,
+            "https://ani.example/anisette/v3"
+        )
+    }
+
+    func testV3HeaderParsingRequiresAllMachineFieldsAndUsesMatchingClientInfo() throws {
+        let info = AnisetteClientInfo(
+            protocolVersion: "v3",
+            clientInfo: "exact-machine-info",
+            userAgent: "exact-user-agent"
+        )
+        let payload: [String: String] = [
+            "x-apple-i-md": "md",
+            "X-Apple-I-MD-M": "md-m",
+            "X-Apple-I-MD-RINFO": "rinfo",
+            "X-Apple-I-MD-LU": "lu",
+            "X-Apple-I-SRL-NO": "serial"
+        ]
+        let bytes = try JSONSerialization.data(withJSONObject: payload)
+        let headers = try XCTUnwrap(AnisetteSourceService.parseV3Headers(from: bytes, clientInfo: info))
+        XCTAssertEqual(headers["X-Apple-I-MD"], "md")
+        XCTAssertEqual(headers["X-Apple-I-MD-M"], "md-m")
+        XCTAssertEqual(headers["X-Mme-Client-Info"], "exact-machine-info")
+        XCTAssertEqual(headers["User-Agent"], "exact-user-agent")
+
+        var incomplete = payload
+        incomplete.removeValue(forKey: "X-Apple-I-MD-LU")
+        XCTAssertNil(AnisetteSourceService.parseV3Headers(
+            from: try JSONSerialization.data(withJSONObject: incomplete),
+            clientInfo: info
+        ))
+        var blank = payload
+        blank["x-apple-i-md"] = "  "
+        XCTAssertNil(AnisetteSourceService.parseV3Headers(
+            from: try JSONSerialization.data(withJSONObject: blank),
+            clientInfo: info
+        ))
+    }
+
     func testClientInfoParsingAndGrandSlamHeaderAlignment() throws {
         let payload = """
         {

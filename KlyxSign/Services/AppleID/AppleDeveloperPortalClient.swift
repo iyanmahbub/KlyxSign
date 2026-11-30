@@ -212,6 +212,14 @@ enum AppleDeveloperPortalClient {
         body: [String: Any],
         headers: [String: String]
     ) async throws -> [String: Any] {
+        try await postPlistWithResponse(to: url, body: body, headers: headers).propertyList
+    }
+
+    static func postPlistWithResponse(
+        to url: URL,
+        body: [String: Any],
+        headers: [String: String]
+    ) async throws -> (propertyList: [String: Any], headers: [String: String]) {
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
         req.httpBody = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
@@ -219,12 +227,26 @@ enum AppleDeveloperPortalClient {
         for (hk, hv) in headers {
             req.setValue(hv, forHTTPHeaderField: hk)
         }
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else {
+            throw SayoError("Apple returned a non-HTTP response from \(url.host ?? "Apple server").")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            if url.host?.caseInsensitiveCompare("gsa.apple.com") == .orderedSame {
+                throw SayoError(GrandSlamAuthDiagnostics.httpFailureMessage(status: http.statusCode, body: data))
+            }
+            throw SayoError("Request to \(url.host ?? "Apple server") failed (HTTP \(http.statusCode)).")
+        }
         let parsed = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
         guard let dict = parsed as? [String: Any] else {
             throw SayoError("Expected XML plist dictionary from \(url.host ?? "Apple server").")
         }
-        return dict
+        var responseHeaders: [String: String] = [:]
+        for (rawName, rawValue) in http.allHeaderFields {
+            guard let name = rawName as? String, let value = rawValue as? String else { continue }
+            responseHeaders[name] = value
+        }
+        return (dict, responseHeaders)
     }
 
     private static func callQH65B2(

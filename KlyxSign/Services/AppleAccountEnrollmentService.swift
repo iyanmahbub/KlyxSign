@@ -55,15 +55,24 @@ final class AppleAccountEnrollmentService: AppleAccountPort {
         twoFactorProvider: @escaping @MainActor (AppleTwoFactorChallenge) async throws -> String
     ) async throws -> CertificateSummary {
         let state = AppState.shared
-        let stored = try await AppleAccount.enroll(
-            email: email,
-            password: password,
-            udid: state.settings.udid,
-            anisetteURL: state.settings.anisetteURL,
-            conflictPolicy: conflictPolicy,
-            state: state,
-            twoFactorProvider: twoFactorProvider
-        )
+        let stored: StoredCertificate
+        do {
+            stored = try await AppleAccount.enroll(
+                email: email,
+                password: password,
+                udid: state.settings.udid,
+                anisetteURL: state.settings.anisetteURL,
+                conflictPolicy: conflictPolicy,
+                state: state,
+                twoFactorProvider: twoFactorProvider
+            )
+        } catch let portError as PortError {
+            throw portError
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw SayoError(GrandSlamAuthDiagnostics.userFacingMessage(for: error))
+        }
         _ = CertificateSyncService.shared.syncCurrentCertificate(from: state)
         return CertificateSummary(
             id: stored.id.uuidString,

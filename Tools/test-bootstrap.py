@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Round-trip and contract tests for Tools/bootstrap.py (no pytest needed)."""
 
+import glob
 import os
 import subprocess
 import sys
@@ -243,20 +244,41 @@ def test_native_workflow_test_coverage():
                    encoding="utf-8").read()
     two_factor = open(os.path.join(ROOT, "KlyxSignTests/AppleIDTwoFactorDiagnosticsTests.swift"),
                       encoding="utf-8").read()
+    fallback_test_files = sorted(glob.glob(os.path.join(
+        ROOT, "KlyxSignTests", "GrandSlamTwoFactorFallbackTests.swift"
+    )))
+    fallback_tests = "\n".join(
+        open(path, encoding="utf-8").read() for path in fallback_test_files
+    )
     auth_view = open(os.path.join(ROOT, "KlyxSign/Features/Certificates/AppleIDAuthView.swift"),
                      encoding="utf-8").read()
-    apple_acct = open(os.path.join(ROOT, "KlyxSign/Services/AppleID/AppleAccount.swift"),
-                      encoding="utf-8").read()
+    account_service_files = sorted(glob.glob(os.path.join(
+        ROOT, "KlyxSign", "Services", "AppleID", "AppleAccount*.swift"
+    )))
+    two_factor_impl = "\n".join(
+        open(path, encoding="utf-8").read() for path in account_service_files
+    )
+    two_factor_routes = open(os.path.join(ROOT, "KlyxSign/Services/GrandSlamTwoFactorService.swift"),
+                              encoding="utf-8").read()
     two_factor_diag = open(os.path.join(ROOT, "KlyxSign/Services/AppleID/TwoFactorDiagnostics.swift"),
                            encoding="utf-8").read()
     check("pairing tests cover PIN, tunnel probe and protected storage",
           all(token in pairing for token in ("PairingCode", "probeTunnel", "ProtectedAfterCreation")))
     check("2FA tests cover diagnostics and channel recovery",
           all(token in two_factor for token in ("RateLimit", "DifferentRecoveryPaths", "NetworkTimeout")))
+    check("legacy plist diagnostics cover nonzero and unknown error dictionaries",
+          "legacyStringError" in two_factor and "unknownDictionary" in two_factor)
+    check("trusted-device legacy fallback routes are tested offline",
+          all(token in fallback_tests for token in (
+              "URLProtocol", "testTrustedDeviceRequestFallsBackWhenJSONRouteIsUnavailable",
+              "testTrustedDeviceUsesLegacyFlowWhenSessionHeadersAreMissing",
+              "testTrustedDeviceSubmitFallsBackWhenJSONValidationRouteIsUnavailable")))
     check("first-party 2FA implementation includes SMS autofill and both verification channels",
           ".textContentType(.oneTimeCode)" in auth_view and
-          ".trustedDeviceCode" in apple_acct and
-          ".smsCode" in apple_acct and
+          ".trustedDeviceCode" in two_factor_impl and
+          ".smsCode" in two_factor_impl and
+          "shouldUseLegacyTrustedDeviceFallback" in two_factor_impl and
+          "legacyValidateCodeBagKey" in two_factor_routes and
           "responseFailure(" in two_factor_diag)
 
 

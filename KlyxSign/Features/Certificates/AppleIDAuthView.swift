@@ -166,6 +166,8 @@ struct AppleIDAuthView: View {
             } else {
                 errorMessage = portErr.localizedDescription
             }
+        } catch is CancellationError {
+            return
         } catch {
             errorMessage = error.localizedDescription
         }
