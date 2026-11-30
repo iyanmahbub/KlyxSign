@@ -62,9 +62,12 @@ final class KlyxWorkspace: ObservableObject {
         activeSheet = .credentialHandoff(CredentialHandoffRoute())
     }
 
-    func dismissActiveSheet(dependencies: DependencyContainer = .shared) {
+    func dismissActiveSheet(dependencies: DependencyContainer = .shared,
+                            discardStagedInput: Bool = true) {
         if case let .some(.install(route)) = activeSheet {
-            dependencies.containers.discardStagedIPA(route.input.url)
+            if discardStagedInput {
+                dependencies.containers.discardStagedIPA(route.input.url)
+            }
             decision = nil
         }
         activeSheet = nil
@@ -148,51 +151,87 @@ struct KlyxRootView: View {
             IPAReviewPipelineSheet(
                 plan: decision,
                 actions: IPAReviewActions(
-                    addToContainers: { input in
+                    addToContainers: { [weak dependencies = deps] input in
+                        guard let dependencies else { throw CancellationError() }
                         // Container guests are signed at launch (GuestRuntimeStore does it
                         // before handing over); installing is unpack + register.
-                        deps.report(job: .install, progress: 0, subject: decision.displayName)
+                        dependencies.report(job: .install, progress: 0, subject: decision.displayName)
                         do {
-                            let guest = try await deps.containers.importGuest(from: input)
-                            cleanupStagedCopyIfEnabled(decision.input)
-                            deps.report(job: nil, progress: 1, status: "Added to Containers")
+                            let guest = try await dependencies.containers.importGuest(from: input)
+                            Self.cleanupStagedCopyIfEnabled(decision.input, dependencies: dependencies)
+                            dependencies.pipeline.retryHandler = nil
+                            dependencies.report(job: nil, progress: 1,
+                                                subject: guest.displayName,
+                                                status: "Completed — Added to Containers")
                             return "\(guest.displayName) was added. Open it from Containers to test launch."
                         } catch {
-                            deps.report(job: nil, progress: 1, status: "Failed")
+                            let detail = error.localizedDescription
+                            dependencies.report(job: nil, progress: 1, subject: detail, status: "Failed: \(detail)")
                             throw error
                         }
                     },
-                    signAndInstall: { request, onProgress in
-                        deps.report(job: .sign, progress: 0, subject: decision.displayName)
+                    signAndInstall: { [weak dependencies = deps] request, onProgress in
+                        guard let dependencies else { throw CancellationError() }
+                        dependencies.report(job: .sign, progress: 0, subject: decision.displayName)
                         let signed: SignedIPAArtifact
                         do {
-                            signed = try await deps.signing.sign(request)
+                            signed = try await dependencies.signing.sign(request)
                         } catch {
-                            deps.report(job: nil, progress: 1, status: "Failed")
+                            let detail = error.localizedDescription
+                            dependencies.report(job: nil, progress: 1, subject: detail, status: "Failed: \(detail)")
                             throw error
                         }
-                        deps.report(job: .install, progress: 0, subject: decision.displayName)
+                        dependencies.report(job: .install, progress: 0, subject: decision.displayName)
+                        dependencies.pipeline.retryHandler = { [weak dependencies] in
+                            guard dependencies != nil else { return }
+                            Task { @MainActor [weak dependencies] in
+                                guard let dependencies else { return }
+                                dependencies.report(job: .install, progress: 0, subject: decision.displayName,
+                                                    status: "Retrying install")
+                                do {
+                                    let retryMessage = try await dependencies.springBoardInstall.install(
+                                        signedIPA: signed,
+                                        requireTunnel: decision.requireTunnel,
+                                        device: dependencies.deviceInstall
+                                    ) { percent, stage in
+                                        let fraction = Double(percent) / 100
+                                        if percent > 0 {
+                                            dependencies.report(job: .install, progress: fraction,
+                                                                subject: decision.displayName, status: stage)
+                                        }
+                                    }
+                                    dependencies.report(job: nil, progress: 1, status: retryMessage)
+                                    dependencies.pipeline.markHandoffReady(subject: decision.displayName)
+                                    Self.cleanupStagedCopyIfEnabled(decision.input, dependencies: dependencies)
+                                } catch {
+                                    let detail = error.localizedDescription
+                                    dependencies.report(job: nil, progress: 1, subject: detail,
+                                                        status: "Failed: \(detail)")
+                                }
+                            }
+                        }
                         do {
-                            let message = try await deps.springBoardInstall.install(
+                            let message = try await dependencies.springBoardInstall.install(
                                 signedIPA: signed,
                                 requireTunnel: decision.requireTunnel,
-                                device: deps.deviceInstall
+                                device: dependencies.deviceInstall
                             ) { percent, stage in
                                 let fraction = Double(percent) / 100
                                 onProgress(fraction, stage)
                                 if percent > 0 {
-                                    deps.report(job: .install, progress: fraction,
-                                                subject: decision.displayName, status: stage)
+                                    dependencies.report(job: .install, progress: fraction,
+                                                        subject: decision.displayName, status: stage)
                                 }
                             }
-                            cleanupStagedCopyIfEnabled(decision.input)
+                            Self.cleanupStagedCopyIfEnabled(decision.input, dependencies: dependencies)
                             // iOS owns the install from here — publish the handoff so the
                             // mini-player and the pipeline sheet confirm it.
-                            JobPipelineCenter.shared.markHandoffReady(subject: decision.displayName)
-                            deps.report(job: nil, progress: 1, status: message)
+                            dependencies.report(job: nil, progress: 1, status: message)
+                            dependencies.pipeline.markHandoffReady(subject: decision.displayName)
                             return message
                         } catch {
-                            deps.report(job: nil, progress: 1, status: "Failed")
+                            let detail = error.localizedDescription
+                            dependencies.report(job: nil, progress: 1, subject: detail, status: "Failed: \(detail)")
                             throw error
                         }
                     }
@@ -293,8 +332,9 @@ struct KlyxRootView: View {
     /// Post-install cleanup: when enabled in Settings → IPA & Signing Rules, the
     /// staged copy is deleted once the app has been handed off to iOS. Failures are
     /// non-fatal — the staged file is disk usage, not state.
-    private func cleanupStagedCopyIfEnabled(_ input: ReviewedIPA) {
-        guard deps.signingRules.rules.deleteStagedAfterInstall else { return }
+    private static func cleanupStagedCopyIfEnabled(_ input: ReviewedIPA,
+                                                   dependencies: DependencyContainer) {
+        guard dependencies.signingRules.rules.deleteStagedAfterInstall else { return }
         let staged = input.url
         // Only ever delete inside the app's own staging areas; never a user file.
         let stagedRoot = KlyxPaths.stagedIPAs.standardizedFileURL.path + "/"

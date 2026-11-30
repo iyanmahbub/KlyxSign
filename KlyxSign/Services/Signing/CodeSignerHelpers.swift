@@ -139,7 +139,7 @@ extension CodeSignerService {
         guard status == KLYX_MACHO_OK else {
             let reason = String(cString: klyx_macho_status_string(status))
             throw KlyxSigningError.tweakInjectionFailed(
-                "Could not inject '\(path)': \(reason)."
+                "Core/KlyxMachO returned code \(status) (\(reason)) while injecting '\(path)' into \(binaryURL.path)."
             )
         }
         try mutable.write(to: binaryURL, options: [.atomic])
@@ -166,22 +166,20 @@ extension CodeSignerService {
                 continue
             }
             var mutated = false
-            if currentID.hasPrefix(oldRootID + ".") {
-                let suffix = currentID.dropFirst(oldRootID.count)
-                dict["CFBundleIdentifier"] = newRootID + suffix
+            if let remapped = remappedNestedIdentifier(currentID, oldRootID: oldRootID, newRootID: newRootID) {
+                dict["CFBundleIdentifier"] = remapped
                 mutated = true
             }
             if let wkCompanion = dict["WKCompanionAppBundleIdentifier"] as? String,
-               wkCompanion == oldRootID {
-                dict["WKCompanionAppBundleIdentifier"] = newRootID
+               let remapped = remappedNestedIdentifier(wkCompanion, oldRootID: oldRootID, newRootID: newRootID) {
+                dict["WKCompanionAppBundleIdentifier"] = remapped
                 mutated = true
             }
             if var nsExt = dict["NSExtension"] as? [String: Any],
                var extAttrs = nsExt["NSExtensionAttributes"] as? [String: Any],
                let wkAppID = extAttrs["WKAppBundleIdentifier"] as? String,
-               wkAppID.hasPrefix(oldRootID + ".") {
-                let suffix = wkAppID.dropFirst(oldRootID.count)
-                extAttrs["WKAppBundleIdentifier"] = newRootID + suffix
+               let remapped = remappedNestedIdentifier(wkAppID, oldRootID: oldRootID, newRootID: newRootID) {
+                extAttrs["WKAppBundleIdentifier"] = remapped
                 nsExt["NSExtensionAttributes"] = extAttrs
                 dict["NSExtension"] = nsExt
                 mutated = true
@@ -190,6 +188,19 @@ extension CodeSignerService {
                 try savePropertyListDict(dict, to: infoURL)
             }
         }
+    }
+
+    private static func remappedNestedIdentifier(_ identifier: String,
+                                                 oldRootID: String,
+                                                 newRootID: String) -> String? {
+        let targetIsNestedUnderSource = newRootID.hasPrefix(oldRootID + ".")
+        if targetIsNestedUnderSource,
+           (identifier == newRootID || identifier.hasPrefix(newRootID + ".")) {
+            return nil
+        }
+        if identifier == oldRootID { return newRootID }
+        guard identifier.hasPrefix(oldRootID + ".") else { return nil }
+        return newRootID + String(identifier.dropFirst(oldRootID.count))
     }
 
     // MARK: - C Mach-O Buffer & Plist Utilities
@@ -223,14 +234,19 @@ extension CodeSignerService {
         }
         guard prepStatus == KLYX_MACHO_OK, let validPtr = outPtr else {
             let reason = String(cString: klyx_macho_status_string(prepStatus))
-            throw KlyxSigningError.invalidMachO("Failed to prepare Mach-O signature layout (\(reason)).")
+            throw KlyxSigningError.invalidMachO(
+                "Core/KlyxMachO returned code \(prepStatus) (\(reason)) while preparing Mach-O signature layout."
+            )
         }
         defer { klyx_macho_free(validPtr) }
 
         var info = KlyxMachOSliceInfo()
         let inspectStatus = klyx_macho_inspect_slice(validPtr, outTotalSize, 0, &info)
         guard inspectStatus == KLYX_MACHO_OK else {
-            throw KlyxSigningError.invalidMachO("Prepared Mach-O slice failed validation.")
+            let reason = String(cString: klyx_macho_status_string(inspectStatus))
+            throw KlyxSigningError.invalidMachO(
+                "Core/KlyxMachO returned code \(inspectStatus) (\(reason)) while validating the prepared Mach-O slice."
+            )
         }
         let preparedData = Data(bytes: validPtr, count: outTotalSize)
         return PreparedMachOSlice(prepared: preparedData, codeLimit: outCodeLimit, info: info)
@@ -278,7 +294,9 @@ extension CodeSignerService {
         }
         guard status == KLYX_MACHO_OK, let validFat = outFatPtr else {
             let reason = String(cString: klyx_macho_status_string(status))
-            throw KlyxSigningError.invalidMachO("Failed to reassemble universal FAT Mach-O (\(reason)).")
+            throw KlyxSigningError.invalidMachO(
+                "Core/KlyxMachO returned code \(status) (\(reason)) while reassembling the universal FAT Mach-O."
+            )
         }
         defer { klyx_macho_free(validFat) }
         return Data(bytes: validFat, count: outFatLen)
@@ -301,6 +319,20 @@ extension CodeSignerService {
     // MARK: - Single / Universal Mach-O Two-Pass Signer
 
     static func signMachOFile(at binaryURL: URL, input: MachOSignInput) throws -> Data {
+        do {
+            return try signMachOFileContents(at: binaryURL, input: input)
+        } catch let details as SigningFailureDetails {
+            throw details
+        } catch {
+            throw SigningFailureDetails(
+                path: binaryURL.path,
+                bundleID: input.identifier,
+                detail: error.localizedDescription
+            )
+        }
+    }
+
+    private static func signMachOFileContents(at binaryURL: URL, input: MachOSignInput) throws -> Data {
         let originalBytes = try Data(contentsOf: binaryURL)
         var sliceCount: UInt32 = 0
         let countStatus = originalBytes.withUnsafeBytes { rawBuf -> KlyxMachOStatus in
@@ -310,7 +342,10 @@ extension CodeSignerService {
             return klyx_macho_slice_count(ptr, originalBytes.count, &sliceCount)
         }
         guard countStatus == KLYX_MACHO_OK, sliceCount > 0 else {
-            throw KlyxSigningError.invalidMachO(binaryURL.lastPathComponent)
+            let reason = String(cString: klyx_macho_status_string(countStatus))
+            throw KlyxSigningError.invalidMachO(
+                "Core/KlyxMachO returned code \(countStatus) (\(reason)) while counting slices in \(binaryURL.lastPathComponent)."
+            )
         }
 
         let isFatContainer = isUniversalMachOHeader(originalBytes)
@@ -326,7 +361,10 @@ extension CodeSignerService {
                 return klyx_macho_inspect_slice(ptr, originalBytes.count, idx, &sliceInfo)
             }
             guard infoStatus == KLYX_MACHO_OK else {
-                throw KlyxSigningError.invalidMachO("Corrupt Mach-O slice \(idx) in \(binaryURL.lastPathComponent).")
+                let reason = String(cString: klyx_macho_status_string(infoStatus))
+                throw KlyxSigningError.invalidMachO(
+                    "Core/KlyxMachO returned code \(infoStatus) (\(reason)) while inspecting slice \(idx) in \(binaryURL.lastPathComponent)."
+                )
             }
             let start = sliceInfo.slice_offset
             let end = start + sliceInfo.slice_size
@@ -375,8 +413,16 @@ extension CodeSignerService {
         input: MachOSignInput
     ) throws -> (signedSlice: Data, cdHash20: Data) {
         let reqBlob = CMSBuilder.emptyRequirementsBlob()
-        let xmlEntBlob = try input.entitlements.map { try CMSBuilder.encodeXMLEntitlementsBlob($0) }
-        let derEntBlob = input.entitlements.map { CMSBuilder.encodeDEREntitlementsBlob($0) }
+        let normalizedEntitlements = CMSBuilder.normalizedEntitlements(input.entitlements)
+        let xmlEntBlob: Data?
+        let derEntBlob: Data?
+        if let normalizedEntitlements {
+            xmlEntBlob = try CMSBuilder.encodeXMLEntitlementsBlob(normalizedEntitlements)
+            derEntBlob = CMSBuilder.encodeDEREntitlementsBlob(normalizedEntitlements)
+        } else {
+            xmlEntBlob = nil
+            derEntBlob = nil
+        }
 
         // Pass 1: Determine exact SuperBlob size so LC_CODE_SIGNATURE in Page 0 is finalized first.
         let probe = try prepareSliceBuffer(sliceData: sliceData, superblobReserve: 4096)
@@ -427,7 +473,10 @@ extension CodeSignerService {
             }
         }
         guard writeStatus == KLYX_MACHO_OK else {
-            throw KlyxSigningError.invalidMachO("SuperBlob exceeded reserved __LINKEDIT space.")
+            let reason = String(cString: klyx_macho_status_string(writeStatus))
+            throw KlyxSigningError.invalidMachO(
+                "Core/KlyxMachO returned code \(writeStatus) (\(reason)) while writing the SuperBlob into reserved __LINKEDIT space."
+            )
         }
 
         let cdHash20 = Data(SHA256.hash(data: finalCD).prefix(20))

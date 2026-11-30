@@ -2,25 +2,25 @@ import Foundation
 import KlyxShared
 
 /// Inspect code in an extracted private workspace. SayoCore can sign frameworks
-/// inside-out; it cannot accept a profile map for extension and Watch targets.
-/// Throw structured `SigningRecoveryError` values for strippable targets instead
-/// of silently removing them.
+/// and eligible wildcard-profile `.appex` targets inside-out, but this route does
+/// not accept per-bundle profile maps and never signs Watch apps. Throw structured
+/// `SigningRecoveryError` values for strippable targets instead of silently removing them.
 struct RoutedArchive {
     let app: URL
     let plan: InstallPlan
     let frameworks: Set<String>
+    let nestedExtensions: Set<String>
+    let nestedExtensionBundleIDs: [String: String]
+    let allowsNestedExtensions: Bool
     let declaredAppGroups: [String]
 
-    init(extracted: URL) throws {
-        let root = try SmartInstallRouter.rootApp(in: extracted)
-        let plan = try SmartInstallRouter.inspect(appBundle: root)
-        try Self.checkExecutable(in: root)
-
+    init(extracted: URL, allowNestedExtensions: Bool = false) throws {
+        let (root, plan) = try Self.inspectRoot(in: extracted)
         let embeddedExtensions = Self.listExtensions(in: root)
-        if !embeddedExtensions.isEmpty {
+        if !embeddedExtensions.isEmpty && !allowNestedExtensions {
             throw SigningRecoveryError.unsupportedAppExtensions(embeddedExtensions)
         }
-        if plan.hasExtensions {
+        if plan.hasExtensions && embeddedExtensions.isEmpty {
             throw SigningRecoveryError.unsupportedAppExtensions([root.lastPathComponent])
         }
 
@@ -32,10 +32,13 @@ struct RoutedArchive {
 
         for name in ["PlugIns", "Extensions", "AppClips", "SC_Info"]
         where FileManager.default.fileExists(atPath: root.appendingPathComponent(name).path) {
+            if allowNestedExtensions && ["PlugIns", "Extensions"].contains(name) { continue }
             throw SayoError("The routed signer does not support \(name). No components have been removed.")
         }
 
         var frameworks = Set<String>()
+        var nestedExtensions = Set<String>()
+        var nestedExtensionBundleIDs: [String: String] = [:]
         var enumerationError: Error?
         guard let entries = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, errorHandler: { _, error in
             enumerationError = error
@@ -45,7 +48,16 @@ struct RoutedArchive {
             let relative = String(item.path.dropFirst(root.path.count + 1))
             switch item.pathExtension.lowercased() {
             case "appex":
-                throw SigningRecoveryError.unsupportedAppExtensions([relative])
+                guard allowNestedExtensions else {
+                    throw SigningRecoveryError.unsupportedAppExtensions([relative])
+                }
+                let pathComponents = relative.split(separator: "/")
+                guard pathComponents.count == 2,
+                      ["PlugIns", "Extensions"].contains(String(pathComponents[0])) else {
+                    throw Self.nestedProfileError()
+                }
+                nestedExtensionBundleIDs[relative] = try Self.checkExecutable(in: item)
+                nestedExtensions.insert(relative)
             case "app":
                 if relative.hasPrefix("Watch/") {
                     throw SigningRecoveryError.unsupportedWatchApps([relative])
@@ -63,7 +75,31 @@ struct RoutedArchive {
         self.app = root
         self.plan = plan
         self.frameworks = frameworks
+        self.nestedExtensions = nestedExtensions
+        self.nestedExtensionBundleIDs = nestedExtensionBundleIDs
+        self.allowsNestedExtensions = allowNestedExtensions
         self.declaredAppGroups = IPAPreflightService.declaredAppGroups(in: root)
+    }
+
+    static func inspectRoot(in extracted: URL) throws -> (app: URL, plan: InstallPlan) {
+        let root = try SmartInstallRouter.rootApp(in: extracted)
+        let plan = try SmartInstallRouter.inspect(appBundle: root)
+        try checkExecutable(in: root)
+        return (root, plan)
+    }
+
+    private static func expectedNestedBundleID(_ bundleID: String,
+                                               oldRootID: String,
+                                               newRootID: String) -> String {
+        guard oldRootID != newRootID else { return bundleID }
+        let targetIsNestedUnderSource = newRootID.hasPrefix(oldRootID + ".")
+        if targetIsNestedUnderSource,
+           (bundleID == newRootID || bundleID.hasPrefix(newRootID + ".")) {
+            return bundleID
+        }
+        if bundleID == oldRootID { return newRootID }
+        guard bundleID.hasPrefix(oldRootID + ".") else { return bundleID }
+        return newRootID + String(bundleID.dropFirst(oldRootID.count))
     }
 
     private static func listExtensions(in root: URL) -> [String] {
@@ -91,7 +127,8 @@ struct RoutedArchive {
         SayoError("This IPA has nested app or extension code. Per-bundle profiles are not supported by the routed signer.")
     }
 
-    private static func checkExecutable(in bundle: URL) throws {
+    @discardableResult
+    private static func checkExecutable(in bundle: URL) throws -> String {
         let plist = try Data(contentsOf: bundle.appendingPathComponent("Info.plist"))
         guard let info = try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any],
               let exe = info["CFBundleExecutable"] as? String, !exe.isEmpty, exe != ".", exe != "..",
@@ -102,9 +139,33 @@ struct RoutedArchive {
         guard try binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw SayoError("Expected an executable file in \(bundle.lastPathComponent).")
         }
-        if let inspected = try? MachOInspector.inspect(url: binary), inspected.isEncrypted {
-            throw SigningRecoveryError.encryptedBinary(executableName: exe, cryptIDs: inspected.cryptIDs)
+        let bundleID = info["CFBundleIdentifier"] as? String ?? bundle.lastPathComponent
+        let inspected: MachOInspectionResult
+        do {
+            inspected = try MachOInspector.inspect(url: binary)
+        } catch {
+            throw SigningFailureDetails(
+                path: binary.path,
+                bundleID: bundleID,
+                detail: "Could not inspect the Mach-O executable: \(error.localizedDescription)"
+            )
         }
+        guard !inspected.architectures.isEmpty else {
+            throw SigningFailureDetails(
+                path: binary.path,
+                bundleID: bundleID,
+                detail: "The executable is not a readable Mach-O binary."
+            )
+        }
+        if inspected.isEncrypted {
+            throw SigningRecoveryError.encryptedBinaryWithDetails(
+                path: binary.path,
+                bundleID: bundleID,
+                executableName: exe,
+                cryptIDs: inspected.cryptIDs
+            )
+        }
+        return bundleID
     }
 
     /// Re-open the packed output, not the mutable sign directory. A structural
@@ -115,14 +176,35 @@ struct RoutedArchive {
                      additionalFrameworks: Set<String> = []) throws -> IPAMetadataSummary {
         let expectedFrameworks = input.frameworks.union(additionalFrameworks)
         guard plan.bundleID == id, frameworks == expectedFrameworks,
+              nestedExtensions == input.nestedExtensions,
+              Set(nestedExtensionBundleIDs.keys) == nestedExtensions,
               try Data(contentsOf: app.appendingPathComponent("embedded.mobileprovision")) == profile else {
-            throw SayoError("The signed IPA does not match the selected profile, identifier or framework inventory.")
+            throw SayoError("The signed IPA does not match the selected profile, identifier or nested-code inventory.")
         }
-        for path in frameworks.union([""]) {
+        for (path, originalID) in input.nestedExtensionBundleIDs {
+            let infoURL = app.appendingPathComponent(path).appendingPathComponent("Info.plist")
+            let infoData = try Data(contentsOf: infoURL)
+            guard let info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
+                  let actualID = info["CFBundleIdentifier"] as? String,
+                  actualID == Self.expectedNestedBundleID(
+                    originalID,
+                    oldRootID: input.plan.bundleID,
+                    newRootID: id
+                  ) else {
+                throw SayoError("Nested extension \(path) has an unexpected bundle identifier in the signed IPA.")
+            }
+        }
+        for path in frameworks.union(nestedExtensions).union([""]) {
             let seal = app.appendingPathComponent(path).appendingPathComponent("_CodeSignature/CodeResources")
             let data = try Data(contentsOf: seal)
             guard try PropertyListSerialization.propertyList(from: data, format: nil) is [String: Any] else {
-                throw SayoError("Unreadable resource seal in the signed IPA.")
+                throw SayoError("Unreadable resource seal in the signed IPA at \(path.isEmpty ? "the app root" : path).")
+            }
+        }
+        for path in nestedExtensions {
+            let nestedProfileURL = app.appendingPathComponent(path).appendingPathComponent("embedded.mobileprovision")
+            guard try Data(contentsOf: nestedProfileURL) == profile else {
+                throw SayoError("Nested extension \(path) does not contain the selected provisioning profile.")
             }
         }
         let info = try Data(contentsOf: app.appendingPathComponent("Info.plist"))

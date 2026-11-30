@@ -47,6 +47,8 @@ struct OneViewPipelineSheet: View {
                 }
             }
         }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -246,6 +248,7 @@ struct OneViewPipelineContent: View {
                 HStack(spacing: 10) {
                     if let retry = pipeline.retryHandler {
                         Button {
+                            deps.feedback.selection()
                             retry()
                         } label: {
                             Label("Retry install", systemImage: "arrow.clockwise")
@@ -284,6 +287,7 @@ struct OneViewPipelineContent: View {
                 HStack(spacing: 10) {
                     if let retry = pipeline.retryHandler {
                         Button {
+                            deps.feedback.selection()
                             retry()
                         } label: {
                             Label("Retry", systemImage: "arrow.clockwise")

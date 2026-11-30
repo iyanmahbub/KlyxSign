@@ -301,10 +301,14 @@ final class IPAPreflightTests: XCTestCase {
         _ = try makeAppBundle(in: encRoot, machO: try makeMachO64(cryptID: 1))
         XCTAssertThrowsError(try RoutedArchive(extracted: encRoot)) { error in
             guard let recovery = error as? SigningRecoveryError,
-                  case .encryptedBinary(let name, let cryptIDs) = recovery else {
-                return XCTFail("Expected encryptedBinary error, got \(error)")
+                  case .encryptedBinaryWithDetails(let path, let bundleID, let name, let cryptIDs) = recovery else {
+                return XCTFail("Expected detailed encryptedBinary error, got \(error)")
             }
             XCTAssertEqual(name, "AuditApp")
+            XCTAssertEqual(bundleID, "org.example.audit")
+            XCTAssertTrue(path.hasSuffix("AuditApp"))
+            XCTAssertTrue(recovery.localizedDescription.contains(path))
+            XCTAssertTrue(recovery.localizedDescription.contains(bundleID))
             XCTAssertEqual(cryptIDs, [1])
             XCTAssertNil(recovery.recoveryAction)
         }

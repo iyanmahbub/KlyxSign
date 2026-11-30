@@ -23,18 +23,22 @@ struct ProfileTarget {
     var stripAppGroups: Bool = false
 
     func validate(profile: [String: Any], leaf: Data, team: String, now: Date = Date()) throws {
-        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
-        guard !bundleID.isEmpty, bundleID.utf8.count <= 255,
-              bundleID.components(separatedBy: ".").allSatisfy({ !$0.isEmpty && allowed.isSuperset(of: CharacterSet(charactersIn: $0)) }) else {
-            throw SayoError("Invalid application bundle identifier.")
+        guard BundleIdentifierRules.isValid(bundleID) else {
+            throw SayoError("Invalid application bundle identifier. Use at least two dot-separated components with letters, numbers or hyphens.")
         }
         guard let created = profile["CreationDate"] as? Date, created <= now,
               let expires = profile["ExpirationDate"] as? Date, now < expires else {
             throw SayoError("The provisioning profile is not currently valid.")
         }
-        guard !team.isEmpty, (profile["TeamIdentifier"] as? [String])?.first == team,
-              (profile["DeveloperCertificates"] as? [Data])?.contains(leaf) == true else {
-            throw SayoError("The profile does not authorize the selected certificate and team.")
+        guard !team.isEmpty, (profile["TeamIdentifier"] as? [String])?.first == team else {
+            throw SayoError("The provisioning profile does not authorize the selected signing team.")
+        }
+        let profileCertificates = (profile["DeveloperCertificates"] as? [Data]) ?? []
+        guard profileCertificates.contains(leaf) else {
+            throw SayoError(IdentityParser.profileCertificateMismatchMessage(
+                leaf: leaf,
+                profileCertificates: profileCertificates
+            ))
         }
         guard let ents = profile["Entitlements"] as? [String: Any],
               let appID = ents["application-identifier"] as? String,

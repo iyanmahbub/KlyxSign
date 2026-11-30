@@ -161,6 +161,120 @@ final class WorkingCopyStripperTests: XCTestCase {
         XCTAssertEqual(IPAPreflightService.declaredAppGroups(in: prepared.appBundle), ["group.org.example.sync"])
     }
 
+    func testWildcardProfileRewritesOutOfFamilyExtensionIDsWithoutCollisions() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nested-id-\(UUID().uuidString)")
+        let app = root.appendingPathComponent("Sample.app", isDirectory: true)
+        try fm.createDirectory(at: app, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        func writePlist(_ value: [String: Any], to url: URL) throws {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try PropertyListSerialization.data(fromPropertyList: value, format: .xml, options: 0)
+            try data.write(to: url, options: .atomic)
+        }
+
+        let sourceRootID = "org.source.sample"
+        let targetRootID = "org.target.sample"
+        try writePlist(["CFBundleIdentifier": sourceRootID], to: app.appendingPathComponent("Info.plist"))
+
+        let rewrittenExtension = app.appendingPathComponent("PlugIns/ARewrite.appex", isDirectory: true)
+        try writePlist([
+            "CFBundleIdentifier": "com.vendor.share",
+            "WKCompanionAppBundleIdentifier": sourceRootID,
+            "NSExtension": ["NSExtensionAttributes": ["WKAppBundleIdentifier": "\(sourceRootID).watch"]]
+        ], to: rewrittenExtension.appendingPathComponent("Info.plist"))
+
+        // This ID is already authorized and is deliberately sorted after the
+        // extension that would otherwise claim the same generated identifier.
+        let authorizedExtension = app.appendingPathComponent("PlugIns/ZKeep.appex", isDirectory: true)
+        try writePlist([
+            "CFBundleIdentifier": "\(targetRootID).share"
+        ], to: authorizedExtension.appendingPathComponent("Info.plist"))
+        let sourcePrefixedExtension = app.appendingPathComponent("PlugIns/BRemap.appex", isDirectory: true)
+        try writePlist([
+            "CFBundleIdentifier": "\(sourceRootID).widget"
+        ], to: sourcePrefixedExtension.appendingPathComponent("Info.plist"))
+
+        let changes = try WorkingCopyStripper.rewriteNestedBundleIdentifiers(
+            in: app,
+            rootBundleID: targetRootID,
+            teamID: "TEAM123456",
+            profileApplicationIdentifier: "TEAM123456.org.*"
+        )
+        XCTAssertEqual(changes, [
+            "\(sourceRootID).widget → \(targetRootID).widget",
+            "com.vendor.share → \(targetRootID).share2"
+        ])
+
+        let rootInfo = try XCTUnwrap(CodeSignerService.loadPropertyListDict(at: app.appendingPathComponent("Info.plist")))
+        XCTAssertEqual(rootInfo["CFBundleIdentifier"] as? String, sourceRootID)
+        let rewrittenInfo = try XCTUnwrap(CodeSignerService.loadPropertyListDict(
+            at: rewrittenExtension.appendingPathComponent("Info.plist")
+        ))
+        XCTAssertEqual(rewrittenInfo["CFBundleIdentifier"] as? String, "\(targetRootID).share2")
+        XCTAssertEqual(rewrittenInfo["WKCompanionAppBundleIdentifier"] as? String, targetRootID)
+        let extensionAttributes = try XCTUnwrap(
+            (rewrittenInfo["NSExtension"] as? [String: Any])?["NSExtensionAttributes"] as? [String: Any]
+        )
+        XCTAssertEqual(extensionAttributes["WKAppBundleIdentifier"] as? String, "\(targetRootID).watch")
+        let authorizedInfo = try XCTUnwrap(CodeSignerService.loadPropertyListDict(
+            at: authorizedExtension.appendingPathComponent("Info.plist")
+        ))
+        XCTAssertEqual(authorizedInfo["CFBundleIdentifier"] as? String, "\(targetRootID).share")
+        let remappedInfo = try XCTUnwrap(CodeSignerService.loadPropertyListDict(
+            at: sourcePrefixedExtension.appendingPathComponent("Info.plist")
+        ))
+        XCTAssertEqual(remappedInfo["CFBundleIdentifier"] as? String, "\(targetRootID).widget")
+    }
+
+    func testNestedIdentifierRemappingDoesNotDoublePrefixAlreadyRewrittenTargets() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nested-remap-\(UUID().uuidString)")
+        let app = root.appendingPathComponent("Sample.app", isDirectory: true)
+        let extensionBundle = app.appendingPathComponent("PlugIns/Share.appex", isDirectory: true)
+        try fm.createDirectory(at: extensionBundle, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        func writePlist(_ value: [String: Any], to url: URL) throws {
+            let data = try PropertyListSerialization.data(fromPropertyList: value, format: .xml, options: 0)
+            try data.write(to: url, options: .atomic)
+        }
+        let alreadyRemappedID = "org.example.app.custom.share"
+        try writePlist(["CFBundleIdentifier": alreadyRemappedID],
+                       to: extensionBundle.appendingPathComponent("Info.plist"))
+        try CodeSignerService.remapNestedBundleIdentifiers(
+            in: app,
+            oldRootID: "org.example.app",
+            newRootID: "org.example.app.custom"
+        )
+        let info = try XCTUnwrap(CodeSignerService.loadPropertyListDict(
+            at: extensionBundle.appendingPathComponent("Info.plist")
+        ))
+        XCTAssertEqual(info["CFBundleIdentifier"] as? String, alreadyRemappedID)
+    }
+
+    func testExactProfileDoesNotRewriteNestedExtensionIdentifiers() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("nested-id-explicit-\(UUID().uuidString)")
+        let app = root.appendingPathComponent("Sample.app", isDirectory: true)
+        try fm.createDirectory(at: app, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let data = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleIdentifier": "org.source.sample"],
+            format: .xml,
+            options: 0
+        )
+        try data.write(to: app.appendingPathComponent("Info.plist"))
+
+        XCTAssertEqual(try WorkingCopyStripper.rewriteNestedBundleIdentifiers(
+            in: app,
+            rootBundleID: "org.target.sample",
+            teamID: "TEAM123456",
+            profileApplicationIdentifier: "TEAM123456.org.target.sample"
+        ), [])
+    }
+
     func testProfileTargetRequiresAppGroupsOverrideWhenProfileLacksGroups() throws {
         let leaf = Data([0x01, 0x02, 0x03])
         let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)

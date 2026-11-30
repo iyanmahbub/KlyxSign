@@ -533,6 +533,12 @@ public protocol AnisetteSourcePort: AnyObject {
     func testSource(_ source: AnisetteSource) async -> AnisetteHealthReport
 }
 
+/// Reads KlyxSign's first-party stable or nightly release feed. It never installs or
+/// replaces the running app; the user remains in control of the sideload workflow.
+public protocol SelfUpdatePort: AnyObject, Sendable {
+    func check(channel: KlyxReleaseChannel, installedVersion: String) async throws -> KlyxSelfUpdateReport
+}
+
 /// Document-picker filter kinds exposed by `DocumentPickerPort` so `App/ScreenFactory.swift`
 /// never imports `UniformTypeIdentifiers` or presents a platform picker directly.
 public enum DocumentPickerKind: String, Sendable, CaseIterable {
@@ -648,6 +654,8 @@ public protocol PipelineProgressPort: AnyObject {
     var outcome: PipelineRunOutcome? { get }
     /// Installed by the install flow while it runs; cleared on reset.
     var retryHandler: (() -> Void)? { get set }
+    /// Marks the point where iOS accepted an installation handoff (not an OS receipt).
+    func markHandoffReady(subject: String)
     func stageState(for stage: PipelineStage) -> PipelineStageState
     func elapsedText(now: Date) -> String
     /// Full plain-text transcript for ShareLink / diagnostics export.

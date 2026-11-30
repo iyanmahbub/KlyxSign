@@ -51,6 +51,10 @@ final class DependencyContainer: ObservableObject {
 
     /// Structured pre-flight IPA audit (Mach-O encryption, nested targets, profile compatibility).
     let ipaPreflight: IPAPreflightPort
+    /// Actor-isolated creation of validated single-architecture IPA working copies.
+    let ipaThinning: IPAThinningPort
+    /// Checks KlyxSign's official stable and beta release feeds.
+    let selfUpdate: SelfUpdatePort
 
     /// Configurable Anisette source selection, fallback resolution, and health probe.
     let anisetteSource: AnisetteSourcePort
@@ -119,6 +123,8 @@ final class DependencyContainer: ObservableObject {
          screens: ScreenFactoryPort? = nil,
          lens: IPAInspecting? = nil,
          ipaPreflight: IPAPreflightPort? = nil,
+         ipaThinning: IPAThinningPort? = nil,
+         selfUpdate: SelfUpdatePort? = nil,
          anisetteSource: AnisetteSourcePort? = nil,
          devicePairing: DevicePairingPort? = nil,
          deviceInstall: DeviceInstallPort? = nil,
@@ -191,6 +197,8 @@ final class DependencyContainer: ObservableObject {
         self.lens = lens ?? ProfileLensService()
         let resolvedPreflight = ipaPreflight ?? IPAPreflightService()
         self.ipaPreflight = resolvedPreflight
+        self.ipaThinning = ipaThinning ?? IPAThinningService()
+        self.selfUpdate = selfUpdate ?? KlyxSelfUpdateService()
         self.installRouting = installRouting ?? Self.makeInstallRouting(preflight: resolvedPreflight, rules: self.signingRules)
         self.springBoardInstall = springBoardInstall ?? SpringBoardInstallService.shared
 

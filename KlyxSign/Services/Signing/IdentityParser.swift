@@ -180,6 +180,21 @@ enum IdentityParser {
         return certs
     }
 
+    static func certificateSHA1Fingerprint(_ certificateDER: Data) -> String {
+        Data(Insecure.SHA1.hash(data: certificateDER))
+            .map { String(format: "%02X", $0) }
+            .joined(separator: ":")
+    }
+
+    static func profileCertificateMismatchMessage(leaf: Data, profileCertificates: [Data]) -> String {
+        let selected = certificateSHA1Fingerprint(leaf)
+        let profileFingerprints = profileCertificates
+            .map(certificateSHA1Fingerprint)
+            .sorted()
+        let listed = profileFingerprints.isEmpty ? "none" : profileFingerprints.joined(separator: ", ")
+        return "Provisioning profile certificate SHA-1 mismatch: selected .p12 leaf \(selected); profile certificate(s): \(listed). Select a matching .p12/profile pair."
+    }
+
     static func profileDetails(_ rawProfile: Data) -> ProfileDetails? {
         guard let doc = try? parseMobileProvision(rawProfile) else {
             return nil

@@ -748,13 +748,14 @@ public enum SigningOverrideAction: String, CaseIterable, Codable, Hashable, Iden
 
 public enum SigningRecoveryError: Error, LocalizedError, Equatable, Sendable {
     case encryptedBinary(executableName: String, cryptIDs: [UInt32])
+    case encryptedBinaryWithDetails(path: String, bundleID: String, executableName: String, cryptIDs: [UInt32])
     case unsupportedAppExtensions([String])
     case unsupportedWatchApps([String])
     case missingAppGroups([String])
 
     public var recoveryAction: SigningOverrideAction? {
         switch self {
-        case .encryptedBinary: return nil
+        case .encryptedBinary, .encryptedBinaryWithDetails: return nil
         case .unsupportedAppExtensions: return .stripAppExtensions
         case .unsupportedWatchApps: return .stripWatchApp
         case .missingAppGroups: return .stripAppGroups
@@ -766,6 +767,9 @@ public enum SigningRecoveryError: Error, LocalizedError, Equatable, Sendable {
         case .encryptedBinary(let executableName, let cryptIDs):
             let ids = cryptIDs.map(String.init).joined(separator: ", ")
             return "\(executableName) is FairPlay-encrypted (cryptid \(ids)) and cannot be re-signed or launched on stock iOS devices."
+        case .encryptedBinaryWithDetails(let path, let bundleID, let executableName, let cryptIDs):
+            let ids = cryptIDs.map(String.init).joined(separator: ", ")
+            return "\(executableName) is FairPlay-encrypted (cryptid \(ids)) and cannot be re-signed or launched on stock iOS devices. Path: \(path); bundle ID: \(bundleID)."
         case .unsupportedAppExtensions(let items):
             return "This IPA embeds app extensions (\(items.joined(separator: ", "))) that cannot be provisioned with one profile. Use Sign Without Extensions to strip them from the working copy."
         case .unsupportedWatchApps(let items):
@@ -795,6 +799,8 @@ public struct ArchiveSignRequest: Sendable {
     public let expectedBundleID: String
     public let certificateID: UUID
     public var overrides: SigningOverrides
+    /// Optional new identifier used for a side-by-side clone. The source identifier
+    /// remains `expectedBundleID` so the inspected input is still integrity checked.
     public var customBundleID: String?
     public var injectedTweaks: [URL]
     public var targetContainer: Bool
@@ -813,6 +819,57 @@ public struct ArchiveSignRequest: Sendable {
         self.customBundleID = customBundleID
         self.injectedTweaks = injectedTweaks
         self.targetContainer = targetContainer
+    }
+}
+
+/// Result of creating a private single-architecture IPA copy. The source archive
+/// is never changed; a generated copy must still pass preflight and signing review.
+public struct IPAThinningReport: Equatable, Sendable {
+    public var outputURL: URL
+    public var architecture: String
+    public var changedBinaryCount: Int
+    public var removedArchitectures: [String]
+    public var inputBytes: Int64
+    public var outputBytes: Int64
+
+    public var savedBytes: Int64 { max(0, inputBytes - outputBytes) }
+
+    public init(outputURL: URL,
+                architecture: String,
+                changedBinaryCount: Int,
+                removedArchitectures: [String],
+                inputBytes: Int64,
+                outputBytes: Int64) {
+        self.outputURL = outputURL
+        self.architecture = architecture
+        self.changedBinaryCount = changedBinaryCount
+        self.removedArchitectures = removedArchitectures
+        self.inputBytes = inputBytes
+        self.outputBytes = outputBytes
+    }
+}
+
+public enum IPAThinningError: LocalizedError, Equatable, Sendable {
+    case invalidArchitecture
+    case architectureUnavailable(path: String, requested: String, found: [String])
+    case malformedUniversalBinary(path: String)
+    case malformedMachOBinary(path: String)
+    case noMachOBinaries
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidArchitecture:
+            return "Choose one of the architectures reported by IPA X-Ray."
+        case .architectureUnavailable(let path, let requested, let found):
+            let available = found.isEmpty ? "none detected" : found.joined(separator: ", ")
+            return "Cannot thin \(path) to \(requested); it contains \(available). No output was published."
+        case .malformedUniversalBinary(let path):
+            return "The universal Mach-O binary at \(path) has an invalid slice table. No output was published."
+        case .malformedMachOBinary(let path):
+            return "The Mach-O binary at \(path) has an unreadable header or slice table. No output was published."
+        case .noMachOBinaries:
+            return "No readable Mach-O binaries were found in this IPA. No output was published."
+        }
     }
 }
 
@@ -971,6 +1028,12 @@ public protocol IPAInspecting: AnyObject {
 @MainActor
 public protocol IPAPreflightPort: AnyObject {
     func audit(ipa: ReviewedIPA) async throws -> IPAPreflightReport
+}
+
+/// Produces a separately staged, single-architecture IPA for a reviewed input.
+/// Implementations are actors so archive and Mach-O disk operations stay isolated.
+public protocol IPAThinningPort: AnyObject, Sendable {
+    func thin(input: ReviewedIPA, retaining architecture: String) async throws -> IPAThinningReport
 }
 
 /// Analyses an incoming IPA and produces a routing decision (`RouteDecision`).

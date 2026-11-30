@@ -14,6 +14,7 @@
 //
 
 import Foundation
+import KlyxShared
 
 struct MachOInspectionResult: Equatable {
     var architectures: [String]
@@ -58,6 +59,108 @@ enum MachOInspector {
         return inspectSingleSlice(data: data, sliceOffset: 0, sliceSize: data.count)
     }
 
+    /// Distinguishes malformed Mach-O headers from ordinary resources which are
+    /// expected in a bundle. Used by thinning to fail closed on a recognized but
+    /// unreadable binary instead of silently preserving it.
+    static func hasMachOHeaderMagic(_ data: Data) -> Bool {
+        guard let bigEndian = readUInt32BE(from: data, at: 0),
+              let littleEndian = readUInt32LE(from: data, at: 0) else { return false }
+        return [mhMagic, mhMagic64, fatMagic, fatMagic64].contains(bigEndian)
+            || [mhMagic, mhMagic64].contains(littleEndian)
+            || [UInt32(0xbeba_feca), UInt32(0xbfba_feca)].contains(bigEndian)
+    }
+
+    /// Returns the selected thin slice. The original slice bytes are preserved, so
+    /// Mach-O load-command offsets and the selected slice's code signature stay valid.
+    /// Malformed fat tables fail closed instead of silently publishing a partial IPA.
+    static func thin(data: Data,
+                     retaining architecture: String,
+                     path: String) throws -> (data: Data, removedArchitectures: [String], changed: Bool) {
+        let allowedArchitectureCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        guard !architecture.isEmpty, architecture.utf8.count <= 64,
+              architecture.unicodeScalars.allSatisfy({ allowedArchitectureCharacters.contains($0) }) else {
+            throw IPAThinningError.invalidArchitecture
+        }
+        guard data.count >= 8 else {
+            throw IPAThinningError.architectureUnavailable(path: path, requested: architecture, found: [])
+        }
+        let magic = readUInt32BE(from: data, at: 0)
+        guard magic == fatMagic || magic == fatMagic64 else {
+            let result = inspectSingleSlice(data: data, sliceOffset: 0, sliceSize: data.count)
+            guard result.architectures.contains(architecture) else {
+                throw IPAThinningError.architectureUnavailable(
+                    path: path,
+                    requested: architecture,
+                    found: result.architectures
+                )
+            }
+            return (data, [], false)
+        }
+
+        let is64BitFat = magic == fatMagic64
+        guard let count = readUInt32BE(from: data, at: 4),
+              count > 0, count <= maxFatSlices else {
+            throw IPAThinningError.malformedUniversalBinary(path: path)
+        }
+        let entrySize = is64BitFat ? 32 : 20
+        let tableEnd = 8 + Int(count) * entrySize
+        guard tableEnd <= data.count else {
+            throw IPAThinningError.malformedUniversalBinary(path: path)
+        }
+
+        var slices: [(architecture: String, range: Range<Int>)] = []
+        for index in 0..<Int(count) {
+            let entryOffset = 8 + index * entrySize
+            let rawOffset: UInt64
+            let rawSize: UInt64
+            if is64BitFat {
+                guard let offset = readUInt64BE(from: data, at: entryOffset + 8),
+                      let size = readUInt64BE(from: data, at: entryOffset + 16) else {
+                    throw IPAThinningError.malformedUniversalBinary(path: path)
+                }
+                rawOffset = offset
+                rawSize = size
+            } else {
+                guard let offset = readUInt32BE(from: data, at: entryOffset + 8),
+                      let size = readUInt32BE(from: data, at: entryOffset + 12) else {
+                    throw IPAThinningError.malformedUniversalBinary(path: path)
+                }
+                rawOffset = UInt64(offset)
+                rawSize = UInt64(size)
+            }
+            guard rawOffset <= UInt64(Int.max), rawSize <= UInt64(Int.max) else {
+                throw IPAThinningError.malformedUniversalBinary(path: path)
+            }
+            let offset = Int(rawOffset)
+            let size = Int(rawSize)
+            guard offset >= tableEnd, size >= 28,
+                  offset <= data.count, size <= data.count - offset else {
+                throw IPAThinningError.malformedUniversalBinary(path: path)
+            }
+            let result = inspectSingleSlice(data: data, sliceOffset: offset, sliceSize: size)
+            guard let name = result.architectures.first, result.architectures.count == 1 else {
+                throw IPAThinningError.malformedUniversalBinary(path: path)
+            }
+            slices.append((name, offset..<(offset + size)))
+        }
+
+        let orderedRanges = slices.map { $0.range }.sorted { $0.lowerBound < $1.lowerBound }
+        for index in 1..<orderedRanges.count where orderedRanges[index - 1].overlaps(orderedRanges[index]) {
+            throw IPAThinningError.malformedUniversalBinary(path: path)
+        }
+
+        let matches = slices.filter { $0.architecture == architecture }
+        guard matches.count == 1, let selected = matches.first else {
+            throw IPAThinningError.architectureUnavailable(
+                path: path,
+                requested: architecture,
+                found: Array(Set(slices.map { $0.architecture })).sorted()
+            )
+        }
+        let removed = Array(Set(slices.map { $0.architecture }.filter { $0 != architecture })).sorted()
+        return (data.subdata(in: selected.range), removed, true)
+    }
+
     // MARK: - Fat container
 
     private static func inspectFat(data: Data, is64BitFat: Bool) -> MachOInspectionResult {
@@ -91,7 +194,9 @@ enum MachOInspector {
                 sliceOffset = Int(rawOffset)
                 sliceSize = Int(rawSize)
             }
-            guard sliceOffset >= 0, sliceSize >= 28, sliceOffset + sliceSize <= data.count else { continue }
+            guard sliceSize >= 28,
+                  sliceOffset <= data.count,
+                  sliceSize <= data.count - sliceOffset else { continue }
             let sliceResult = inspectSingleSlice(data: data, sliceOffset: sliceOffset, sliceSize: sliceSize)
             for arch in sliceResult.architectures where !architectures.contains(arch) {
                 architectures.append(arch)

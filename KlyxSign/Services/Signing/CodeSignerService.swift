@@ -95,11 +95,6 @@ enum CodeSignerService {
         try pruneOrValidateNestedBundles(in: appBundleURL, profile: profileDoc, removePlugIns: options.removePlugIns)
         let executableName = try applyBundleInfoOverrides(in: appBundleURL, options: options)
 
-        if let profileData, !profileData.isEmpty {
-            let embeddedURL = appBundleURL.appendingPathComponent("embedded.mobileprovision")
-            try profileData.write(to: embeddedURL, options: [.atomic])
-        }
-
         let mainBinaryURL = appBundleURL.appendingPathComponent(executableName)
         guard FileManager.default.fileExists(atPath: mainBinaryURL.path) else {
             throw KlyxSigningError.missingExecutable(executableName)
@@ -223,6 +218,11 @@ enum CodeSignerService {
             return nil
         }
 
+        if isRootOrExtension, let profileData = context.profile?.rawData, !profileData.isEmpty {
+            let embeddedURL = bundleURL.appendingPathComponent("embedded.mobileprovision")
+            try profileData.write(to: embeddedURL, options: [.atomic])
+        }
+
         let execData = try Data(contentsOf: execURL, options: [.mappedIfSafe])
         if execData.count >= 8 && execData.prefix(8) == Data("!<arch>\n".utf8) {
             return nil
@@ -266,7 +266,7 @@ enum CodeSignerService {
     ) throws -> [NestedCodeSeal] {
         let fm = FileManager.default
         let childContainers = [
-            "Frameworks", "SharedFrameworks", "PlugIns", "PlugInKit", "XPCServices", "Helpers", "Watch"
+            "Frameworks", "SharedFrameworks", "PlugIns", "Extensions", "PlugInKit", "XPCServices", "Helpers", "Watch"
         ]
         var seals: [NestedCodeSeal] = []
         let frameworkContext = BundleSignContext(

@@ -205,6 +205,12 @@ struct LANQRCodeView: View {
 // MARK: - About
 
 struct KlyxAboutView: View {
+    @EnvironmentObject private var deps: DependencyContainer
+    @State private var releaseChannel: KlyxReleaseChannel = .stable
+    @State private var checkingRelease = false
+    @State private var updateReport: KlyxSelfUpdateReport?
+    @State private var updateError: String?
+
     private static func link(_ string: String) -> URL {
         guard let url = URL(string: string) else {
             preconditionFailure("Invalid URL literal: \(string)")
@@ -217,6 +223,113 @@ struct KlyxAboutView: View {
     private static let stableFeedURL = link(Klyx.sourceFeedURL)
     private static let nightlyFeedURL = link(Klyx.betaFeedURL)
     private static let licenseURL = link("https://github.com/raynmahbub/KlyxSign/blob/main/LICENSE")
+
+    private var updateSection: some View {
+        Section {
+            Picker("Release channel", selection: $releaseChannel) {
+                ForEach(KlyxReleaseChannel.allCases) { channel in
+                    Text(channel.title).tag(channel)
+                }
+            }
+
+            Button {
+                deps.feedback.selection()
+                Task { await checkRelease() }
+            } label: {
+                HStack(spacing: 8) {
+                    if checkingRelease { ProgressView().controlSize(.small) }
+                    Text(checkingRelease ? "Checking official feed…" : "Check for updates")
+                    Spacer()
+                    if !checkingRelease {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .disabled(checkingRelease)
+
+            if let updateReport {
+                if let release = updateReport.release {
+                    HStack {
+                        Text("Feed version")
+                        Spacer()
+                        StatusPill(
+                            title: updateReport.isCurrent ? "Up to date" : updateStatus(updateReport),
+                            systemImage: updateReport.isCurrent ? "checkmark.circle.fill" : "arrow.down.circle.fill",
+                            tint: updateReport.isCurrent ? .positive : .warning
+                        )
+                    }
+                    LabeledContent("Installed", value: updateReport.installedVersion)
+                    LabeledContent("Available", value: release.version)
+                    if let minimumOS = release.minimumOS {
+                        LabeledContent("Minimum iOS", value: "iOS \(minimumOS)+")
+                    }
+                    if let publishedAt = release.publishedAt {
+                        LabeledContent("Published", value: publishedAt.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    Link(destination: release.releaseURL) {
+                        Label("Open official GitHub release", systemImage: "arrow.up.right.square")
+                    }
+                    Link(destination: release.downloadURL) {
+                        Label("Download release IPA", systemImage: "square.and.arrow.down")
+                    }
+                    if let sha256 = release.sha256Hex {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Feed SHA-256")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text(sha256)
+                                .font(.caption2.monospaced())
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                } else {
+                    Label("No release is published on the \(releaseChannel.title) feed yet.",
+                          systemImage: "info.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Checked \(updateReport.checkedAt.formatted(date: .omitted, time: .shortened))")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
+            if let updateError {
+                Text(updateError)
+                    .font(.footnote)
+                    .foregroundStyle(SemanticColor.critical.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("KlyxSign updates")
+        } footer: {
+            Text("Checks KlyxSign’s official release feed. A feed checksum is publisher-provided metadata, not an independent signature. KlyxSign never replaces itself or installs an update in the background; use a sideload workflow you trust.")
+        }
+    }
+
+    private func updateStatus(_ report: KlyxSelfUpdateReport) -> String {
+        switch report.isNewer {
+        case .some(true): return "Update available"
+        case .some(false): return "Different build"
+        case .none: return "Comparison unavailable"
+        }
+    }
+
+    private func checkRelease() async {
+        checkingRelease = true
+        updateError = nil
+        defer { checkingRelease = false }
+        do {
+            updateReport = try await deps.selfUpdate.check(
+                channel: releaseChannel,
+                installedVersion: Klyx.version
+            )
+        } catch {
+            updateReport = nil
+            updateError = error.localizedDescription
+        }
+    }
 
     var body: some View {
         Form {
@@ -251,6 +364,8 @@ struct KlyxAboutView: View {
                     Label("LICENSE (AGPL-3.0)", systemImage: "doc.text")
                 }
             }
+
+            updateSection
 
             Section("Release feeds") {
                 Link(destination: Self.stableFeedURL) {

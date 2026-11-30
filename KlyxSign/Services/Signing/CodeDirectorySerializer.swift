@@ -30,22 +30,28 @@ extension CodeSignerService {
         derEntitlementsBlob: Data?
     ) -> Data {
         let zeroHash = Data(count: 32)
+        let xmlEnt = xmlEntitlementsBlob.flatMap { $0.isEmpty ? nil : $0 }
+        let derEnt = derEntitlementsBlob.flatMap { $0.isEmpty ? nil : $0 }
         let specialSlots: [Data] // Ordered from -nSpecialSlots up to -1
-        if let xmlEnt = xmlEntitlementsBlob, let derEnt = derEntitlementsBlob {
+        if xmlEnt != nil || derEnt != nil {
             specialSlots = [
-                Data(SHA256.hash(data: derEnt)),                                      // -7
+                derEnt.map { Data(SHA256.hash(data: $0)) } ?? zeroHash,             // -7
                 zeroHash,                                                             // -6
-                Data(SHA256.hash(data: xmlEnt)),                                      // -5
+                xmlEnt.map { Data(SHA256.hash(data: $0)) } ?? zeroHash,             // -5
                 zeroHash,                                                             // -4
-                codeResourcesData.map { Data(SHA256.hash(data: $0)) } ?? zeroHash,    // -3
+                codeResourcesData.flatMap { $0.isEmpty ? nil : $0 }
+                    .map { Data(SHA256.hash(data: $0)) } ?? zeroHash,               // -3
                 Data(SHA256.hash(data: requirementsBlob)),                            // -2
-                infoPlistData.map { Data(SHA256.hash(data: $0)) } ?? zeroHash         // -1
+                infoPlistData.flatMap { $0.isEmpty ? nil : $0 }
+                    .map { Data(SHA256.hash(data: $0)) } ?? zeroHash                  // -1
             ]
-        } else if codeResourcesData != nil || infoPlistData != nil {
+        } else if codeResourcesData?.isEmpty == false || infoPlistData?.isEmpty == false {
             specialSlots = [
-                codeResourcesData.map { Data(SHA256.hash(data: $0)) } ?? zeroHash,    // -3
+                codeResourcesData.flatMap { $0.isEmpty ? nil : $0 }
+                    .map { Data(SHA256.hash(data: $0)) } ?? zeroHash,                  // -3
                 Data(SHA256.hash(data: requirementsBlob)),                            // -2
-                infoPlistData.map { Data(SHA256.hash(data: $0)) } ?? zeroHash         // -1
+                infoPlistData.flatMap { $0.isEmpty ? nil : $0 }
+                    .map { Data(SHA256.hash(data: $0)) } ?? zeroHash                   // -1
             ]
         } else {
             specialSlots = [
@@ -110,6 +116,8 @@ extension CodeSignerService {
         derEntitlementsBlob: Data?,
         identity: KlyxSigningIdentity
     ) throws -> Data {
+        let xmlEntitlements = xmlEntitlementsBlob.flatMap { $0.isEmpty ? nil : $0 }
+        let derEntitlements = derEntitlementsBlob.flatMap { $0.isEmpty ? nil : $0 }
         let cmsBlob = try CMSBuilder.buildDetachedCMSBlobWrapper(
             codeDirectory: codeDirectory,
             leafCertificateDER: identity.certificateDER,
@@ -122,11 +130,11 @@ extension CodeSignerService {
             (0x0000_0000, codeDirectory),
             (0x0000_0002, requirementsBlob)
         ]
-        if let xmlEntitlementsBlob {
-            entries.append((0x0000_0005, xmlEntitlementsBlob))
+        if let xmlEntitlements {
+            entries.append((0x0000_0005, xmlEntitlements))
         }
-        if let derEntitlementsBlob {
-            entries.append((0x0000_0007, derEntitlementsBlob))
+        if let derEntitlements {
+            entries.append((0x0000_0007, derEntitlements))
         }
         entries.append((0x0001_0000, cmsBlob))
 

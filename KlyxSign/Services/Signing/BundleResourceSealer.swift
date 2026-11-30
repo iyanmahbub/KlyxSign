@@ -23,6 +23,7 @@ enum BundleResourceSealer {
         "Frameworks",
         "SharedFrameworks",
         "PlugIns",
+        "Extensions",
         "Plug-ins",
         "PlugInKit",
         "XPCServices",

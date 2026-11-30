@@ -63,7 +63,7 @@ KlyxSign is an original standalone iOS product for signing, installing and runni
 
 ### 🧭 Smart routing
 
-Import from **Files**, the **Share Sheet**, an HTTPS install URL, **LAN Upload**, or **Discover** and KlyxSign opens the same **IPA X-Ray, Preflight & OneView Pipeline** sheet. It shows archive metadata, Mach-O encryption, nested targets, entitlements, privacy signals, and profile compatibility before choosing guest registration or Home Screen delivery. Suggested one-tap working-copy pills are **Sign Without Watch App**, **Sign Without Extensions**, and **Strip App Groups**; the original IPA is never modified. A `remote-notification` background mode or bundled extension is a routing hint, not a compatibility guarantee. Registering a guest is not a successful launch.
+Import from **Files**, the **Share Sheet**, an HTTPS install URL, **LAN Upload**, or **Discover** and KlyxSign opens the same **IPA X-Ray, Preflight & OneView Pipeline** sheet. It shows archive metadata, Mach-O encryption, nested targets, entitlements, privacy signals, and profile compatibility before choosing guest registration or Home Screen delivery. Suggested one-tap working-copy pills are **Sign Without Watch App**, **Sign Without Extensions**, and **Strip App Groups**; the original IPA is never modified. The sheet also supports side-by-side bundle-ID clones, verified single-architecture copies (not decryption), and targeted failure guidance. A `remote-notification` background mode or bundled extension is a routing hint, not a compatibility guarantee. Registering a guest is not a successful launch.
 
 ### 🔏 Signing identities and profiles
 
@@ -83,6 +83,7 @@ Import from **Files**, the **Share Sheet**, an HTTPS install URL, **LAN Upload**
 
 ### 🤖 Automation & recovery
 
+- **Official release check** in About reads the stable or nightly feed and opens the GitHub release/IPA; KlyxSign never self-installs or replaces its running app
 - **Expiry checks** via an opportunistic `BGAppRefreshTask`; it does not renew credentials or reinstall apps
 - **Siri Shortcuts** — *Refresh Certificates*, *Check App Updates* — built on
   `AppIntents`

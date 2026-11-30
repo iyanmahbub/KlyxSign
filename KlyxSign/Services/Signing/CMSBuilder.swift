@@ -185,7 +185,13 @@ enum KlyxASN1 {
 
 enum CMSBuilder {
 
-    static func encodeXMLEntitlementsBlob(_ entitlements: [String: Any]) throws -> Data {
+    static func normalizedEntitlements(_ entitlements: [String: Any]?) -> [String: Any]? {
+        guard let entitlements, !entitlements.isEmpty else { return nil }
+        return entitlements
+    }
+
+    static func encodeXMLEntitlementsBlob(_ entitlements: [String: Any]) throws -> Data? {
+        guard !entitlements.isEmpty else { return nil }
         let xml = try PropertyListSerialization.data(
             fromPropertyList: entitlements,
             format: .xml,
@@ -194,7 +200,8 @@ enum CMSBuilder {
         return wrapCodeSignBlob(magic: 0xFADE_7171, payload: xml)
     }
 
-    static func encodeDEREntitlementsBlob(_ entitlements: [String: Any]) -> Data {
+    static func encodeDEREntitlementsBlob(_ entitlements: [String: Any]) -> Data? {
+        guard !entitlements.isEmpty else { return nil }
         let rootDict = encodeEntitlementDictionary(entitlements)
         let app16 = KlyxASN1.tlv(tag: 0x70, KlyxASN1.integer(1) + rootDict)
         return wrapCodeSignBlob(magic: 0xFADE_7172, payload: app16)

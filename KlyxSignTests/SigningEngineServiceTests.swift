@@ -48,6 +48,145 @@ final class SigningEngineServiceTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: artifact.url.path))
     }
 
+    private func makeExtension(in app: URL,
+                               container: String,
+                               name: String,
+                               bundleID: String,
+                               executableData: Data) throws -> URL {
+        let extensionBundle = app.appendingPathComponent("\(container)/\(name).appex", isDirectory: true)
+        try FileManager.default.createDirectory(at: extensionBundle, withIntermediateDirectories: true)
+        let info: [String: Any] = [
+            "CFBundleIdentifier": bundleID,
+            "CFBundleExecutable": name,
+            "CFBundlePackageType": "XPC!",
+            "CFBundleShortVersionString": "1.2",
+            "NSExtension": ["NSExtensionPointIdentifier": "com.apple.share-services"]
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try data.write(to: extensionBundle.appendingPathComponent("Info.plist"))
+        try executableData.write(to: extensionBundle.appendingPathComponent(name), options: .atomic)
+        return extensionBundle
+    }
+
+    func testWildcardProfileRewritesAndSignsNestedExtension() async throws {
+        let files = try fixture()
+        let rawProfile = try Data(contentsOf: files.appendingPathComponent("fixture.mobileprovision"))
+        var profilePlist = try XCTUnwrap(IdentityParser.profilePlist(rawProfile))
+        var entitlements = try XCTUnwrap(profilePlist["Entitlements"] as? [String: Any])
+        entitlements["application-identifier"] = "TESTTEAM.org.example.*"
+        profilePlist["Entitlements"] = entitlements
+        let wildcardProfile = try PropertyListSerialization.data(
+            fromPropertyList: profilePlist,
+            format: .xml,
+            options: 0
+        )
+
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent("nested-sign-\(UUID().uuidString)")
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+        let inputTree = work.appendingPathComponent("input-tree", isDirectory: true)
+        try ArchiveExtractor.extractZip(at: files.appendingPathComponent("input.ipa"), to: inputTree)
+        let sourceApp = try SmartInstallRouter.rootApp(in: inputTree)
+        let appExecutable = try Data(contentsOf: sourceApp.appendingPathComponent("Example"))
+        _ = try makeExtension(
+            in: sourceApp,
+            container: "PlugIns",
+            name: "Share",
+            bundleID: "com.vendor.share",
+            executableData: appExecutable
+        )
+        _ = try makeExtension(
+            in: sourceApp,
+            container: "Extensions",
+            name: "Widget",
+            bundleID: "com.vendor.widget",
+            executableData: appExecutable
+        )
+
+        let ipa = work.appendingPathComponent("nested.ipa")
+        try ArchiveExtractor.createZip(from: inputTree, to: ipa, compressionLevel: 1)
+        let (plan, reviewed) = try SmartInstallRouter.plan(for: ipa)
+        XCTAssertTrue(plan.hasExtensions)
+
+        let state = AppState.shared
+        let savedSettings = state.settings
+        let p12 = try Data(contentsOf: files.appendingPathComponent("fixture.p12"))
+        let certificate = try state.addCertificate(
+            p12: p12,
+            profile: wildcardProfile,
+            password: "test-only",
+            nickname: "Nested fixture"
+        )
+        defer {
+            if state.certificates.contains(where: { $0.id == certificate.id }) {
+                state.deleteCertificate(certificate)
+            }
+            state.settings = savedSettings
+        }
+        state.settings.selectedCertificate = certificate.id
+        state.settings.udid = "fixture-device"
+
+        let cloneBundleID = "org.example.fixture.clone"
+        let request = ArchiveSignRequest(
+            input: reviewed,
+            expectedBundleID: plan.bundleID,
+            certificateID: certificate.id,
+            customBundleID: cloneBundleID
+        )
+        let artifact = try await SigningEngineService().sign(request)
+        defer { try? fm.removeItem(at: artifact.url) }
+        XCTAssertEqual(artifact.metadata.bundleID, cloneBundleID)
+        let outputTree = work.appendingPathComponent("output-tree", isDirectory: true)
+        try ArchiveExtractor.extractZip(at: artifact.url, to: outputTree)
+        let outputApp = try SmartInstallRouter.rootApp(in: outputTree)
+        let rootInfo = try XCTUnwrap(CodeSignerService.loadPropertyListDict(
+            at: outputApp.appendingPathComponent("Info.plist")
+        ))
+        XCTAssertEqual(rootInfo["CFBundleIdentifier"] as? String, cloneBundleID)
+        let outputExtension = outputApp.appendingPathComponent("PlugIns/Share.appex", isDirectory: true)
+        let outputWidget = outputApp.appendingPathComponent("Extensions/Widget.appex", isDirectory: true)
+        for (bundle, expectedID) in [
+            (outputExtension, "org.example.fixture.clone.share"),
+            (outputWidget, "org.example.fixture.clone.widget")
+        ] {
+            let signedInfo = try XCTUnwrap(CodeSignerService.loadPropertyListDict(
+                at: bundle.appendingPathComponent("Info.plist")
+            ))
+            XCTAssertEqual(signedInfo["CFBundleIdentifier"] as? String, expectedID)
+            XCTAssertEqual(
+                try Data(contentsOf: bundle.appendingPathComponent("embedded.mobileprovision")),
+                wildcardProfile
+            )
+            XCTAssertTrue(fm.fileExists(atPath: bundle.appendingPathComponent("_CodeSignature/CodeResources").path))
+        }
+        let rootSeal = try XCTUnwrap(CodeSignerService.loadPropertyListDict(
+            at: outputApp.appendingPathComponent("_CodeSignature/CodeResources")
+        ))
+        let files2 = try XCTUnwrap(rootSeal["files2"] as? [String: Any])
+        XCTAssertNotNil(files2["PlugIns/Share.appex"])
+        XCTAssertNotNil(files2["Extensions/Widget.appex"])
+    }
+
+    func testSigningFailureDetailsPreserveRecoveryErrorsAndAddSourceContext() {
+        let recovery = SigningRecoveryError.unsupportedAppExtensions(["PlugIns/Share.appex"])
+        let preserved = SigningFailureDetails.wrapping(
+            recovery,
+            path: "/tmp/input.ipa",
+            bundleID: "org.example.app"
+        )
+        XCTAssertTrue(preserved is SigningRecoveryError)
+
+        let details = SigningFailureDetails.wrapping(
+            SayoError("Core/KlyxMachO returned code 4."),
+            path: "/tmp/Payload/Example.app/Example",
+            bundleID: "org.example.app"
+        )
+        XCTAssertTrue(details.localizedDescription.contains("Core/KlyxMachO returned code 4"))
+        XCTAssertTrue(details.localizedDescription.contains("/tmp/Payload/Example.app/Example"))
+        XCTAssertTrue(details.localizedDescription.contains("org.example.app"))
+    }
+
     func testRejectedImportAndDeletionCannotReplaceAnotherIdentity() throws {
         let state = AppState.shared
         let settings = state.settings
@@ -126,7 +265,11 @@ final class SigningEngineServiceTests: XCTestCase {
         let leaf = try Data(contentsOf: files.appendingPathComponent("leaf.der"))
         let target = ProfileTarget(bundleID: "org.example.fixture", udid: "fixture-device", needsPush: false)
         try target.validate(profile: profile, leaf: leaf, team: "TESTTEAM")
-        XCTAssertThrowsError(try target.validate(profile: profile, leaf: Data(), team: "TESTTEAM"))
+        XCTAssertThrowsError(try target.validate(profile: profile, leaf: Data(), team: "TESTTEAM")) { error in
+            XCTAssertTrue(error.localizedDescription.contains("certificate SHA-1 mismatch"))
+            XCTAssertTrue(error.localizedDescription.contains(IdentityParser.certificateSHA1Fingerprint(Data())))
+            XCTAssertTrue(error.localizedDescription.contains(IdentityParser.certificateSHA1Fingerprint(leaf)))
+        }
         XCTAssertThrowsError(try target.validate(profile: profile, leaf: leaf, team: "OTHER"))
         XCTAssertThrowsError(try target.validate(profile: profile, leaf: leaf, team: "TESTTEAM", now: .distantFuture))
         let push = ProfileTarget(bundleID: target.bundleID, udid: target.udid, needsPush: true)

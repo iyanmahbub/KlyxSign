@@ -34,8 +34,13 @@ final class SigningEngineService: SigningEnginePort, ObservableObject {
             state = .finished(output: artifact.url)
             return artifact
         } catch {
-            state = .failed(reason: error.localizedDescription)
-            throw error
+            let surfaced = SigningFailureDetails.wrapping(
+                error,
+                path: request.input.url.path,
+                bundleID: request.expectedBundleID
+            )
+            state = .failed(reason: surfaced.localizedDescription)
+            throw surfaced
         }
     }
 
@@ -46,22 +51,47 @@ final class SigningEngineService: SigningEnginePort, ObservableObject {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
 
-        let (prepared, input) = try await Task.detached(priority: .userInitiated) {
+        let (prepared, root, plan) = try await Task.detached(priority: .userInitiated) {
             let copy = try WorkingCopyStripper.prepareWorkingCopy(
                 from: request.input.url,
                 into: work,
                 overrides: request.overrides,
                 expectedSHA256: request.input.sha256
             )
-            return (copy, try RoutedArchive(extracted: copy.tree))
+            let (root, plan) = try RoutedArchive.inspectRoot(in: copy.tree)
+            return (copy, root, plan)
         }.value
         try Task.checkCancellation()
-        guard input.plan.bundleID == request.expectedBundleID else { throw SayoError("The IPA changed after inspection. Import it again.") }
+        guard plan.bundleID == request.expectedBundleID else { throw SayoError("The IPA changed after inspection. Import it again.") }
+        let declaredAppGroups = IPAPreflightService.declaredAppGroups(in: root)
         let context = try await profiles.resolve(
             request: request,
-            app: input.plan,
-            declaredAppGroups: input.declaredAppGroups
+            app: plan,
+            declaredAppGroups: declaredAppGroups
         )
+        try Task.checkCancellation()
+
+        let profileDocument = try IdentityParser.parseMobileProvision(context.profile)
+        let profileApplicationIdentifier = profileDocument.entitlements["application-identifier"] as? String ?? ""
+        let supportsWildcardNestedExtensions = profileApplicationIdentifier.hasSuffix(".*")
+            && !request.overrides.stripAppExtensions
+        let workingTree = prepared.tree
+        let targetRootBundleID = context.bundleID
+        let signingTeamID = context.identity.teamID
+        let input = try await Task.detached(priority: .userInitiated) {
+            if supportsWildcardNestedExtensions {
+                try WorkingCopyStripper.rewriteNestedBundleIdentifiers(
+                    in: root,
+                    rootBundleID: targetRootBundleID,
+                    teamID: signingTeamID,
+                    profileApplicationIdentifier: profileApplicationIdentifier
+                )
+            }
+            return try RoutedArchive(
+                extracted: workingTree,
+                allowNestedExtensions: supportsWildcardNestedExtensions
+            )
+        }.value
         try Task.checkCancellation()
         let notify: (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in
@@ -123,9 +153,19 @@ final class SigningEngineService: SigningEnginePort, ObservableObject {
             if targetContainer {
                 let infoData = try Data(contentsOf: input.app.appendingPathComponent("Info.plist"))
                 guard let info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
-                      let exeName = info["CFBundleExecutable"] as? String,
-                      klyx_macho_patch_file_to_dylib(input.app.appendingPathComponent(exeName).path) == KLYX_MACHO_OK else {
-                    throw SayoError("Cannot prepare the app to run inside KlyxSign.")
+                      let exeName = info["CFBundleExecutable"] as? String else {
+                    throw SayoError("Cannot read the target app executable metadata.")
+                }
+                let binaryURL = input.app.appendingPathComponent(exeName)
+                let status = klyx_macho_patch_file_to_dylib(binaryURL.path)
+                guard status == KLYX_MACHO_OK else {
+                    let reason = String(cString: klyx_macho_status_string(status))
+                    let bundleID = info["CFBundleIdentifier"] as? String ?? context.bundleID
+                    throw SigningFailureDetails(
+                        path: binaryURL.path,
+                        bundleID: bundleID,
+                        detail: "Core/KlyxMachO returned code \(status) (\(reason)) while preparing the target-container executable."
+                    )
                 }
             }
 
@@ -167,7 +207,10 @@ final class SigningEngineService: SigningEnginePort, ObservableObject {
             )
             let check = work.appendingPathComponent("check", isDirectory: true)
             try ArchiveExtractor.extractZip(at: staged, to: check)
-            return try RoutedArchive(extracted: check).checkOutput(
+            return try RoutedArchive(
+                extracted: check,
+                allowNestedExtensions: input.allowsNestedExtensions
+            ).checkOutput(
                 against: input,
                 id: context.bundleID,
                 profile: context.profile,
