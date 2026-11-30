@@ -819,6 +819,10 @@ public struct IPAPreflightReport: Hashable, Sendable {
     public var encryption: BinaryEncryptionSummary
     public var nestedTargets: NestedTargetsInventory
     public var certificateCompatibility: CertificateCompatibilityReport
+    /// Permissions declared by the bundle, derived from Info.plist usage strings,
+    /// UIBackgroundModes and (when present) the archived entitlements. Shown as the
+    /// Privacy Nutrition Label before signing.
+    public var privacy: PrivacyNutritionLabel
 
     public var isSignable: Bool { !encryption.isEncrypted }
 
@@ -857,7 +861,8 @@ public struct IPAPreflightReport: Hashable, Sendable {
                 architectures: [String],
                 encryption: BinaryEncryptionSummary,
                 nestedTargets: NestedTargetsInventory,
-                certificateCompatibility: CertificateCompatibilityReport) {
+                certificateCompatibility: CertificateCompatibilityReport,
+                privacy: PrivacyNutritionLabel = .empty) {
         self.displayName = displayName
         self.bundleID = bundleID
         self.version = version
@@ -867,6 +872,7 @@ public struct IPAPreflightReport: Hashable, Sendable {
         self.encryption = encryption
         self.nestedTargets = nestedTargets
         self.certificateCompatibility = certificateCompatibility
+        self.privacy = privacy
     }
 }
 
@@ -1506,32 +1512,11 @@ public extension DeviceTransportPort {
     }
 }
 
-/// Read/write appearance preferences. Persistence belongs to Services/Storage; the
-/// feature layer only sends typed user intent through this port.
-@MainActor
-public protocol AppearancePort: AnyObject {
-    var settings: AppearanceSettings { get }
-    var onChange: (() -> Void)? { get set }
-    func setTheme(_ theme: KlyxTheme)
-    func setAccent(_ accent: KlyxAccentPreset)
-    func setHapticsEnabled(_ enabled: Bool)
-}
-
 /// Tactile feedback abstraction so SwiftUI features do not import UIKit.
 @MainActor
 public protocol FeedbackPort: AnyObject {
     func selection()
     func impact()
-}
-
-/// Clipboard detector returns only approved IPA/install URLs, never arbitrary text.
-@MainActor
-public protocol ClipboardAutoDetectPort: AnyObject {
-    var candidate: ClipboardCandidate? { get }
-    var onChange: (() -> Void)? { get set }
-    func refreshFromClipboard()
-    func dismissCandidate()
-    func takeCandidate() -> ClipboardCandidate?
 }
 
 /// Reachability result for LocalDevVPN's RPPairing endpoint. This is a TCP probe,
@@ -1977,19 +1962,24 @@ public struct CatalogSourceHealth: Identifiable, Codable, Equatable, Hashable, S
     public var isEnabled: Bool
     public var lastCheckedAt: Date?
     public var status: CatalogSourceHealthStatus
+    /// True when the network refresh failed but the archived feed is being served:
+    /// the UI shows a "Saved Copy" badge instead of an error-only source.
+    public var isSavedCopy: Bool
 
     public init(id: String,
                 name: String,
                 url: String,
                 isEnabled: Bool,
                 lastCheckedAt: Date? = nil,
-                status: CatalogSourceHealthStatus) {
+                status: CatalogSourceHealthStatus,
+                isSavedCopy: Bool = false) {
         self.id = id
         self.name = name
         self.url = url
         self.isEnabled = isEnabled
         self.lastCheckedAt = lastCheckedAt
         self.status = status
+        self.isSavedCopy = isSavedCopy
     }
 }
 
@@ -2501,30 +2491,10 @@ public protocol DocumentPickerPort: AnyObject {
     func pick(_ kind: DocumentPickerKind, multiple: Bool, completion: @escaping ([URL]) -> Void)
 }
 
-/// Persisted default route preference. `smartRoute` keeps capability-based safety
-/// routing; explicit choices are honored by the router and still receive preflight
-/// warnings before the user confirms delivery.
-public enum InstallRoutePreference: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
-    case smartRoute
-    case homeScreen
-    case guestRuntime
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .smartRoute: return "Smart Route"
-        case .homeScreen: return "Home Screen"
-        case .guestRuntime: return "Guest Runtime"
-        }
-    }
-}
-
 /// Analyses an incoming IPA and produces a routing decision (`RouteDecision`).
 /// Implemented by `SmartInstallRoutingService`.
 @MainActor
 public protocol InstallRoutingPort: AnyObject {
-    var preference: InstallRoutePreference { get set }
     func evaluate(ipa: URL, requireTunnel: Bool) async throws -> RouteDecision
 }
 
@@ -2536,4 +2506,180 @@ public protocol SpringBoardInstallPort: AnyObject {
                  requireTunnel: Bool,
                  device: DeviceInstallPort?,
                  progress: @escaping (Int, String) -> Void) async throws -> String
+}
+
+// MARK: - Privacy Nutrition Label (pre-flight, derived from Info.plist + entitlements)
+
+/// One observed capability. `detail` carries the bundle's own usage-description
+/// string when there is one, or a fixed note about where the claim came from
+/// (entitlements / background modes) — never invented user data.
+public struct PrivacyNutritionEntry: Identifiable, Hashable, Sendable {
+    public var key: String
+    public var title: String
+    public var detail: String
+    public var systemImage: String
+    /// Where the declaration was found, e.g. "Info.plist", "Entitlements", "UIBackgroundModes".
+    public var source: String
+
+    public var id: String { key }
+
+    public init(key: String, title: String, detail: String, systemImage: String, source: String) {
+        self.key = key
+        self.title = title
+        self.detail = detail
+        self.systemImage = systemImage
+        self.source = source
+    }
+}
+
+/// Visual permission summary for the Inspector sheet. Built once during the
+/// pre-flight audit from the bundle's Info.plist, UIBackgroundModes and (when
+/// present) the archived entitlements; unknown capabilities are simply absent.
+public struct PrivacyNutritionLabel: Hashable, Sendable {
+    public var entries: [PrivacyNutritionEntry]
+    public var backgroundModes: [String]
+
+    public static let empty = PrivacyNutritionLabel(entries: [], backgroundModes: [])
+
+    public var isEmpty: Bool { entries.isEmpty && backgroundModes.isEmpty }
+
+    /// Distinct headline areas, de-duplicated for the compact pill row.
+    public var headlineTitles: [String] {
+        var seen = Set<String>()
+        var titles: [String] = []
+        for entry in entries where seen.insert(entry.title).inserted {
+            titles.append(entry.title)
+        }
+        return titles
+    }
+
+    public init(entries: [PrivacyNutritionEntry], backgroundModes: [String]) {
+        self.entries = entries
+        self.backgroundModes = backgroundModes
+    }
+}
+
+// MARK: - Clipboard auto-detect (banner offer)
+
+/// What the clipboard appears to hold. Drives the one-tap floating banner.
+public enum ClipboardOfferKind: String, CaseIterable, Codable, Hashable, Sendable {
+    /// An `.ipa` / `.tipa` download URL.
+    case ipaArchive
+    /// An `itms-services://` manifest link.
+    case itmsServices
+    /// An AltStore/KlyxSign repository JSON feed URL.
+    case repoSource
+    /// A `github:owner/repo` shorthand for a GitHub releases feed.
+    case githubShorthand
+
+    public var title: String {
+        switch self {
+        case .ipaArchive: return "IPA download"
+        case .itmsServices: return "iTunes install link"
+        case .repoSource: return "Repository source"
+        case .githubShorthand: return "GitHub source"
+        }
+    }
+
+    public var systemImage: String {
+        switch self {
+        case .ipaArchive: return "shippingbox"
+        case .itmsServices: return "arrow.down.app"
+        case .repoSource: return "link.badge.plus"
+        case .githubShorthand: return "chevron.left.forwardslash.chevron.right"
+        }
+    }
+}
+
+/// One actionable clipboard payload. Created by the clipboard adapter after a
+/// single privacy-respecting read; dismissed offers are remembered for the session.
+public struct ClipboardOffer: Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public var kind: ClipboardOfferKind
+    /// The trimmed payload: an absolute URL string, or the raw `github:owner/repo` shorthand.
+    public var payload: String
+    /// Short human description, e.g. "Delta-3.2.1.ipa" or "github.com/rileytestut/Delta".
+    public var detail: String
+
+    public init(id: UUID = UUID(), kind: ClipboardOfferKind, payload: String, detail: String) {
+        self.id = id
+        self.kind = kind
+        self.payload = payload
+        self.detail = detail
+    }
+}
+
+// MARK: - Appearance, signing rules, clipboard, source rules
+
+/// Appearance and experience preferences. Implemented by `AppearancePreferencesService`.
+@MainActor
+public protocol AppearancePort: AnyObject {
+    var preferences: KlyxAppearancePreferences { get }
+    var onChange: (() -> Void)? { get set }
+    func update(_ preferences: KlyxAppearancePreferences)
+    func resetToDefaults()
+}
+
+/// "How should an imported IPA be treated?" rules. Implemented by `SigningRulesService`.
+@MainActor
+public protocol SigningRulesPort: AnyObject {
+    var rules: KlyxSigningRules { get }
+    var onChange: (() -> Void)? { get set }
+    func update(_ rules: KlyxSigningRules)
+    func resetToDefaults()
+}
+
+/// Privacy-respecting clipboard inspection. Implemented by `ClipboardInsightService`.
+/// Reads the clipboard once per poll window and never persists its contents.
+@MainActor
+public protocol ClipboardPort: AnyObject {
+    /// The offer detected on the last poll, or nil when there is nothing actionable
+    /// or the user already dismissed this exact payload this session.
+    var currentOffer: ClipboardOffer? { get }
+    /// Re-reads the clipboard. Cheap; the adapter caches per pasteboard change counter.
+    func poll() async
+    /// Hides the offer for this payload for the rest of the session.
+    func dismissCurrentOffer()
+    var onChange: (() -> Void)? { get set }
+}
+
+/// Per-app update/pin rules for repository sources. Implemented by `SourceRulesService`.
+/// Skipped apps are hidden from update suggestions; pinned apps sort first in the catalog.
+@MainActor
+public protocol SourceRulesPort: AnyObject {
+    var onChange: (() -> Void)? { get set }
+    func skippedBundleIDs() -> Set<String>
+    func pinnedBundleIDs() -> Set<String>
+    func setSkipped(_ skipped: Bool, bundleID: String)
+    func setPinned(_ pinned: Bool, bundleID: String)
+    func resetAll()
+}
+
+/// Live view of the OneView signing pipeline, fed by the same funnel that drives
+/// the Live Activity. Implemented by `JobPipelineCenter` in App/ (it spans process
+/// lifetime and the install flow); Features read it through this port only.
+@MainActor
+public protocol PipelineProgressPort: AnyObject {
+    var isJobActive: Bool { get }
+    var job: KlyxJob? { get }
+    var progress: Double { get }
+    var subject: String { get }
+    var status: String { get }
+    /// True once an install job ended and iOS was asked to take over.
+    var handoffReady: Bool { get }
+    var lastRunFailed: Bool { get }
+    /// Bounded ring of ordered events (max 200) for the monospaced console.
+    var events: [PipelineEvent] { get }
+    /// Outcome of the last run, nil while idle or before the first run.
+    var outcome: PipelineRunOutcome? { get }
+    /// Installed by the install flow while it runs; cleared on reset.
+    var retryHandler: (() -> Void)? { get set }
+    func stageState(for stage: PipelineStage) -> PipelineStageState
+    func elapsedText(now: Date) -> String
+    /// Full plain-text transcript for ShareLink / diagnostics export.
+    func logTranscript() -> String
+    /// Empties the log console without touching run state.
+    func clearLog()
+    /// Clears the finished-run presentation state (keeps the log).
+    func reset()
 }

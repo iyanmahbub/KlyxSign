@@ -210,6 +210,11 @@ KLYX_FROM_PREPARE=1 python3 "$ROOT/Tools/klyx-presentation.py"
 #     idempotent; see the tool's docstring for the full list.
 python3 "$ROOT/Tools/klyx-engine-patches.py"
 
+# 6b. Remove the vendored settings surfaces the host's unified Settings owns
+#     (appearance options, Anisette panel, strip-default toggles). The host
+#     surfaces are the ones wired to the ports; the duplicates would drift.
+python3 "$ROOT/Tools/klyx-settings-dedup.py"
+
 # 6. Draw the app icon system from its geometry (deterministic, and verified by
 #    the script itself: full-bleed appearances, legibility gates in --strict).
 #

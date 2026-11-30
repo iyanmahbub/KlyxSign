@@ -10,13 +10,14 @@
 //  through the router, and opening a tab — then delegate anything else to AppState.
 //
 //  Recognized routes:
-//    klyxsign://install?url=<https url>&sha256=<digest>  HTTPS-only checked download then inspection
+//    klyxsign://install?url=<https url>&sha256=<digest>  optional checksum-verified download
 //    klyxsign://import-cert                 generic guided credential import
 //    klyxsign://install?path=<file path>    route a local IPA
 //    klyxsign://install?url=<https url>&tunnel=1
 //                                          confirm a paired install on the normal route sheet
 //    klyxsign://tab/<discover|containers|sources|settings>
-//    legacy `library` and `certificates` tab links map to Containers and Settings
+//                                          legacy aliases: library -> containers,
+//                                          certificates -> settings
 //    klyxsign://transfer                    start the local uploader
 //    klyxsign://source?url=<https url>      subscribe an AltStore-style source
 //                                          (the altdirect.app hand-off shape) and
@@ -60,16 +61,11 @@ enum KlyxDeepLink {
 
         switch host {
         case "tab":
-            let destination: KlyxTab?
-            switch component {
-            case "library": destination = .containers
-            case "certificates", "signing": destination = .settings
-            default: destination = KlyxTab.allCases.first {
-                $0.title.lowercased() == component || String(describing: $0).lowercased() == component
-            }
-            }
-            if let destination {
-                workspace.tab = destination
+            // Legacy aliases so older links land somewhere sensible.
+            let aliases: [String: KlyxTab] = ["library": .containers, "certificates": .settings]
+            if let tab = aliases[component]
+                ?? KlyxTab.allCases.first(where: { $0.title.lowercased() == component }) {
+                workspace.tab = tab
             } else {
                 workspace.routerError = "Unknown tab \"\(component)\" in the link."
             }
@@ -129,7 +125,7 @@ enum KlyxDeepLink {
                 return
             }
         }
-        // A link may request a route. It cannot consent to signing or installing.
+        // A link may request a route and provide a checksum. It cannot consent to signing or installing.
         Task {
             await downloadAndRoute(remoteURL,
                                    expectedSHA256: expectedSHA256,

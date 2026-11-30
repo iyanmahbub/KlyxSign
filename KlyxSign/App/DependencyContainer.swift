@@ -19,6 +19,7 @@ import Foundation
 import KlyxDesignSystem
 import KlyxShared
 import SwiftUI
+import UIKit
 
 @MainActor
 final class DependencyContainer: ObservableObject {
@@ -65,11 +66,6 @@ final class DependencyContainer: ObservableObject {
     /// Smart dual-path delivery (pairing tunnel with loopback OTA fallback).
     let appDelivery: AppDeliveryPort
 
-    /// Typed appearance preferences, native tactile feedback and safe clipboard detection.
-    let appearance: AppearancePort
-    let feedback: FeedbackPort
-    let clipboard: ClipboardAutoDetectPort
-
     /// Per-guest container sandbox `.klyxappbackup` export and restore.
     let guestContainers: GuestContainerPort
 
@@ -82,11 +78,23 @@ final class DependencyContainer: ObservableObject {
     /// the build if one ever names it.
     let safeMode: SafeModeGuard
 
-    /// Download/sign progress that the Live Activity and persistent mini-player mirror.
+    /// Appearance & experience preferences (themes, accents, tab bar, Game/Streamer mode).
+    let appearance: AppearancePort
+    /// Haptic feedback honors the user's appearance preference.
+    let feedback: FeedbackPort
+    /// Imported-IPA routing defaults and working-copy strip seeds.
+    let signingRules: SigningRulesPort
+    /// Clipboard auto-detect for IPA/itms-services/repo URLs (change-count gated).
+    let clipboard: ClipboardPort
+    /// Per-app skip/pin rules honored by the update check and the catalog.
+    let sourceRules: SourceRulesPort
+
+    /// OneView pipeline state, fed by the same funnel as the Live Activity.
+    let pipeline: PipelineProgressPort
+
+    /// Download/sign progress that the Live Activity mirrors.
     @Published private(set) var activeJob: KlyxJob?
     @Published private(set) var jobProgress: Double = 0
-    @Published private(set) var jobSubject = ""
-    @Published private(set) var jobStatus = ""
 
     private var didStart = false
 
@@ -121,7 +129,18 @@ final class DependencyContainer: ObservableObject {
          safeMode: SafeModeGuard? = nil,
          appearance: AppearancePort? = nil,
          feedback: FeedbackPort? = nil,
-         clipboard: ClipboardAutoDetectPort? = nil) {
+         signingRules: SigningRulesPort? = nil,
+         clipboard: ClipboardPort? = nil,
+         sourceRules: SourceRulesPort? = nil,
+         pipeline: PipelineProgressPort? = nil) {
+
+        let resolvedAppearance = appearance ?? AppearancePreferencesService()
+        self.appearance = resolvedAppearance
+        self.feedback = feedback ?? FeedbackService(appearance: resolvedAppearance)
+        self.signingRules = signingRules ?? SigningRulesService()
+        self.clipboard = clipboard ?? ClipboardInsightService()
+        self.sourceRules = sourceRules ?? SourceRulesService()
+        self.pipeline = pipeline ?? JobPipelineCenter.shared
 
         let guardService = safeMode ?? SafeModeGuard.shared
         self.safeMode = guardService
@@ -129,8 +148,7 @@ final class DependencyContainer: ObservableObject {
         let resolvedCrashGuard = tweakCrashGuard ?? TweakCrashGuardService.shared
         self.tweakCrashGuard = resolvedCrashGuard
 
-        let resolvedGuestContainers = guestContainers ?? GuestSandboxBackupService()
-        self.guestContainers = resolvedGuestContainers
+        self.guestContainers = guestContainers ?? GuestSandboxBackupService()
 
         let defaultOriginalsStore = KeptOriginalsStore()
         let resolvedOriginals = keptOriginals ?? defaultOriginalsStore
@@ -143,56 +161,42 @@ final class DependencyContainer: ObservableObject {
 
         let resolvedSigning = signing ?? SigningEngineService(keptOriginals: concreteOriginals)
         self.signing = resolvedSigning
-        let resolvedContainers = containers ?? ContainerRuntimeService(
-            safeMode: guardService,
-            crashGuard: resolvedCrashGuard,
-            keptOriginals: concreteOriginals
-        )
+        let resolvedContainers = containers ?? Self.makeContainers(safeMode: guardService,
+                                                               crashGuard: resolvedCrashGuard,
+                                                               originals: concreteOriginals)
         self.containers = resolvedContainers
         self.transport = transport ?? DeviceTransportService()
         self.vault = vault ?? EncryptedVaultService()
         let resolvedRepository = repository ?? RepositoryCatalogService()
         self.repository = resolvedRepository
 
-        let resolvedAppearance = appearance ?? AppearanceSettingsService()
-        self.appearance = resolvedAppearance
-        self.feedback = feedback ?? FeedbackService(appearance: resolvedAppearance)
-        self.clipboard = clipboard ?? ClipboardAutoDetectService()
+        let identity = Self.makeIdentityAdapters(certificates: certificates,
+                                            appleAccount: appleAccount,
+                                            credentialHandoff: credentialHandoff,
+                                            anisetteSource: anisetteSource,
+                                            trust: resolvedTrust)
+        self.certificates = identity.certificates
+        self.appleAccount = identity.appleAccount
+        self.credentialHandoff = identity.credentialHandoff
+        self.anisetteSource = identity.anisetteSource
 
-        let resolvedCertificates = certificates ?? CertificateService(trustPort: resolvedTrust)
-        self.certificates = resolvedCertificates
-
-        let resolvedAppleAccount = appleAccount ?? AppleAccountEnrollmentService()
-        self.appleAccount = resolvedAppleAccount
-        self.credentialHandoff = credentialHandoff ?? CredentialHandoffService()
-        AppState.shared.appleAccountPort = resolvedAppleAccount
-
-        self.library = library ?? LibraryService(
-            keptOriginals: concreteOriginals,
-            trustPort: resolvedTrust,
-            crashGuard: resolvedCrashGuard
-        )
+        self.library = library ?? Self.makeLibrary(keptOriginals: concreteOriginals,
+                                               trust: resolvedTrust,
+                                               crashGuard: resolvedCrashGuard)
         let resolvedDocumentPicker = documentPicker ?? DocumentPickerService()
         self.documentPicker = resolvedDocumentPicker
         self.screens = screens ?? ScreenFactory(documentPicker: resolvedDocumentPicker)
         self.lens = lens ?? ProfileLensService()
         let resolvedPreflight = ipaPreflight ?? IPAPreflightService()
         self.ipaPreflight = resolvedPreflight
-        self.installRouting = installRouting ?? SmartInstallRoutingService(preflight: resolvedPreflight)
+        self.installRouting = installRouting ?? Self.makeInstallRouting(preflight: resolvedPreflight, rules: self.signingRules)
         self.springBoardInstall = springBoardInstall ?? SpringBoardInstallService.shared
-
-        let resolvedAnisette = anisetteSource ?? AnisetteSourceService()
-        self.anisetteSource = resolvedAnisette
-        AppState.shared.anisetteSourcePort = resolvedAnisette
 
         let resolvedDevicePairing = devicePairing ?? DevicePairingService(
             address: { AppState.shared.settings.tunnelAddress }
         )
         self.devicePairing = resolvedDevicePairing
-        let resolvedDeviceInstall = deviceInstall ?? DeviceInstallService(
-            address: { AppState.shared.settings.tunnelAddress },
-            tunnelProbe: { address in await resolvedDevicePairing.probeTunnel(address: address) }
-        )
+        let resolvedDeviceInstall = deviceInstall ?? Self.makeDeviceInstall(pairing: resolvedDevicePairing)
         self.deviceInstall = resolvedDeviceInstall
         self.deliveryRecovery = deliveryRecovery ?? DeliveryRecoveryService.shared
 
@@ -224,14 +228,76 @@ final class DependencyContainer: ObservableObject {
             transport: self.transport,
             delivery: resolvedDelivery,
             repository: resolvedRepository,
-            guestContainers: resolvedGuestContainers,
-            crashGuard: resolvedCrashGuard
+            guestContainers: self.guestContainers,
+            crashGuard: resolvedCrashGuard,
+            appearance: self.appearance,
+            signingRules: self.signingRules,
+            clipboard: self.clipboard,
+            sourceRules: self.sourceRules
         )
-        resolvedAppearance.onChange = { [weak self] in self?.objectWillChange.send() }
-        self.clipboard.onChange = { [weak self] in self?.objectWillChange.send() }
-        if let certService = resolvedCertificates as? CertificateService {
+        if let certService = self.certificates as? CertificateService {
             certService.onChange = { [weak self] in self?.objectWillChange.send() }
         }
+    }
+
+    /// Guest-container runtime adapter. Split out of `init` to stay under the
+    /// function-body ceiling.
+    private static func makeContainers(safeMode: SafeModeGuard,
+                                       crashGuard: TweakCrashGuardPort,
+                                       originals: KeptOriginalsStore) -> ContainerRuntimePort {
+        ContainerRuntimeService(safeMode: safeMode,
+                                crashGuard: crashGuard,
+                                keptOriginals: originals)
+    }
+
+    /// Library adapter. Split out of `init` to stay under the function-body ceiling.
+    private static func makeLibrary(keptOriginals: KeptOriginalsStore,
+                                    trust: CertificateTrustPort,
+                                    crashGuard: TweakCrashGuardPort) -> LibraryPort {
+        LibraryService(keptOriginals: keptOriginals,
+                       trustPort: trust,
+                       crashGuard: crashGuard)
+    }
+
+    /// Install-routing adapter wired to the signing-rules port.
+    private static func makeInstallRouting(preflight: IPAPreflightPort,
+                                           rules: SigningRulesPort) -> InstallRoutingPort {
+        SmartInstallRoutingService(preflight: preflight,
+                                   rulesProvider: { rules.rules })
+    }
+
+    /// Device-install adapter over the pairing probe.
+    private static func makeDeviceInstall(pairing: DevicePairingPort) -> DeviceInstallPort {
+        DeviceInstallService(address: { AppState.shared.settings.tunnelAddress },
+                             tunnelProbe: { address in await pairing.probeTunnel(address: address) })
+    }
+
+    /// The four identity-facing adapters, bundled to keep `init` under the
+    /// function-body ceiling without exceeding the large-tuple limit.
+    private struct IdentityAdapters {
+        let certificates: CertificatePort
+        let appleAccount: AppleAccountPort
+        let credentialHandoff: CredentialHandoffPort
+        let anisetteSource: AnisetteSourcePort
+    }
+
+    /// Identity-facing adapters wired together (certificates, Apple Account,
+    /// Anisette). Split out of `init` to stay under the function-body ceiling.
+    private static func makeIdentityAdapters(certificates: CertificatePort?,
+                                             appleAccount: AppleAccountPort?,
+                                             credentialHandoff: CredentialHandoffPort?,
+                                             anisetteSource: AnisetteSourcePort?,
+                                             trust: CertificateTrustPort) -> IdentityAdapters {
+        let resolvedCertificates = certificates ?? CertificateService(trustPort: trust)
+        let resolvedAppleAccount = appleAccount ?? AppleAccountEnrollmentService()
+        let resolvedCredentialHandoff = credentialHandoff ?? CredentialHandoffService()
+        let resolvedAnisette = anisetteSource ?? AnisetteSourceService()
+        AppState.shared.appleAccountPort = resolvedAppleAccount
+        AppState.shared.anisetteSourcePort = resolvedAnisette
+        return IdentityAdapters(certificates: resolvedCertificates,
+                                appleAccount: resolvedAppleAccount,
+                                credentialHandoff: resolvedCredentialHandoff,
+                                anisetteSource: resolvedAnisette)
     }
 
     // swiftlint:disable:next function_parameter_count
@@ -245,7 +311,11 @@ final class DependencyContainer: ObservableObject {
         delivery: AppDeliveryPort,
         repository: RepositoryCatalogPort,
         guestContainers: GuestContainerPort,
-        crashGuard: TweakCrashGuardPort
+        crashGuard: TweakCrashGuardPort,
+        appearance: AppearancePort,
+        signingRules: SigningRulesPort,
+        clipboard: ClipboardPort,
+        sourceRules: SourceRulesPort
     ) {
         pairing.onSnapshotChange = { [weak self] _ in self?.objectWillChange.send() }
         trust.onChange = { [weak self] in self?.objectWillChange.send() }
@@ -256,6 +326,10 @@ final class DependencyContainer: ObservableObject {
         repository.onChange = { [weak self] in self?.objectWillChange.send() }
         guestContainers.onChange = { [weak self] in self?.objectWillChange.send() }
         crashGuard.onChange = { [weak self] in self?.objectWillChange.send() }
+        appearance.onChange = { [weak self] in self?.objectWillChange.send() }
+        signingRules.onChange = { [weak self] in self?.objectWillChange.send() }
+        clipboard.onChange = { [weak self] in self?.objectWillChange.send() }
+        sourceRules.onChange = { [weak self] in self?.objectWillChange.send() }
 
         if let engine = signing as? SigningEngineService {
             engine.onProgress = { [weak self] fraction in
@@ -297,16 +371,16 @@ final class DependencyContainer: ObservableObject {
         let clamped = max(0, min(1, progress))
         activeJob = job
         jobProgress = clamped
-        if !subject.isEmpty { jobSubject = subject }
-        jobStatus = status.isEmpty ? (job?.title ?? "") : status
+        JobPipelineCenter.shared.record(job: job, progress: clamped, subject: subject, status: status)
+        applyGameModeIdleTimer(active: job != nil)
 
         guard let job else {
-            if #available(iOS 16.2, *) {
+            if appearance.preferences.liveActivities, #available(iOS 16.2, *) {
                 LiveActivityCoordinator.shared.finish(status: status.isEmpty ? "Done" : status)
             }
             return
         }
-        if #available(iOS 16.2, *) {
+        if #available(iOS 16.2, *), appearance.preferences.liveActivities {
             let visibleStatus = status.isEmpty ? job.title : status
             if jobProgress <= 0 {
                 LiveActivityCoordinator.shared.begin(kind: Self.kind(for: job),
@@ -316,6 +390,16 @@ final class DependencyContainer: ObservableObject {
                 LiveActivityCoordinator.shared.publish(progress: clamped, status: visibleStatus)
             }
         }
+    }
+
+    /// Game Mode: while a job is in flight, hold the screen awake so the user can
+    /// watch an install without the phone dozing off; restore the default when idle.
+    private func applyGameModeIdleTimer(active: Bool) {
+        guard appearance.preferences.gameMode else {
+            if UIApplication.shared.isIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = false }
+            return
+        }
+        UIApplication.shared.isIdleTimerDisabled = active
     }
 
     private static func kind(for job: KlyxJob) -> KlyxJobKind {
@@ -339,7 +423,21 @@ final class DependencyContainer: ObservableObject {
 
     func runUpdateCheck() async -> UpdateReport {
         report(job: .download, progress: 0)
-        let report = await repository.checkForUpdates()
+        var report = await repository.checkForUpdates()
+        // Skipped apps never surface as updates; the rule is applied here so the
+        // Siri/Shortcuts path and the UI path agree.
+        let skipped = sourceRules.skippedBundleIDs()
+        if !skipped.isEmpty {
+            report.updates.removeAll { skipped.contains($0.bundleID) }
+        }
+        let pinned = sourceRules.pinnedBundleIDs()
+        if !pinned.isEmpty {
+            report.updates.sort { lhs, rhs in
+                let lp = pinned.contains(lhs.bundleID) ? 0 : 1
+                let rp = pinned.contains(rhs.bundleID) ? 0 : 1
+                return lp < rp
+            }
+        }
         self.report(job: nil, progress: 1)
         return report
     }

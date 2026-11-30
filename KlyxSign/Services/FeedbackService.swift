@@ -18,12 +18,12 @@ final class FeedbackService: FeedbackPort {
     }
 
     func selection() {
-        guard appearance.settings.hapticsEnabled else { return }
+        guard appearance.preferences.haptics else { return }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
     func impact() {
-        guard appearance.settings.hapticsEnabled else { return }
+        guard appearance.preferences.haptics else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 }

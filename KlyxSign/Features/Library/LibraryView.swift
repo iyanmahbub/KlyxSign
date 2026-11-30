@@ -25,38 +25,39 @@ struct SignedLibraryView: View {
     }
 
     var body: some View {
+        // No NavigationStack of its own: the parent navigation stack owns the bar.
         Group {
-            if signed.isEmpty {
-                emptyStateView
-            } else {
-                signedListView
+                if signed.isEmpty {
+                    emptyStateView
+                } else {
+                    signedListView
+                }
             }
-        }
-        .navigationTitle("Signed Apps")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                if !signed.isEmpty {
-                    Button {
-                        Task { await runBatchRefresh() }
-                    } label: {
-                        Label("Refresh All Expiring", systemImage: "arrow.clockwise.circle")
+            .navigationTitle("Library")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if !signed.isEmpty {
+                        Button {
+                            Task { await runBatchRefresh() }
+                        } label: {
+                            Label("Refresh All Expiring", systemImage: "arrow.clockwise.circle")
+                        }
+                        .disabled(deps.appRefresh.isRefreshing || expiringApps.isEmpty)
                     }
-                    .disabled(deps.appRefresh.isRefreshing || expiringApps.isEmpty)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        deps.screens.libraryScreen()
+                            .navigationTitle("Signer library")
+                    } label: {
+                        Label("Signer", systemImage: "signature")
+                    }
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    deps.screens.libraryScreen()
-                        .navigationTitle("Signer library")
-                } label: {
-                    Label("Signer", systemImage: "signature")
-                }
+            .task {
+                await deps.certificateTrust.refreshIfNeeded()
             }
-        }
-        .task {
-            await deps.certificateTrust.refreshIfNeeded()
-        }
         .sheet(item: $missingPrompt) { prompt in
             MissingOriginalPromptSheet(prompt: prompt) { pickedURL in
                 missingPrompt = nil

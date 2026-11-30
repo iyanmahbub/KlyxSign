@@ -12,14 +12,14 @@ public enum Klyx {
     public static let bundleID = "com.klyxsign.app"
     public static let displayName = "KlyxSign"
     public static let urlScheme = "klyxsign"
-    /// User-published portal and feed endpoints. Keep these exact for the distribution.
+    /// Canonical portal, source checkout, and license metadata.
     public static let websiteURL = "https://raynmahbub.github.io/KlyxSign/"
     public static let repositoryURL = "https://github.com/raynmahbub/KlyxSign"
-    public static let sourceFeedURL = "https://raynmahbub.github.io/KlyxSign/source.json"
-    public static let betaFeedURL = "https://raynmahbub.github.io/KlyxSign/nightly.json"
-    /// Canonical source checkout retained for attribution and direct source access.
     public static let sourceCodeURL = "https://github.com/raynmahbub/KlyxSign"
     public static let licenseName = "AGPL-3.0"
+    /// The project's own published source feed, independent of any bootstrapper.
+    public static let sourceFeedURL = "https://raynmahbub.github.io/KlyxSign/source.json"
+    public static let betaFeedURL = "https://raynmahbub.github.io/KlyxSign/nightly.json"
     public static var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }
@@ -83,8 +83,7 @@ public enum KlyxPaths {
         support.appendingPathComponent("StagedIPAs", isDirectory: true)
     }
 
-    /// Immutable downloads are isolated from one-shot imports so dismissal cleanup
-    /// cannot remove a content-addressed cache entry or misclassify a user's filename.
+    /// Immutable, content-addressed remote downloads, isolated from one-shot imports.
     public static var downloadedIPAs: URL {
         stagedIPAs.appendingPathComponent("Downloads", isDirectory: true)
     }
@@ -118,12 +117,37 @@ public enum KlyxPaths {
     }
 }
 
-/// Host-level four-tab selection. Guest and Home Screen apps share Containers;
-/// signing identities live in Settings, and Sources owns feed/LAN management.
-/// Deliberately separate from the engines' own tab models.
+/// Host-level tab selection. Deliberately separate from KlyxSignerUI's `AppState.tab`
+/// and LiveContainer's `SharedModel.selectedTab`: neither models the host's four tabs,
+/// so each vendored view is embedded without letting it drive the host's selection.
+///
+/// The 2026-11 overhaul collapsed Library and Certificates into the Containers and
+/// Settings tabs respectively (Home Screen apps live in Containers; certificate
+/// management lives in Settings ▸ Signing & Apple Account). Deep links keep working:
+/// `klyxsign://tab/library` and `klyxsign://tab/certificates` are accepted aliases
+/// resolved by `KlyxDeepLink`.
 public enum KlyxTab: Int, CaseIterable, Identifiable, Sendable {
     case discover, containers, sources, settings
     public var id: Int { rawValue }
+
+    /// Stable string identifier used for persistence (launch tab, tab order).
+    public var tabID: KlyxTabID {
+        switch self {
+        case .discover: return .discover
+        case .containers: return .containers
+        case .sources: return .sources
+        case .settings: return .settings
+        }
+    }
+
+    public init?(tabID: KlyxTabID) {
+        switch tabID {
+        case .discover: self = .discover
+        case .containers: self = .containers
+        case .sources: self = .sources
+        case .settings: self = .settings
+        }
+    }
 
     public var title: String {
         switch self {
@@ -138,7 +162,7 @@ public enum KlyxTab: Int, CaseIterable, Identifiable, Sendable {
         switch self {
         case .discover: return "globe"
         case .containers: return "shippingbox.fill"
-        case .sources: return "list.bullet.rectangle.portrait"
+        case .sources: return "antenna.radiowaves.left.and.right"
         case .settings: return "gearshape.fill"
         }
     }

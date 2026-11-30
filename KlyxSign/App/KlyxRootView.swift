@@ -11,7 +11,16 @@
 //  AppState / DataManager / LCAppSortManager, which is why those are injected here and
 //  nowhere else.
 //
+//  Global chrome layered by this file:
+//    * the themed background + accent tint from Appearance preferences,
+//    * a persistent signing mini-player above the tab bar (tappable, expands the
+//      OneView Pipeline sheet),
+//    * the clipboard auto-detect banner,
+//    * the `klyxsign://` deep links and the notifications features post
+//      (`.klyxCodeScanned`, `.klyxTabRequested`, `.klyxCredentialHandoffRequested`).
+//
 
+import Foundation
 import KlyxDesignSystem
 import KlyxShared
 import SwiftUI
@@ -81,7 +90,9 @@ final class KlyxWorkspace: ObservableObject {
                 )
                 decision = route
                 activeSheet = .install(route)
-                tab = route.mode == .container ? .containers : .discover
+                // Both routes surface in Containers: container guests in the Guest
+                // Runtime list, SpringBoard installs in the Home Screen list.
+                tab = .containers
             } catch {
                 dependencies.containers.discardStagedIPA(ipa)
                 routerError = error.localizedDescription
@@ -95,51 +106,34 @@ struct KlyxRootView: View {
     @EnvironmentObject private var workspace: KlyxWorkspace
     @Environment(\.scenePhase) private var scenePhase
 
+    @State private var appliedLaunchTab = false
+    @State private var presentingPipeline = false
+
+    private var appearance: KlyxAppearancePreferences { deps.appearance.preferences.validated() }
+
     var body: some View {
-        TabView(selection: $workspace.tab) {
-            DiscoverView()
-                .tabItem { Label(KlyxTab.discover.title, systemImage: KlyxTab.discover.systemImage) }
-                .tag(KlyxTab.discover)
-
-            ContainersView()
-                .tabItem { Label(KlyxTab.containers.title, systemImage: KlyxTab.containers.systemImage) }
-                .tag(KlyxTab.containers)
-
-            SourcesHubView()
-                .tabItem { Label(KlyxTab.sources.title, systemImage: KlyxTab.sources.systemImage) }
-                .tag(KlyxTab.sources)
-
-            SettingsTab()
-                .tabItem { Label(KlyxTab.settings.title, systemImage: KlyxTab.settings.systemImage) }
-                .tag(KlyxTab.settings)
+        ZStack {
+            KlyxThemeBackground(theme: appearance.theme)
+            tabBar
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 8) {
+                        if let offer = deps.clipboard.currentOffer {
+                            ClipboardBanner(offer: offer)
+                                .environmentObject(deps)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                        SigningMiniPlayer(onExpand: { presentingPipeline = true })
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 4)
+                    .animation(.easeInOut(duration: 0.25), value: deps.clipboard.currentOffer)
+                    .animation(.easeInOut(duration: 0.25), value: deps.pipeline.isJobActive)
+                    .animation(.easeInOut(duration: 0.25), value: deps.pipeline.handoffReady)
+                }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let candidate = deps.clipboard.candidate {
-                ClipboardCandidateBanner(
-                    candidate: candidate,
-                    onReview: { reviewClipboardCandidate(candidate) },
-                    onDismiss: { deps.clipboard.dismissCandidate() }
-                )
-                .padding(.horizontal, 8)
-                .padding(.top, 4)
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let job = deps.activeJob {
-                KlyxJobMiniPlayer(job: job,
-                                  subject: deps.jobSubject,
-                                  progress: deps.jobProgress,
-                                  status: deps.jobStatus)
-            }
-        }
-        .task {
-            deps.clipboard.refreshFromClipboard()
-        }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active {
-                deps.clipboard.refreshFromClipboard()
-            }
-        }
+        .tint(appearance.accent.color)
+        .preferredColorScheme(preferredScheme)
         .sheet(item: Binding(
             get: { workspace.activeSheet },
             set: { newValue in
@@ -157,7 +151,7 @@ struct KlyxRootView: View {
                         deps.report(job: .install, progress: 0, subject: decision.displayName)
                         do {
                             let guest = try await deps.containers.importGuest(from: input)
-                            deps.containers.discardStagedIPA(decision.input.url)
+                            cleanupStagedCopyIfEnabled(decision.input)
                             deps.report(job: nil, progress: 1, status: "Added to Containers")
                             return "\(guest.displayName) was added. Open it from Containers to test launch."
                         } catch {
@@ -188,7 +182,10 @@ struct KlyxRootView: View {
                                                 subject: decision.displayName, status: stage)
                                 }
                             }
-                            deps.containers.discardStagedIPA(decision.input.url)
+                            cleanupStagedCopyIfEnabled(decision.input)
+                            // iOS owns the install from here — publish the handoff so the
+                            // mini-player and the pipeline sheet confirm it.
+                            JobPipelineCenter.shared.markHandoffReady(subject: decision.displayName)
                             deps.report(job: nil, progress: 1, status: message)
                             return message
                         } catch {
@@ -202,6 +199,10 @@ struct KlyxRootView: View {
                 CredentialHandoffView().environmentObject(deps)
             }
         }
+        .sheet(isPresented: $presentingPipeline) {
+            OneViewPipelineSheet()
+                .environmentObject(deps)
+        }
         .alert("Could not complete this link",
                isPresented: Binding(get: { workspace.routerError != nil },
                                     set: { if !$0 { workspace.routerError = nil } })) {
@@ -213,160 +214,136 @@ struct KlyxRootView: View {
             guard let url = note.object as? URL else { return }
             workspace.evaluate(url, dependencies: deps)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .klyxCodeScanned)) { note in
+            guard let code = note.object as? String else { return }
+            routeScannedCode(code)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .klyxTabRequested)) { note in
+            guard let raw = note.object as? String,
+                  let id = KlyxTabID(rawValue: raw),
+                  let tab = KlyxTab(tabID: id) else { return }
+            workspace.tab = tab
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .klyxCredentialHandoffRequested)) { _ in
+            workspace.presentCredentialHandoff(dependencies: deps)
+        }
+        .onAppear {
+            if !appliedLaunchTab {
+                appliedLaunchTab = true
+                if let launch = KlyxTab(tabID: appearance.launchTab) {
+                    workspace.tab = launch
+                }
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                Task { await deps.clipboard.poll() }
+            }
+        }
     }
 
-    private func reviewClipboardCandidate(_ candidate: ClipboardCandidate) {
-        guard deps.clipboard.takeCandidate() != nil else { return }
-        if candidate.url.scheme?.caseInsensitiveCompare(Klyx.urlScheme) == .orderedSame {
-            KlyxDeepLink.handle(candidate.url,
-                                workspace: workspace,
-                                state: AppState.shared,
-                                deps: deps)
+    // MARK: - Tab bar
+
+    private var tabBar: some View {
+        TabView(selection: $workspace.tab) {
+            ForEach(appearance.tabOrder, id: \.self) { id in
+                tabScreen(for: id)
+                    .tabItem { tabItem(for: id) }
+                    .tag(tab(for: id))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tabScreen(for id: KlyxTabID) -> some View {
+        switch id {
+        case .discover: DiscoverView()
+        case .containers: ContainersView()
+        case .sources: SourcesTab()
+        case .settings: SettingsTab()
+        }
+    }
+
+    private func tabItem(for id: KlyxTabID) -> some View {
+        let tab = tab(for: id)
+        if appearance.iconOnlyTabBar {
+            return AnyView(Image(systemName: tab.systemImage))
+        }
+        return AnyView(Label(tab.title, systemImage: tab.systemImage))
+    }
+
+    private func tab(for id: KlyxTabID) -> KlyxTab {
+        KlyxTab(tabID: id) ?? .discover
+    }
+
+    private var preferredScheme: ColorScheme? {
+        switch appearance.theme.schemeHint {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    /// Post-install cleanup: when enabled in Settings → IPA & Signing Rules, the
+    /// staged copy is deleted once the app has been handed off to iOS. Failures are
+    /// non-fatal — the staged file is disk usage, not state.
+    private func cleanupStagedCopyIfEnabled(_ input: ReviewedIPA) {
+        guard deps.signingRules.rules.deleteStagedAfterInstall else { return }
+        let staged = input.url
+        // Only ever delete inside the app's own staging areas; never a user file.
+        let stagedRoot = KlyxPaths.stagedIPAs.standardizedFileURL.path + "/"
+        let workRoot = KlyxPaths.work.standardizedFileURL.path + "/"
+        let downloadRoot = KlyxPaths.downloadedIPAs.standardizedFileURL.path
+        let candidate = staged.standardizedFileURL.path
+        let isContentAddressedDownload = candidate == downloadRoot || candidate.hasPrefix(downloadRoot + "/")
+        guard !isContentAddressedDownload,
+              candidate.hasPrefix(stagedRoot) || candidate.hasPrefix(workRoot) else { return }
+        try? FileManager.default.removeItem(at: staged)
+    }
+
+    // MARK: - Code routing (QR / Direct URL)
+
+    private func routeScannedCode(_ raw: String) {
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else { return }
+
+        if let url = URL(string: code), url.scheme?.lowercased() == Klyx.urlScheme {
+            KlyxDeepLink.handle(url, workspace: workspace, state: AppState.shared, deps: deps)
             return
         }
 
-        Task {
-            deps.report(job: .download, progress: 0, subject: candidate.displayName, status: "Preparing download")
-            do {
-                let localURL = try await deps.transport.downloadIPA(from: candidate.url)
-                deps.report(job: nil, progress: 1, status: "Downloaded")
-                deps.feedback.impact()
-                workspace.evaluate(localURL, dependencies: deps)
-            } catch {
-                deps.report(job: nil, progress: 1, status: "Download failed")
-                workspace.routerError = error.localizedDescription
+        let lowered = code.lowercased()
+        if lowered.hasPrefix("github:") || lowered.hasSuffix(".json") || lowered.contains("source.json") {
+            // Route through the same https://-only policy as the add-source sheet —
+            // a raw clipboard string must not reach the network without normalize.
+            guard SourceURLPolicy.normalize(code) != nil else {
+                workspace.routerError = "That source address isn't allowed (https links and github:owner/repo only)."
+                return
             }
+            Task {
+                do {
+                    try await deps.repository.addSource(code)
+                    workspace.tab = .sources
+                } catch {
+                    workspace.routerError = error.localizedDescription
+                }
+            }
+            return
         }
+        if lowered.hasPrefix("https://") || lowered.hasPrefix("http://"),
+           lowered.hasSuffix(".ipa") || lowered.hasSuffix(".tipa") {
+            let encoded = code.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? code
+            if let url = URL(string: "klyxsign://install?url=\(encoded)") {
+                KlyxDeepLink.handle(url, workspace: workspace, state: AppState.shared, deps: deps)
+            }
+            return
+        }
+        workspace.routerError = "That code isn't an app link, install link, or source."
     }
 }
 
 extension Notification.Name {
-    /// Posted when a file has been copied into app-owned staging. The shell owns routing,
-    /// so a feature reports the copied URL but never performs pre-flight itself.
+    /// Posted when a file has been copied into the inbox. The shell owns routing, so the
+    /// Containers feature only reports that a file arrived.
     static let klyxIPAImported = Notification.Name("KlyxSign.ipaImported")
-}
-
-private struct ClipboardCandidateBanner: View {
-    let candidate: ClipboardCandidate
-    let onReview: () -> Void
-    let onDismiss: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            horizontalLayout
-            verticalLayout
-        }
-        .padding(10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.quaternary, lineWidth: 1))
-        .transition(.move(edge: .top).combined(with: .opacity))
-        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.86), value: candidate.id)
-        .accessibilityElement(children: .contain)
-    }
-
-    private var horizontalLayout: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "doc.badge.arrow.down")
-                .font(.title3)
-                .foregroundStyle(Color.accentColor)
-            message
-            Spacer(minLength: 4)
-            Button("Review", action: onReview)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-            Button("Dismiss", action: onDismiss)
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-        }
-    }
-
-    private var verticalLayout: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: "doc.badge.arrow.down")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                message
-            }
-            HStack {
-                Spacer(minLength: 0)
-                Button("Review link", action: onReview)
-                    .buttonStyle(.borderedProminent)
-                Button("Dismiss", action: onDismiss)
-                    .buttonStyle(.bordered)
-            }
-        }
-    }
-
-    private var message: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Install link detected")
-                .font(.subheadline.weight(.semibold))
-            Text(candidate.displayName)
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-private struct KlyxJobMiniPlayer: View {
-    let job: KlyxJob
-    let subject: String
-    let progress: Double
-    let status: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: iconName)
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(subject.isEmpty ? job.title : subject)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(status.isEmpty ? job.title : status)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 6)
-                Text("\(Int(max(0, min(1, progress)) * 100))%")
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("\(Int(max(0, min(1, progress)) * 100)) percent")
-            }
-            if progress > 0 {
-                ProgressView(value: max(0, min(1, progress)))
-                    .tint(Color.accentColor)
-            } else {
-                ProgressView()
-                    .tint(Color.accentColor)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider() }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(subject.isEmpty ? job.title : subject). \(status). \(Int(max(0, min(1, progress)) * 100)) percent.")
-    }
-
-    private var iconName: String {
-        switch job {
-        case .download: return "arrow.down.circle"
-        case .sign: return "signature"
-        case .install: return "arrow.down.app"
-        case .renewal: return "arrow.clockwise.circle"
-        case .pairing: return "iphone.and.arrow.forward"
-        }
-    }
 }

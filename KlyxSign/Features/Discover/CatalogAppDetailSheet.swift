@@ -6,7 +6,9 @@
 //  and App Detail sheet allowing the user to switch between subscribed sources or older
 //  versions (`CatalogAppOffering`) before downloading.
 //
-//  Strict boundary: imports `Foundation` and `SwiftUI` only.
+//  Strict boundary: imports `Foundation`, `SwiftUI` and the Klyx packages only.
+//  Update rules round-trip through callbacks supplied by the caller; this file
+//  never touches the container or a port directly.
 //
 
 import Foundation
@@ -51,6 +53,7 @@ struct SourceHealthBadgeChip: View {
 struct CatalogAppCardRow: View {
     let entry: CatalogAppEntry
     let isDownloading: Bool
+    var isPinned = false
     let onOpenDetail: () -> Void
     let onQuickGet: () -> Void
 
@@ -120,6 +123,9 @@ struct CatalogAppCardRow: View {
                             tint: .neutral
                         )
                     }
+                    if isPinned {
+                        StatusPill(title: "Pinned", systemImage: "pin.fill", tint: .positive)
+                    }
                     if entry.offerings.count > 1 {
                         Text("\(entry.offerings.count) versions")
                             .font(.caption2)
@@ -175,10 +181,30 @@ struct CatalogRemoteIcon: View {
 struct CatalogAppDetailSheet: View {
     let entry: CatalogAppEntry
     let downloadingOfferingID: String?
+    let onTogglePin: (Bool) -> Void
+    let onToggleSkip: (Bool) -> Void
     let onDownload: (CatalogAppOffering) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var selectedOfferingID: String = ""
+    @State private var pinnedState: Bool
+    @State private var skippedState: Bool
+
+    init(entry: CatalogAppEntry,
+         downloadingOfferingID: String?,
+         pinned: Bool = false,
+         skipped: Bool = false,
+         onTogglePin: @escaping (Bool) -> Void = { _ in },
+         onToggleSkip: @escaping (Bool) -> Void = { _ in },
+         onDownload: @escaping (CatalogAppOffering) -> Void) {
+        self.entry = entry
+        self.downloadingOfferingID = downloadingOfferingID
+        self.onTogglePin = onTogglePin
+        self.onToggleSkip = onToggleSkip
+        self.onDownload = onDownload
+        _pinnedState = State(initialValue: pinned)
+        _skippedState = State(initialValue: skipped)
+    }
 
     private var activeOffering: CatalogAppOffering? {
         entry.offerings.first { $0.id == selectedOfferingID } ?? entry.defaultOffering
@@ -197,6 +223,7 @@ struct CatalogAppDetailSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                updateRulesSection
             }
             .navigationTitle(entry.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -235,6 +262,29 @@ struct CatalogAppDetailSheet: View {
 
             LabeledContent("Category", value: entry.category.title)
             LabeledContent("Available Sources", value: entry.sourceNames.joined(separator: ", "))
+        }
+    }
+
+    private var updateRulesSection: some View {
+        Section {
+            Toggle("Pin this app", isOn: Binding(
+                get: { pinnedState },
+                set: { value in
+                    pinnedState = value
+                    onTogglePin(value)
+                }
+            ))
+            Toggle("Skip this app", isOn: Binding(
+                get: { skippedState },
+                set: { value in
+                    skippedState = value
+                    onToggleSkip(value)
+                }
+            ))
+        } header: {
+            Text("Update rules")
+        } footer: {
+            Text("Skipped apps are hidden from Discover and never surface as update suggestions. Pinned apps sort first.")
         }
     }
 

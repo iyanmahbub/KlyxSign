@@ -11,9 +11,6 @@
 import KlyxDesignSystem
 import KlyxShared
 import SwiftUI
-#if canImport(AppIntentsUI)
-import AppIntentsUI
-#endif
 
 @MainActor
 final class ScreenFactory: ScreenFactoryPort {
@@ -55,17 +52,8 @@ final class ScreenFactory: ScreenFactoryPort {
         AnyView(SandboxBackupFilePickerButton(picker: documentPicker, onPicked: onPicked))
     }
 
-    func vaultBackupFilePicker(onPicked: @escaping (URL) -> Void) -> AnyView {
-        AnyView(VaultBackupFilePickerButton(picker: documentPicker, onPicked: onPicked))
-    }
-
-    func shortcutsLink() -> AnyView {
-        #if canImport(AppIntentsUI)
-        if #available(iOS 16.0, *) {
-            return AnyView(ShortcutsLink())
-        }
-        #endif
-        return AnyView(Text("Shortcuts actions require iOS 16 or later.").font(.caption))
+    func qrScannerScreen(onScanned: @escaping (String) -> Void) -> AnyView {
+        AnyView(QRScannerView(onScanned: onScanned))
     }
 }
 
@@ -115,23 +103,5 @@ private struct SandboxBackupFilePickerButton: View {
         } label: {
             Label("Restore App Data", systemImage: "arrow.down.doc.fill")
         }
-    }
-}
-
-private struct VaultBackupFilePickerButton: View {
-    let picker: DocumentPickerPort
-    let onPicked: (URL) -> Void
-
-    var body: some View {
-        Button {
-            picker.pick(.vaultBackup, multiple: false) { urls in
-                if let picked = urls.first {
-                    onPicked(picked)
-                }
-            }
-        } label: {
-            Label("Choose .klyxbackup file", systemImage: "doc.badge.arrow.down")
-        }
-        .buttonStyle(.bordered)
     }
 }

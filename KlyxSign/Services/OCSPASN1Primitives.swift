@@ -70,7 +70,6 @@ extension OCSPDERCodec {
     /// carries RevokedInfo.revocationReason, SingleResponse.nextUpdate, and a
     /// responseExtensions nonce echo — the three RFC 6960 details the parser
     /// must handle.
-    // swiftlint:disable:next function_parameter_count
     nonisolated static func encodeBasicOCSPResponse(certID: OCSPCertID,
                                                     statusTag: UInt8,
                                                     revokedAt: Date? = nil,
