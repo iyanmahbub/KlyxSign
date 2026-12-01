@@ -1,19 +1,19 @@
-# Contributing to KlyxSign
+# Contributing to VexSign
 
-KlyxSign is a 100% first-party iOS codebase — SwiftUI over Foundation-only ports,
+VexSign is a 100% first-party iOS codebase — SwiftUI over Foundation-only ports,
 first-party Swift services, and first-party C11 / Objective-C cores under `Core/`.
 It is distributed under **AGPL-3.0** and designed and engineered by **Rayn Mahbub**
 ([@raynmahbub](https://github.com/raynmahbub)).
 
 ## Ground rules
 
-1. **Strict hexagonal boundaries.** `KlyxSign/Features/` and
-   `Packages/KlyxDesignSystem/Sources` depend exclusively on generic SDK UI
-   frameworks, `KlyxShared`, and `KlyxDesignSystem`. All disk, Keychain, network,
+1. **Strict hexagonal boundaries.** `VexSign/Features/` and
+   `Packages/VexDesignSystem/Sources` depend exclusively on generic SDK UI
+   frameworks, `VexShared`, and `VexDesignSystem`. All disk, Keychain, network,
    Mach-O, Lockdown/AFC, and guest-runtime operations live behind protocols in
-   `Packages/KlyxShared/Sources/KlyxShared/*Ports.swift`, with concrete adapters in
-   `KlyxSign/Services/`, `KlyxSign/Storage/`, and `Core/`.
-   `Tools/klyx-arch-check.py` enforces this on every push.
+   `Packages/VexShared/Sources/VexShared/*Ports.swift`, with concrete adapters in
+   `VexSign/Services/`, `VexSign/Storage/`, and `Core/`.
+   `Tools/vex-arch-check.py` enforces this on every push.
 2. **First-party only.** Do not add third-party code, copied assets, notice files,
    or binary blobs. `Tools/verify-provenance.py` rejects foreign project names,
    `NOTICE`, `THIRD_PARTY*`, `Engines/`, and the provenance ledgers a derived tree
@@ -52,7 +52,7 @@ It is distributed under **AGPL-3.0** and designed and engineered by **Rayn Mahbu
 ```
 feat(install): route IPAs without push or extensions to container mode
 fix(certs): mirror the active identity into the shared app-group suite
-build(project): wire Core/KlyxMachO and Core/KlyxDeviceLink targets
+build(project): wire Core/VexMachO and Core/VexDeviceLink targets
 ```
 
 Rules:
@@ -98,7 +98,7 @@ contract is in [`docs/release.md`](docs/release.md).
 Material decisions live in [`docs/adr/`](docs/adr/README.md) as immutable records.
 Write one when you:
 
-- add, remove, or re-scope a port in `Packages/KlyxShared`;
+- add, remove, or re-scope a port in `Packages/VexShared`;
 - add a Core module or change a target's sources;
 - change the deployment floor, entitlement set, or app-group identity;
 - choose a storage, crypto, or transport mechanism that will be hard to reverse;
@@ -112,17 +112,17 @@ change. Supersede an old record with a new one; never rewrite a merged record.
 ```bash
 brew install xcodegen swiftlint
 
-./Tools/klyx-prepare.sh    # stages KlyxSign/Resources/Assets.xcassets from Brand/
+./Tools/vex-prepare.sh    # stages VexSign/Resources/Assets.xcassets from Brand/
 xcodegen generate
-open KlyxSign.xcodeproj
+open VexSign.xcodeproj
 ```
 
-`Tools/klyx-prepare.sh` is idempotent. CI runs it twice and fails if the tree is dirty.
+`Tools/vex-prepare.sh` is idempotent. CI runs it twice and fails if the tree is dirty.
 
 ## Building
 
 ```bash
-xcodebuild -project KlyxSign.xcodeproj -scheme KlyxSign \
+xcodebuild -project VexSign.xcodeproj -scheme VexSign \
   -sdk iphoneos -configuration Release \
   CODE_SIGNING_ALLOWED=NO build
 ```
@@ -135,36 +135,36 @@ make verify   # architecture, provenance, signing, archive safety, device-link, 
 ```
 
 `make verify` requires a clean working tree. It runs
-`Tools/klyx-arch-check.py`, `Tools/verify-provenance.py`, `Tools/klyx-vault-vector.py`,
+`Tools/vex-arch-check.py`, `Tools/verify-provenance.py`, `Tools/vex-vault-vector.py`,
 `Tools/test-bootstrap.py`, `Tools/test-archive-safety.py`, `Tools/test-signing-core.py`,
 `Tools/test-idev-link.py`, and `Tools/render-icon.py --check`.
 
 ### Portable C11 cores
 
-`Core/KlyxMachO` and `Core/KlyxDeviceLink` build cleanly as strict C11 on any POSIX
+`Core/VexMachO` and `Core/VexDeviceLink` build cleanly as strict C11 on any POSIX
 host:
 
 ```bash
-cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -ICore/KlyxMachO \
-  Core/KlyxMachO/KlyxMachO.c Core/KlyxMachO/KlyxZip.c -lz -o /tmp/libklyxmacho.so
-cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -ICore/KlyxDeviceLink \
-  Core/KlyxDeviceLink/KlyxDeviceLink.c -o /tmp/libklyxdevicelink.so
+cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -ICore/VexMachO \
+  Core/VexMachO/VexMachO.c Core/VexMachO/VexZip.c -lz -o /tmp/libvexmacho.so
+cc -std=c11 -Wall -Wextra -Werror -shared -fPIC -ICore/VexDeviceLink \
+  Core/VexDeviceLink/VexDeviceLink.c -o /tmp/libvexdevicelink.so
 ```
 
 ## Architecture notes
 
 - **Four targets in `project.yml`:**
-  - `KlyxSubstrate.framework` (`Core/KlyxHook`) — ARM64 inline hooker, prologue
+  - `VexSubstrate.framework` (`Core/VexHook`) — ARM64 inline hooker, prologue
     relocator, GOT rebinder, and ObjC swizzler, embedded (never linked) for guest
     tweak execution.
-  - `KlyxSign.app` (`KlyxSign/`, `Core/KlyxDeviceLink`, `Core/KlyxMachO`,
-    `Core/KlyxGuestRuntime`, `Packages/KlyxShared`, `Packages/KlyxDesignSystem`).
-  - `KlyxSignLiveActivity.appex` (`Platform/`).
-  - `KlyxSignTests.xctest` (`KlyxSignTests/`).
+  - `VexSign.app` (`VexSign/`, `Core/VexDeviceLink`, `Core/VexMachO`,
+    `Core/VexGuestRuntime`, `Packages/VexShared`, `Packages/VexDesignSystem`).
+  - `VexSignLiveActivity.appex` (`Platform/`).
+  - `VexSignTests.xctest` (`VexSignTests/`).
 - **Deployment floor:** iOS `16.0` across all targets and Swift packages, enforced
-  by `Tools/klyx-arch-check.py`.
-- **Identity:** `com.klyxsign.app`, `group.com.klyxsign.app`,
-  `com.klyxsign.app.liveactivity`. Changing any of them is an ADR.
+  by `Tools/vex-arch-check.py`.
+- **Identity:** `com.vexsign.app`, `group.com.vexsign.app`,
+  `com.vexsign.app.liveactivity`. Changing any of them is an ADR.
 
 ## Reporting security issues
 

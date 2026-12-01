@@ -38,7 +38,7 @@ QUIET = "--quiet" in sys.argv
 
 # Top-level directories a reference may start with. Kept explicit so a bare word in
 # prose ("Resources are owned by...") is not mistaken for a path.
-TOPS = ("KlyxSign", "Core", "Packages", "Platform", "Config", "docs", "Tools", "KlyxSignTests")
+TOPS = ("VexSign", "Core", "Packages", "Platform", "Config", "docs", "Tools", "VexSignTests")
 
 TEXT_EXT = (".yml", ".yaml", ".py", ".sh", ".md", ".json", ".swift", ".js", ".html")
 
@@ -49,30 +49,30 @@ PATH_RE = re.compile(
 # machine without the toolchain. Listing them here is clearer than loosening the
 # pattern: an unexpected missing path is still an error.
 IGNORE_PREFIX = (
-    "KlyxSign/Generated",                    # xcodegen output
-    "KlyxSign/Resources/Assets.xcassets",    # staged by stage-assets.py
+    "VexSign/Generated",                    # xcodegen output
+    "VexSign/Resources/Assets.xcassets",    # staged by stage-assets.py
 )
 
 # Absences that are real but outside this gate's power to fix, each with the reason.
 # A path here is reported, never silently dropped, so the list cannot become a place
 # to hide a mistake. The one copied Pages helper is a runtime artefact.
 KNOWN_ABSENT = {
-    "docs/site/klyx-shell-bootstrap.sh":
-        "copied from Tools/klyx-shell-bootstrap.sh during Pages deploy",
+    "docs/site/vex-shell-bootstrap.sh":
+        "copied from Tools/vex-shell-bootstrap.sh during Pages deploy",
 }
 
 # Paths *inside* the app container at runtime. They look like tree paths and are the
-# reason a naive scan produces noise: `KlyxSign/Certificates` is where the built app
+# reason a naive scan produces noise: `VexSign/Certificates` is where the built app
 # writes, and a built product reads its own Info.plist. None of
 # them is a source location, so none belongs in this check.
 CONTAINER_NAMES = (
-    "KlyxSign/Config/",
-    "KlyxSign/Certificates",
-    "KlyxSign/state.json",
-    "KlyxSign/container-launch.plist",
-    "KlyxSign/container-last-error.txt",
-    "KlyxSign/KlyxSign",
-    "KlyxSign/1.0",
+    "VexSign/Config/",
+    "VexSign/Certificates",
+    "VexSign/state.json",
+    "VexSign/container-launch.plist",
+    "VexSign/container-last-error.txt",
+    "VexSign/VexSign",
+    "VexSign/1.0",
 )
 
 
@@ -146,8 +146,8 @@ def main():
 
     others = [(f, p) for f, p in missing if not lowered.get(p.lower())]
 
-    # Bundle-relative names (`KlyxSign/1.0`, `KlyxSign/Certificates`) are paths inside
-    # the app container at runtime, not in this tree. `KlyxSign/KlyxSign` and
+    # Bundle-relative names (`VexSign/1.0`, `VexSign/Certificates`) are paths inside
+    # the app container at runtime, not in this tree. `VexSign/VexSign` and
     # A built product path is the same shape: they describe a sandbox layout or a
     # built product, not a source location.
     def is_container_path(p):

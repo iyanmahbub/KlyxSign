@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-22
 - **Deciders:** Rayn Mahbub (@raynmahbub)
-- **Scope:** `KlyxSign/Services/EncryptedVaultService.swift`, `Tools/klyx-vault-vector.py`
+- **Scope:** `VexSign/Services/EncryptedVaultService.swift`, `Tools/vex-vault-vector.py`
 
 ## Context
 
@@ -15,7 +15,7 @@ appear on a device, months later.
 
 ## Decision
 
-`.klyxbackup` is a 46-byte authenticated header, a random salt and nonce,
+`.vexbackup` is a 46-byte authenticated header, a random salt and nonce,
 PBKDF2-HMAC-SHA256 (310,000 rounds) for key derivation, and AES-GCM for the body.
 
 - The reader bounds the input size and the KDF work **before** deriving a key, then
@@ -52,5 +52,5 @@ PBKDF2-HMAC-SHA256 (310,000 rounds) for key derivation, and AES-GCM for the body
 
 ## Enforcement
 
-`Tools/klyx-vault-vector.py` regenerates and verifies the vector; `VaultFormatTests`
+`Tools/vex-vault-vector.py` regenerates and verifies the vector; `VaultFormatTests`
 covers truncation, tampering, wrong passphrase, and schema drift.

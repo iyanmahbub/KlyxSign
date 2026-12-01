@@ -90,15 +90,15 @@ jobs:
 
       - name: Prepare & generate
         run: |
-          ./Tools/klyx-prepare.sh
+          ./Tools/vex-prepare.sh
           xcodegen generate
 
       - name: Build (unsigned, version from tag)
         run: |
           set -o pipefail
           xcodebuild \
-            -project KlyxSign.xcodeproj \
-            -scheme KlyxSign \
+            -project VexSign.xcodeproj \
+            -scheme VexSign \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -117,19 +117,19 @@ jobs:
       - name: Package IPA
         id: package
         run: |
-          APP="build/Build/Products/Release-iphoneos/KlyxSign.app"
-          [ -d "$APP" ] || { echo "::error::KlyxSign.app missing"; exit 1; }
-          NAME="KlyxSign.ipa"
+          APP="build/Build/Products/Release-iphoneos/VexSign.app"
+          [ -d "$APP" ] || { echo "::error::VexSign.app missing"; exit 1; }
+          NAME="VexSign.ipa"
           mkdir -p Payload
           cp -R "$APP" Payload/
-          rm -rf Payload/KlyxSign.app/_CodeSignature
-          rm -f  Payload/KlyxSign.app/embedded.mobileprovision
+          rm -rf Payload/VexSign.app/_CodeSignature
+          rm -f  Payload/VexSign.app/embedded.mobileprovision
           zip -qry "$NAME" Payload
           # Fail closed if packaging ever reintroduces an embedded profile or a code signature.
           VERIFY_DIR=$(mktemp -d)
           unzip -q "$NAME" -d "$VERIFY_DIR"
-          IPA_APP="$VERIFY_DIR/Payload/KlyxSign.app"
-          [ -d "$IPA_APP" ] || { echo "::error::IPA does not contain KlyxSign.app"; exit 1; }
+          IPA_APP="$VERIFY_DIR/Payload/VexSign.app"
+          [ -d "$IPA_APP" ] || { echo "::error::IPA does not contain VexSign.app"; exit 1; }
           [ ! -e "$IPA_APP/embedded.mobileprovision" ] || { echo "::error::release IPA must not contain an embedded profile"; exit 1; }
           [ ! -e "$IPA_APP/_CodeSignature" ] || { echo "::error::release IPA must be unsigned"; exit 1; }
           if /usr/bin/codesign --display --verbose=2 "$IPA_APP" >/dev/null 2>&1; then
@@ -138,8 +138,8 @@ jobs:
           fi
           rm -rf "$VERIFY_DIR"
           # The binary in Payload must be the arm64 executable whose link map passed.
-          xcrun lipo "$APP/KlyxSign" -verify_arch arm64
-          unzip -p "$NAME" Payload/KlyxSign.app/KlyxSign | cmp - "$APP/KlyxSign"
+          xcrun lipo "$APP/VexSign" -verify_arch arm64
+          unzip -p "$NAME" Payload/VexSign.app/VexSign | cmp - "$APP/VexSign"
           SHA=$(shasum -a 256 "$NAME" | cut -d' ' -f1)
           SIZE=$(stat -f%z "$NAME")
           echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
@@ -154,9 +154,9 @@ jobs:
       # instead of pointing at a path inside a compiled catalog.
       - name: Stage release artwork
         run: |
-          SRC="KlyxSign/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          SRC="VexSign/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
           [ -f "$SRC" ] || { echo "::error::app icon missing at $SRC"; exit 1; }
-          cp "$SRC" KlyxSign-icon.png
+          cp "$SRC" VexSign-icon.png
           # Read the PNG IHDR directly: width, height and colour type are the first
           # fields after the signature and chunk header. Deliberately dependency-free --
           # the macos runner has no Pillow, and `pip install` in a release job is a
@@ -164,7 +164,7 @@ jobs:
           python3 - <<'PY'
           import struct, sys
 
-          with open("KlyxSign-icon.png", "rb") as fh:
+          with open("VexSign-icon.png", "rb") as fh:
               data = fh.read(33)
 
           if data[:8] != b"\x89PNG\r\n\x1a\n":
@@ -179,7 +179,7 @@ jobs:
               sys.exit(f"::error::icon colour type {colour_type}; want 2 (RGB) or 6 (RGBA)")
           print(f"icon ok: {width}x{height}, bit depth {bit_depth}, colour type {colour_type}")
           PY
-          ls -lh KlyxSign-icon.png
+          ls -lh VexSign-icon.png
 
       # Generate metadata on the current default branch, not on the detached tag.
       # This preserves commits made since the tag and makes a concurrent push fail safely.
@@ -241,9 +241,9 @@ jobs:
 
           {
             if [ "${{ steps.version.outputs.is_prerelease }}" = "true" ]; then
-              echo "KlyxSign ${{ steps.version.outputs.version }} (Beta)"
+              echo "VexSign ${{ steps.version.outputs.version }} (Beta)"
             else
-              echo "KlyxSign ${{ steps.version.outputs.version }}"
+              echo "VexSign ${{ steps.version.outputs.version }}"
             fi
             echo ""
             echo "**SHA-256** \`${{ steps.package.outputs.sha256 }}\`"
@@ -299,7 +299,7 @@ jobs:
               with open(path) as f:
                   data = json.load(f)
           else:
-              data = {"name": "KlyxSign", "apps": []}
+              data = {"name": "VexSign", "apps": []}
 
           entry = {
               "version": version,
@@ -310,7 +310,7 @@ jobs:
               "size": size,
               "published": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "minOS": "16.0",
-              "bundleID": "com.klyxsign.app",
+              "bundleID": "com.vexsign.app",
           }
 
           versions = data.setdefault("versions", [])
@@ -319,8 +319,8 @@ jobs:
           versions.insert(0, entry)
           data["versions"] = versions[:25]
           data["latest"] = entry
-          data["name"] = "KlyxSign"
-          data["identifier"] = "com.klyxsign.app"
+          data["name"] = "VexSign"
+          data["identifier"] = "com.vexsign.app"
           data["minOS"] = "16.0"
 
           # Interoperable `apps[]` shape, maintained in lockstep with `versions`:
@@ -339,16 +339,16 @@ jobs:
           }
           apps = data.setdefault("apps", [])
           app = apps[0] if apps else {
-              "name": "KlyxSign",
-              "bundleIdentifier": "com.klyxsign.app",
+              "name": "VexSign",
+              "bundleIdentifier": "com.vexsign.app",
               "minOSVersion": "16.0",
               "versions": [],
           }
           app_versions = [v for v in app.get("versions", []) if v.get("version") != version]
           app_versions.insert(0, alt_entry)
           app["versions"] = app_versions[:25]
-          app["name"] = "KlyxSign"
-          app["bundleIdentifier"] = "com.klyxsign.app"
+          app["name"] = "VexSign"
+          app["bundleIdentifier"] = "com.vexsign.app"
           app["minOSVersion"] = "16.0"
           data["apps"] = [app]
 
@@ -443,7 +443,7 @@ jobs:
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: KlyxSign ${{ steps.version.outputs.version }}${{ steps.version.outputs.is_prerelease == 'true' && ' (Beta)' || '' }}
+          name: VexSign ${{ steps.version.outputs.version }}${{ steps.version.outputs.is_prerelease == 'true' && ' (Beta)' || '' }}
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: ${{ steps.version.outputs.is_prerelease }}
@@ -451,7 +451,7 @@ jobs:
           files: |
             ${{ steps.package.outputs.name }}
             ${{ steps.package.outputs.name }}.sha256
-            docs/site/klyxsign-logo.png
+            docs/site/vexsign-logo.png
             CHANGELOG.md
           fail_on_unmatched_files: true
 

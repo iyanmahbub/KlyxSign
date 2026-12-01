@@ -1,16 +1,16 @@
 /*
- * qr.js — KlyxSign first-party QR Code encoder.
+ * qr.js — VexSign first-party QR Code encoder.
  *
  * Implements ISO/IEC 18004 byte-mode encoding with Reed–Solomon error
  * correction at level M, versions 1–10 (up to 213 data codewords, which covers
  * every `itms-services://` handoff link the portal can build).
  *
- * Written for KlyxSign by Rayn Mahbub (@raynmahbub). No third-party code.
+ * Written for VexSign by Rayn Mahbub (@raynmahbub). No third-party code.
  *
  * Public API
  * ----------
- *   KlyxQR.matrix(text)        -> boolean[][] (no quiet zone), for tests
- *   KlyxQR.svg(text, opts)     -> SVG markup string
+ *   VexQR.matrix(text)        -> boolean[][] (no quiet zone), for tests
+ *   VexQR.svg(text, opts)     -> SVG markup string
  *
  * `opts.cellSize` pixels per module (default 4), `opts.margin` modules of quiet
  * zone (default 0 — the portal sizes the container instead).
@@ -425,5 +425,5 @@
 
   const api = { matrix, svg };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  global.KlyxQR = api;
+  global.VexQR = api;
 }(typeof globalThis !== 'undefined' ? globalThis : this));

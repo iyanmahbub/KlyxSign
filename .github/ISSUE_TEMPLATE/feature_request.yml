@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement to KlyxSign
+description: Suggest an improvement to VexSign
 labels: [enhancement]
 body:
   - type: textarea

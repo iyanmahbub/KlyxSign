@@ -16,7 +16,7 @@ missing feature.
 
 ## Decision
 
-KlyxSign contains **only** code written for KlyxSign. Concretely:
+VexSign contains **only** code written for VexSign. Concretely:
 
 - No foreign trees (`Engines/`), no `NOTICE`, no `THIRD_PARTY_NOTICES*`, and no
   copied JavaScript. The two provenance ledgers that a derived tree carries under
@@ -29,7 +29,7 @@ KlyxSign contains **only** code written for KlyxSign. Concretely:
   gate; those names may appear only on the files that implement the handoff.
 
 Interoperability is not credit: a protocol scheme is a contract with a client the
-user already installed, and KlyxSign's own `klyxsign://` route is always the primary
+user already installed, and VexSign's own `vexsign://` route is always the primary
 path.
 
 ## Consequences

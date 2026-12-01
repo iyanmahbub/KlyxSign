@@ -1,12 +1,12 @@
 # Security Policy
 
-KlyxSign signs code, handles signing identities, and runs a local transfer listener.
+VexSign signs code, handles signing identities, and runs a local transfer listener.
 Those are exactly the areas where a bug is a security bug, so this policy says what
 is in scope, how to report it privately, and what a reporter can expect.
 
 ## Supported versions
 
-KlyxSign is pre-1.0. Security fixes land on `main` and ship in the next tagged
+VexSign is pre-1.0. Security fixes land on `main` and ship in the next tagged
 release; only the newest release and `main` are supported.
 
 | Version | Supported |
@@ -20,7 +20,7 @@ release; only the newest release and `main` are supported.
 **Do not open a public issue for a security report.**
 
 - Preferred: GitHub's private advisory flow —
-  <https://github.com/raynmahbub/KlyxSign/security/advisories/new>
+  <https://github.com/raynmahbub/VexSign/security/advisories/new>
 - Alternatively, email the maintainer listed in `project.yml`'s repository metadata.
 
 Include, as far as you can:
@@ -45,12 +45,12 @@ Reporters are credited in the release notes unless they ask not to be.
 
 ## In scope
 
-- The signing pipeline: `Core/KlyxMachO`, `KlyxSign/Services/Signing/`.
+- The signing pipeline: `Core/VexMachO`, `VexSign/Services/Signing/`.
 - Identity handling: `.p12` import, Apple ID enrollment, Keychain storage,
   certificate mirroring, the encrypted vault.
-- The guest runtime: `Core/KlyxGuestRuntime`, `Core/KlyxHook`, `Services/GuestRuntime/`.
+- The guest runtime: `Core/VexGuestRuntime`, `Core/VexHook`, `Services/GuestRuntime/`.
 - Archive handling: ZIP/IPA parsing and extraction bounds.
-- Transport: `Core/KlyxDeviceLink`, the LAN upload listener, the loopback install
+- Transport: `Core/VexDeviceLink`, the LAN upload listener, the loopback install
   server, and the source/download URL policy.
 - Repository feeds, catalog parsing, and the GitHub Pages portal under `docs/site/`.
 - Supply chain: the build, the workflows, and any published artefact.
@@ -61,7 +61,7 @@ Reporters are credited in the release notes unless they ask not to be.
   built from a fork with different entitlements.
 - Anything that requires the user to disable a documented safety check.
 - Reports that a signature can be forged without a private key, or that iOS accepts
-  an unsigned build. That is the platform, not KlyxSign.
+  an unsigned build. That is the platform, not VexSign.
 - Denial of service through a deliberately malformed file that still fails closed
   with a bounded allocation.
 - Findings in third-party services the user configures (an anisette provider, a
@@ -77,9 +77,9 @@ These are enforced in CI, not just described:
 - Every archive read is bounded in entry count, entry size, and total extracted
   bytes, and is CRC-checked (`Tools/test-archive-safety.py`).
 - The vault format has a published, reproducible test vector
-  (`Tools/klyx-vault-vector.py`).
+  (`Tools/vex-vault-vector.py`).
 - The deployment floor and entitlement set are asserted by
-  `Tools/klyx-arch-check.py`, so a silent capability regression fails the build.
+  `Tools/vex-arch-check.py`, so a silent capability regression fails the build.
 
 ## Handling of signing material
 
@@ -90,5 +90,5 @@ are documented trade-offs with mitigations, not secrets.
 
 ## Acknowledgement
 
-KlyxSign is designed and engineered by Rayn Mahbub ([@raynmahbub](https://github.com/raynmahbub)).
+VexSign is designed and engineered by Rayn Mahbub ([@raynmahbub](https://github.com/raynmahbub)).
 Security reports are handled by the maintainer directly.

@@ -1,4 +1,4 @@
-# KlyxSign is a 100% first-party tree: no copied source, no copied assets.
+# VexSign is a 100% first-party tree: no copied source, no copied assets.
 # These attributes only keep generated and binary artefacts out of diffs.
 *.png binary
 *.gif binary

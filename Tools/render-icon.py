@@ -1,26 +1,16 @@
 #!/usr/bin/env python3
 """
-render-icon.py -- build the KlyxSign icon system from vector geometry.
+render-icon.py -- build the VexSign icon system from vector geometry.
 
-The brand is one mark -- an overlapping rounded-pill "K" -- rendered into the
-four iOS appearance modes. Everything is generated here from coordinates and
-colour, so no output can drift from another: run it once and the whole set is
-reproducible byte for byte.
+The brand is a rounded-pill "V" rendered into the four iOS appearance modes.
+Everything is generated here from coordinates and colour, so no output can
+drift from another: run it once and the whole set is reproducible byte for byte.
 
 THE MARK
 --------
-Three capsule strokes, drawn in a fixed stacking order:
-
-  1. the lower-right leg, tucked beneath the diagonal;
-  2. the vertical stem;
-  3. the upper-right diagonal, crossing cleanly over the stem.
-
-Depth comes from two restrained treatments, never plastic gloss:
-
-  * ambient occlusion -- where an upper bar overlaps a lower one, the lower
-    bar darkens softly right at the seam;
-  * a specular rim -- a thin, crisp light edge along the upper-left of every
-    stroke, the surface a Liquid Glass specular would catch.
+Two capsule strokes meet at a low central vertex to form a bold, balanced V.
+The joined geometry has a restrained contact shadow and a thin specular rim,
+not plastic gloss. The crisp edge is the surface a Liquid Glass highlight catches.
 
 Canvas is full bleed with generous optical margins: no squircle, no rounded
 corners, no frame, no watermark is ever baked in. iOS and Icon Composer apply
@@ -38,12 +28,12 @@ THE APPEARANCES
 
 OUTPUTS
 -------
-  KlyxSign/Resources/Brand/AppIcon.png        Light, opaque
-  KlyxSign/Resources/Brand/AppIconDark.png    Dark, opaque
-  KlyxSign/Resources/Brand/AppIconTinted.png  Tinted, opaque
-  KlyxSign/Resources/Brand/AppIconClear.png   Clear, RGBA
-  KlyxSign/Resources/Brand/Brandmark.png      transparent emblem (Dark ink)
-  KlyxSign/Resources/Brand/Brand.png          master artwork (Light, large)
+  VexSign/Resources/Brand/AppIcon.png        Light, opaque
+  VexSign/Resources/Brand/AppIconDark.png    Dark, opaque
+  VexSign/Resources/Brand/AppIconTinted.png  Tinted, opaque
+  VexSign/Resources/Brand/AppIconClear.png   Clear, RGBA
+  VexSign/Resources/Brand/Brandmark.png      transparent emblem (Dark ink)
+  VexSign/Resources/Brand/Brand.png          master artwork (Light, large)
   docs/brand/*.svg                            vector masters, one per mode
   docs/site/assets/logo.png, favicon.png      site chrome, from the emblem
 
@@ -63,7 +53,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-BRAND_DIR = os.path.join(ROOT, "KlyxSign", "Resources", "Brand")
+BRAND_DIR = os.path.join(ROOT, "VexSign", "Resources", "Brand")
 DOC_BRAND = os.path.join(ROOT, "docs", "brand")
 SITE = os.path.join(ROOT, "docs", "site", "assets")
 
@@ -82,17 +72,12 @@ FAVICON_SIZE = 64
 # Glyph geometry, in the unit square scaled to SIZE.
 # ---------------------------------------------------------------------------
 
-STROKE_W = 146.5
+STROKE_W = 150.0
 
-# (x0, y0) -> (x1, y1) centre lines. The diagonal crosses over the stem and
-# the leg starts underneath the diagonal's tail; generous margins keep the
-# mark crisp at small home-screen sizes.
-STEM = ((359.4, 226.6), (359.4, 773.4))
-DIAG = ((781.2, 246.1), (332.0, 539.1))
-LEG = ((488.3, 511.7), (757.8, 761.7))
-
-# Draw order, back to front.
-STROKES = [("leg", LEG), ("stem", STEM), ("diag", DIAG)]
+# The two arms meet at a low central vertex, leaving broad optical margins.
+STEM = ((270.0, 270.0), (500.0, 730.0))
+DIAG = ((500.0, 730.0), (730.0, 270.0))
+STROKES = [("stem", STEM), ("diag", DIAG)]
 
 # ---------------------------------------------------------------------------
 # Palette. Each appearance carries a field (background), a mark fill (two
@@ -135,7 +120,7 @@ APPEARANCES = {
     },
 }
 
-GLYPH_BBOX = (234.4, 146.5, 878.9, 859.4)  # for gradient stops only
+GLYPH_BBOX = (195.0, 195.0, 805.0, 805.0)  # for gradient stops only
 
 
 # ---------------------------------------------------------------------------
@@ -193,9 +178,9 @@ def vertical_gradient(size, top, bottom, box=None):
 
 
 def seam_ao(size, masks, strength):
-    """Soft contact shadow where each upper bar crosses the lower ones."""
+    """Soft contact shadow at the joined vertex of the two arms."""
     ao = np.zeros((size, size), dtype=np.float32)
-    pairs = [("diag", "stem"), ("diag", "leg"), ("stem", "leg")]
+    pairs = [("diag", "stem")]
     radius = size * 0.018
     for upper, lower in pairs:
         soft = gaussian(masks[upper], radius)
@@ -276,7 +261,7 @@ def render(mode, size):
 
 
 def render_emblem(size):
-    """Transparent K emblem (Dark ink) with seam depth and rim."""
+    """Transparent V emblem (dark ink) with contact depth and a specular rim."""
     masks = glyph_masks(size)
     box = tuple(v / 1000.0 * size for v in GLYPH_BBOX)
     fill = vertical_gradient(size, *APPEARANCES["dark"]["mark"], box=box)
@@ -430,7 +415,7 @@ EMBLEM = os.path.join(BRAND_DIR, "Brandmark.png")
 MASTER_PATH = os.path.join(BRAND_DIR, "Brand.png")
 LOGO = os.path.join(SITE, "logo.png")
 FAVICON = os.path.join(SITE, "favicon.png")
-SITE_LOGO = os.path.join(ROOT, "docs", "site", "klyxsign-logo.png")
+SITE_LOGO = os.path.join(ROOT, "docs", "site", "vexsign-logo.png")
 SVG_NAMES = {"light": "icon-light.svg", "dark": "icon-dark.svg",
              "tinted": "icon-tinted.svg", "clear": "icon-clear.svg"}
 
@@ -494,9 +479,9 @@ def main():
     if os.path.exists(SITE_LOGO):
         logo = Image.open(SITE_LOGO)
         if logo.size != (512, 512) or logo.mode != "RGBA":
-            problems.append("docs/site/klyxsign-logo.png must be a 512x512 squircle-masked RGBA PNG")
+            problems.append("docs/site/vexsign-logo.png must be a 512x512 squircle-masked RGBA PNG")
         elif logo.getpixel((0, 0))[3] != 0:
-            problems.append("docs/site/klyxsign-logo.png must have transparent squircle corners")
+            problems.append("docs/site/vexsign-logo.png must have transparent squircle corners")
     for name in SVG_NAMES.values():
         if not os.path.exists(os.path.join(DOC_BRAND, name)):
             problems.append(f"docs/brand/{name} is missing")

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inspector — KlyxSign</title>
+<title>Inspector — VexStore</title>
 <meta name="description" content="Inspect an IPA, a .p12 or a provisioning profile entirely in your browser. Nothing is uploaded.">
 <meta name="theme-color" content="#0b0b0f">
 <link rel="icon" href="assets/favicon.png" type="image/png">
@@ -14,14 +14,14 @@
 <header class="site-header">
   <a class="brand" href="index.html">
     <img class="brand-mark" src="assets/favicon.png" width="30" height="30" alt="">
-    KlyxSign
+    VexStore
   </a>
   <nav class="site-nav" aria-label="Sections">
     <a href="index.html">Install</a>
     <a href="index.html#bootstrap">Source feed</a>
     <a href="inspector.html">Inspector</a>
     <a href="installer.html">OTA Generator</a>
-    <a href="https://github.com/raynmahbub/KlyxSign">GitHub</a>
+    <a href="https://github.com/raynmahbub/VexSign">GitHub</a>
   </nav>
 </header>
 
@@ -69,12 +69,12 @@
 <script>
 'use strict';
 
-const { $, el, formatBytes } = window.Klyx;
+const { $, el, formatBytes } = window.VexStore;
 
 /* ======================================================================
    Minimal plist parser.
 
-   Browsers have no plist parser, and KlyxSign ships no third-party code to
+   Browsers have no plist parser, and VexSign ships no third-party code to
    borrow one from. Both binary and XML plists occur here:
      * Info.plist inside an IPA  - usually binary
      * .mobileprovision          - CMS-wrapped XML plist
@@ -318,10 +318,10 @@ function guessEncrypted(machoBytes) {
 }
 
 async function inspectIPA(file, buffer) {
-  // `KlyxZip` (zip.js) takes the ArrayBuffer directly. It bounds entry count,
+  // `VexZip` (zip.js) takes the ArrayBuffer directly. It bounds entry count,
   // per-entry size and total extraction, and verifies each entry's CRC-32 as it
   // is read, so a corrupt or hostile archive fails loudly instead of silently.
-  const zip = window.KlyxZip.open(buffer);
+  const zip = window.VexZip.open(buffer);
 
   const entries = zip.names;
   const report = { sections: [], warnings: [], summary: [] };

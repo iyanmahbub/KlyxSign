@@ -32,14 +32,14 @@ jobs:
         run: |
           make verify
           brew install xcodegen
-          ./Tools/klyx-prepare.sh
+          ./Tools/vex-prepare.sh
           xcodegen generate
       - name: Build unsigned app
         run: |
           set -o pipefail
           xcodebuild \
-            -project KlyxSign.xcodeproj \
-            -scheme KlyxSign \
+            -project VexSign.xcodeproj \
+            -scheme VexSign \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -57,14 +57,14 @@ jobs:
         id: package
         run: |
           set -euo pipefail
-          APP="build/Build/Products/Release-iphoneos/KlyxSign.app"
+          APP="build/Build/Products/Release-iphoneos/VexSign.app"
           test -d "$APP"
           mkdir -p "$RUNNER_TEMP/nightly/Payload"
-          cp -R "$APP" "$RUNNER_TEMP/nightly/Payload/KlyxSign.app"
-          (cd "$RUNNER_TEMP/nightly" && zip -qry "$GITHUB_WORKSPACE/KlyxSign-nightly.ipa" Payload)
-          shasum -a 256 KlyxSign-nightly.ipa > KlyxSign-nightly.ipa.sha256
-          echo "sha256=$(cut -d' ' -f1 KlyxSign-nightly.ipa.sha256)" >> "$GITHUB_OUTPUT"
-          echo "size=$(stat -f%z KlyxSign-nightly.ipa)" >> "$GITHUB_OUTPUT"
+          cp -R "$APP" "$RUNNER_TEMP/nightly/Payload/VexSign.app"
+          (cd "$RUNNER_TEMP/nightly" && zip -qry "$GITHUB_WORKSPACE/VexSign-nightly.ipa" Payload)
+          shasum -a 256 VexSign-nightly.ipa > VexSign-nightly.ipa.sha256
+          echo "sha256=$(cut -d' ' -f1 VexSign-nightly.ipa.sha256)" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -f%z VexSign-nightly.ipa)" >> "$GITHUB_OUTPUT"
       - name: Update beta feed
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -82,19 +82,19 @@ jobs:
           tag = f"nightly-{os.environ['RUN_NUMBER']}"
           version = f"nightly.{now.strftime('%Y%m%d')}+{os.environ['RUN_SHA'][:7]}"
           owner, repo = os.environ['GITHUB_REPOSITORY'].split('/')
-          name = 'KlyxSign-nightly.ipa'
+          name = 'VexSign-nightly.ipa'
           url = f"https://github.com/{owner}/{repo}/releases/download/{tag}/{name}"
           published = now.strftime('%Y-%m-%dT%H:%M:%SZ')
           entry = {
               'version': version, 'tag': tag, 'url': url, 'downloadURL': url,
               'sha256': os.environ['SHA256'], 'size': int(os.environ['SIZE']),
-              'published': published, 'minOS': '16.0', 'bundleID': 'com.klyxsign.app'
+              'published': published, 'minOS': '16.0', 'bundleID': 'com.vexsign.app'
           }
           versions = [item for item in feed.get('versions', []) if item.get('tag') != tag]
           versions.insert(0, entry)
-          feed.update(name='KlyxSign Beta / Nightly', identifier='com.klyxsign.app',
+          feed.update(name='VexSign Beta / Nightly', identifier='com.vexsign.app',
                       minOS='16.0', latest=entry, versions=versions[:25])
-          app = (feed.get('apps') or [{'name': 'KlyxSign', 'bundleIdentifier': 'com.klyxsign.app',
+          app = (feed.get('apps') or [{'name': 'VexSign', 'bundleIdentifier': 'com.vexsign.app',
                                        'minOSVersion': '16.0', 'versions': []}])[0]
           alt = {'version': version, 'tag': tag, 'downloadURL': url,
                  'sha256': os.environ['SHA256'], 'size': int(os.environ['SIZE']),
@@ -121,9 +121,9 @@ jobs:
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: nightly-${{ github.run_number }}
-          name: KlyxSign Nightly ${{ github.run_number }} (Beta)
+          name: VexSign Nightly ${{ github.run_number }} (Beta)
           body: |
-            Automated unsigned KlyxSign prerelease build.
+            Automated unsigned VexSign prerelease build.
 
             **Source:** `${{ github.sha }}`  
             **SHA-256:** `${{ steps.package.outputs.sha256 }}`
@@ -133,7 +133,7 @@ jobs:
           prerelease: true
           make_latest: false
           files: |
-            KlyxSign-nightly.ipa
-            KlyxSign-nightly.ipa.sha256
-            docs/site/klyxsign-logo.png
+            VexSign-nightly.ipa
+            VexSign-nightly.ipa.sha256
+            docs/site/vexsign-logo.png
           fail_on_unmatched_files: true

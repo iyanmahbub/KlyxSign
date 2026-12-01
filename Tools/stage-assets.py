@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-stage-assets.py -- assemble KlyxSign's first-party asset catalog.
+stage-assets.py -- assemble VexSign's first-party asset catalog.
 
 Run before `xcodegen generate`. Idempotent: assets already present are left alone,
 so a second run copies nothing and exits 0.
 
-`KlyxSign/Resources/Brand/` holds the master artwork and four appearance
+`VexSign/Resources/Brand/` holds the master artwork and four appearance
 derivatives produced by `Tools/render-icon.py`:
 
   AppIcon.png          square, full bleed, opaque RGB
@@ -27,8 +27,8 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 APPLY = "--check" not in sys.argv
 
-CATALOG = "KlyxSign/Resources/Assets.xcassets"
-BRAND = "KlyxSign/Resources/Brand"
+CATALOG = "VexSign/Resources/Assets.xcassets"
+BRAND = "VexSign/Resources/Brand"
 SLOT = "%dx%d" % (2 ** 10, 2 ** 10)
 
 OWN = [

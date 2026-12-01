@@ -23,35 +23,35 @@
 
 ## Area
 
-- [ ] `app` — `KlyxSign/App`, composition, deep links, Safe Mode
-- [ ] `signing` — `Services/Signing/`, `Core/KlyxMachO`
+- [ ] `app` — `VexSign/App`, composition, deep links, Safe Mode
+- [ ] `signing` — `Services/Signing/`, `Core/VexMachO`
 - [ ] `certs` — identity import, Apple ID enrollment, certificate sync, vault
-- [ ] `containers` — guest runtime, `Core/KlyxGuestRuntime`, `Core/KlyxHook`
+- [ ] `containers` — guest runtime, `Core/VexGuestRuntime`, `Core/VexHook`
 - [ ] `discover` / `sources` — catalog, feeds, LAN upload
 - [ ] `settings` — settings surfaces, appearance
-- [ ] `transport` — `Core/KlyxDeviceLink`, pairing, install server
+- [ ] `transport` — `Core/VexDeviceLink`, pairing, install server
 - [ ] `core` — shared C11 / Objective-C modules
-- [ ] `design` — `Packages/KlyxDesignSystem`
+- [ ] `design` — `Packages/VexDesignSystem`
 - [ ] `docs` — documentation and the Pages portal
 - [ ] `ci` / `release` / `arch` / `tools` — automation and gates
 
 ## Checklist
 
 - [ ] `make verify` passes (architecture, provenance, signing, archive safety, device link, vault, icon)
-- [ ] `python3 Tools/klyx-arch-check.py` passes — no `Features/` import of services, Core, or `FileManager`
+- [ ] `python3 Tools/vex-arch-check.py` passes — no `Features/` import of services, Core, or `FileManager`
 - [ ] `python3 Tools/verify-provenance.py` passes — no foreign names, notices, or copied code
 - [ ] `xcodegen generate` succeeds and `xcodebuild ... build` succeeds for `-sdk iphoneos`
 - [ ] `swiftlint lint --strict` passes
-- [ ] `KlyxSignTests` passes, including `RepositoryConsistencyTests` and `RepositoryIntegrityTests`
+- [ ] `VexSignTests` passes, including `RepositoryConsistencyTests` and `RepositoryIntegrityTests`
 - [ ] No binaries committed (`.ipa`, `.dylib`, `.a`, `.xcframework`, `.p12`, `.mobileprovision`)
-- [ ] `Config/Info.plist` and `Config/KlyxSign.entitlements` are still valid plists
+- [ ] `Config/Info.plist` and `Config/VexSign.entitlements` are still valid plists
 - [ ] Commit messages (and this title) follow `type(scope): summary`
 
 ## Structural changes
 
 - [ ] Added or removed a source file that declares `@main`
-- [ ] Changed a port in `Packages/KlyxShared` (an ADR is required)
-- [ ] Changed `HEADER_SEARCH_PATHS`, `KlyxSign/Shared/KlyxSign-Bridging-Header.h`, or `OTHER_LDFLAGS`
+- [ ] Changed a port in `Packages/VexShared` (an ADR is required)
+- [ ] Changed `HEADER_SEARCH_PATHS`, `VexSign/Shared/VexSign-Bridging-Header.h`, or `OTHER_LDFLAGS`
 - [ ] Changed the app group, URL scheme, or `BGTaskSchedulerPermittedIdentifiers`
 - [ ] Changed the deployment floor or an entitlement (an ADR is required)
 

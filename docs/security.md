@@ -6,7 +6,7 @@ Imported identities have a UUID directory containing the P12 and associated prof
 
 ## Backups and pairing
 
-The `.klyxbackup` metadata format uses a 46-byte authenticated header, random salt/nonce, PBKDF2-HMAC-SHA256 (writer: 310,000 rounds), AES-GCM. The passphrase and derived key are not persisted by the vault; a lost passphrase is not recoverable. It contains source records, tweak names and certificate **metadata**, not P12s, passwords, Apple sessions, guest data or private keys. The reader bounds size/KDF work, checks schema and verifies authentication before attempting a restore. A source re-fetch may still fail; check the restore report.
+The `.vexbackup` metadata format uses a 46-byte authenticated header, random salt/nonce, PBKDF2-HMAC-SHA256 (writer: 310,000 rounds), AES-GCM. The passphrase and derived key are not persisted by the vault; a lost passphrase is not recoverable. It contains source records, tweak names and certificate **metadata**, not P12s, passwords, Apple sessions, guest data or private keys. The reader bounds size/KDF work, checks schema and verifies authentication before attempting a restore. A source re-fetch may still fail; check the restore report.
 
 The RPPairing record (`rp_pairing_file.plist`) is a **separate sensitive file** in app support. A record on disk does not establish trust/reachability of the connected device. Don't put records, raw device identifiers, profile bytes, key tags, sessions or certificate material in URLs, issue reports, backup metadata or transfer logs.
 

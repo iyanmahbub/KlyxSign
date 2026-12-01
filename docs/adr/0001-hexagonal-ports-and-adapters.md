@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-08-03
 - **Deciders:** Rayn Mahbub (@raynmahbub)
-- **Scope:** every layer under `KlyxSign/`, `Packages/`, and `Core/`
+- **Scope:** every layer under `VexSign/`, `Packages/`, and `Core/`
 
 ## Context
 
@@ -18,17 +18,17 @@ is not available for boundary enforcement in CI.
 
 Split every layer along one axis — **who is allowed to know about I/O**:
 
-- `Packages/KlyxShared` holds Foundation-only DTOs and the port protocols
+- `Packages/VexShared` holds Foundation-only DTOs and the port protocols
   (`SigningPorts`, `CatalogPorts`, `ContainerPorts`, `TransferPorts`,
   `SettingsPorts`). It may not import SwiftUI, Security, Network, or CryptoKit.
-- `Packages/KlyxDesignSystem` holds SwiftUI views, tokens, and
-  `ScreenFactoryPort`. It may import SwiftUI, Foundation, and `KlyxShared`.
-- `KlyxSign/Features/` is SwiftUI over ports only. Its import allowlist is
+- `Packages/VexDesignSystem` holds SwiftUI views, tokens, and
+  `ScreenFactoryPort`. It may import SwiftUI, Foundation, and `VexShared`.
+- `VexSign/Features/` is SwiftUI over ports only. Its import allowlist is
   `SwiftUI`, `Foundation`, `Combine`, `CoreGraphics`, `UniformTypeIdentifiers`,
   `AppIntents`, `WidgetKit`, and the two local packages.
-- `KlyxSign/Services/`, `KlyxSign/Storage/`, and `Core/` are the adapters. They are
+- `VexSign/Services/`, `VexSign/Storage/`, and `Core/` are the adapters. They are
   the only code that touches disk, Keychain, the network, or a C module.
-- `KlyxSign/App/DependencyContainer.swift` is the one composition root. Every port
+- `VexSign/App/DependencyContainer.swift` is the one composition root. Every port
   is implemented by exactly one adapter and injected once.
 
 Ports are cohesive by capability, not by screen: five port files, not thirty small
@@ -65,7 +65,7 @@ told about two dozen protocols.
 
 ## Enforcement
 
-`Tools/klyx-arch-check.py` (rules R1–R12): import allowlists, forbidden symbols,
+`Tools/vex-arch-check.py` (rules R1–R12): import allowlists, forbidden symbols,
 port-to-adapter resolution, one adapter per port, plist validity, and the
 deployment floor. The same assertions exist in
-`KlyxSignTests/RepositoryConsistencyTests.swift` so they also run beside the build.
+`VexSignTests/RepositoryConsistencyTests.swift` so they also run beside the build.

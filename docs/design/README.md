@@ -1,6 +1,6 @@
 # Design
 
-The KlyxSign icon system, its appearance modes, and the pipeline that keeps
+The VexSign icon system, its appearance modes, and the pipeline that keeps
 every surface on one mark.
 
 ## The mark
@@ -53,7 +53,7 @@ Two transparent assets support everything that is not an app icon:
 
 ```
 Tools/render-icon.py     geometry + palette -> every raster and SVG deliverable
-Tools/stage-assets.py    Brand/ -> KlyxSign/Resources/Assets.xcassets (build input)
+Tools/stage-assets.py    Brand/ -> VexSign/Resources/Assets.xcassets (build input)
 Tools/render-hero.py     App Store screenshots; hero art, not brand
 ```
 
@@ -75,7 +75,7 @@ actually lives). `make verify` runs the `--check` gate.
 
 ### Staging
 
-`Tools/stage-assets.py` copies `Brand/` into `KlyxSign/Resources/Assets.xcassets`
+`Tools/stage-assets.py` copies `Brand/` into `VexSign/Resources/Assets.xcassets`
 and writes the `Contents.json` for the icon set (default, Dark and Tinted
 slots) and the logo set. The brand folder is excluded from the app target
 (`project.yml`), so the catalog is always a staged copy and the source of

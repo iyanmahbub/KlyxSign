@@ -2,7 +2,7 @@
 
 `build-history.py` replays a flat snapshot as an ordered, reviewable history.
 
-The working tree of `docs/`, `KlyxSign/`, `Tools/`, the workflows and the decision
+The working tree of `docs/`, `VexSign/`, `Tools/`, the workflows and the decision
 records is the result of one large reference and identity cleanup. Shipping that as a
 single commit would leave the repository with no history: no commit to bisect, no
 change to blame, and nothing that explains why a module exists. This script rebuilds

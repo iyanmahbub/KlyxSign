@@ -1,8 +1,8 @@
 # Getting started
 
-KlyxSign is an iPhone host for signing IPAs and registering guests. It must first be installed through an authorized signing and delivery workflow. A compatible identity/profile and, for paired delivery, an appropriate phone and transport are separate prerequisites.
+VexSign is an iPhone host for signing IPAs and registering guests. It must first be installed through an authorized signing and delivery workflow. A compatible identity/profile and, for paired delivery, an appropriate phone and transport are separate prerequisites.
 
-If you only read one section, read [Why KlyxSign cannot install itself](signing-limits.md#why-klyxsign-cannot-install-itself).
+If you only read one section, read [Why VexSign cannot install itself](signing-limits.md#why-vexsign-cannot-install-itself).
 It is the question every new user asks, and the answer is architectural rather than a
 missing feature.
 
@@ -16,16 +16,16 @@ missing feature.
 | Device | iPhone. Not iPad-optimised, not tested there. |
 | Install access | A way to sideload an unsigned IPA once: any signing tool or a paid developer certificate, so the host itself can be provisioned. |
 
-KlyxSign is not on the App Store and cannot be. It signs and installs other apps,
+VexSign is not on the App Store and cannot be. It signs and installs other apps,
 which the App Store does not permit.
 
 ---
 
-## Step 1: get KlyxSign onto the device
+## Step 1: get VexSign onto the device
 
-Download the `.ipa` from [Releases](https://github.com/raynmahbub/KlyxSign/releases)
+Download the `.ipa` from [Releases](https://github.com/raynmahbub/VexSign/releases)
 and sign it once with a tool that can provision the host and its embedded extension.
-Any of the following works; KlyxSign does not depend on which one you pick:
+Any of the following works; VexSign does not depend on which one you pick:
 
 - a pairing-based installer that provisions from a computer,
 - an on-device signer that takes an IPA plus a certificate,
@@ -35,10 +35,10 @@ The IPA in Releases is **unsigned**. That is deliberate: a signed copy would be
 signed with someone's certificate, and it would stop working when that certificate
 expired.
 
-> **Expect the 7-day clock.** If you signed KlyxSign with a free Apple ID, iOS will
+> **Expect the 7-day clock.** If you signed VexSign with a free Apple ID, iOS will
 > refuse to launch it after 7 days. Re-sign it the same way you installed it. There is
 > no in-app fix for this — the expiry belongs to the profile you installed it with, not
-> to KlyxSign. See [Why KlyxSign cannot re-sign itself](signing-limits.md#why-klyxsign-cannot-re-sign-itself).
+> to VexSign. See [Why VexSign cannot re-sign itself](signing-limits.md#why-vexsign-cannot-re-sign-itself).
 
 ---
 
@@ -54,12 +54,12 @@ For profiles limited to listed devices, configure the intended device's UDID. Th
 
 Put an IPA on the device by any route:
 
-1. **AirDrop or Files** — share it to KlyxSign. It lands in the app's `Inbox/`.
-2. **Wi-Fi uploader** — the app advertises itself as `klyxsign` over Bonjour. From any
+1. **AirDrop or Files** — share it to VexSign. It lands in the app's `Inbox/`.
+2. **Wi-Fi uploader** — the app advertises itself as `vexsign` over Bonjour. From any
    browser on the same trusted network, open the **full upload URL** shown in Settings. The anonymous root does not display the form.
    See [the uploader notes](usage.md#wi-fi-upload).
 3. **Discover** — add a repository source and download into the embedded signer library.
-4. **A deep link** — `klyxsign://install?url=<https url>`. See
+4. **A deep link** — `vexsign://install?url=<https url>`. See
    [deep links](usage.md#deep-links).
 
 For the reviewed path use **Containers → +** or open the file from Files. Confirm the guest or signed Home Screen route. The embedded signer library is a separate flow. See [routing](signing-limits.md#how-routing-decides) and the [physical acceptance checks](device-validation.md).
@@ -74,7 +74,7 @@ engines can use. Import one, or use an Apple ID, then press Sync.
 **An app installs but will not open.** Check the Library entry's status — an expired
 certificate and a revoked one both look like "installs, then immediately closes". If
 the certificate is fine, the app may be encrypted with FairPlay; the inspector reports
-`cryptid` and KlyxSign refuses to pretend it can fix that.
+`cryptid` and VexSign refuses to pretend it can fix that.
 
 **An app installs but a guest app hangs on launch.** Safe Mode should catch the next
 launch and start the guest with tweaks bypassed, plus a banner offering to turn them
@@ -97,5 +97,5 @@ You will need macOS and Xcode — the engine sources are C, Objective-C and Swif
 
 ## Next
 
-- [Using KlyxSign](usage.md) — every tab, and what each one is for.
+- [Using VexSign](usage.md) — every tab, and what each one is for.
 - [Signing and routing limits](signing-limits.md) — why the boundaries are where they are.

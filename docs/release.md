@@ -1,11 +1,11 @@
 # Release standards
 
-How a KlyxSign release is versioned, produced, and published. The automation lives in
+How a VexSign release is versioned, produced, and published. The automation lives in
 `.github/workflows/release.yml`; this document is the contract it implements.
 
 ## Versioning
 
-KlyxSign follows [Semantic Versioning 2.0.0](https://semver.org) as
+VexSign follows [Semantic Versioning 2.0.0](https://semver.org) as
 `vMAJOR.MINOR.PATCH`, with `vX.Y.Z-rc.N` for a release candidate.
 
 | Change since the last tag | Bump |
@@ -26,8 +26,8 @@ KlyxSign follows [Semantic Versioning 2.0.0](https://semver.org) as
 
 | Artefact | Contents |
 |---|---|
-| `KlyxSign.ipa` | unsigned, universal host build with the Live Activity extension |
-| `KlyxSign.ipa.sha256` | the digest the feeds quote |
+| `VexSign.ipa` | unsigned, universal host build with the Live Activity extension |
+| `VexSign.ipa.sha256` | the digest the feeds quote |
 | `CHANGELOG.md` | generated from the commits in the release |
 | `docs/site/source.json` | Stable feed: newest release, up to 25 versions, plus `apps[]` |
 | `docs/site/nightly.json` | Beta feed, only for `-rc.N` tags |
@@ -62,7 +62,7 @@ portal labels it as beta.
 ## Deployment floor
 
 Every release publishes `minOS` equal to `project.yml`'s `deploymentTarget`
-(`16.0`). `Tools/klyx-arch-check.py` asserts that `source.json`, `app.js`, and the
+(`16.0`). `Tools/vex-arch-check.py` asserts that `source.json`, `app.js`, and the
 static strings in `index.html` all agree with `project.yml`, so raising the floor
 cannot silently leave a feed advertising an older one.
 

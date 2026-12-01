@@ -13,7 +13,7 @@ stuck in the top-left quarter at quarter size.)
 The four stages are the app's real routing states, and each card says only what
 the code actually decides:
 
-  1. Container mode   -- no push, no extensions -> runs inside KlyxSign
+  1. Container mode   -- no push, no extensions -> runs inside VexSign
   2. Free Apple ID    -- 7-day certificate -> renews at the 2-day threshold
   3. Paid .p12        -- what SigningEngineService can verify (checkCert)
   4. Live Activity    -- progress off-app, Lock Screen / Dynamic Island
@@ -161,7 +161,7 @@ def background(t):
 
 STAGES = [
     ("Container mode", "no push · no extensions", P["green"],
-     "Runs inside KlyxSign", "No install, no profile expiry"),
+     "Runs inside VexSign", "No install, no profile expiry"),
     ("Free Apple ID", "7-day certificate", P["amber"],
      "Renews before expiry", "Sweeps at 2 days left"),
     ("Paid .p12", "unlockable identity", P["rose"],
@@ -176,7 +176,7 @@ def stage_index(t: float) -> int:
 
 
 def draw_header(d: Scaled, idx: int):
-    d.text((40, 34), "KlyxSign", font=F_TITLE, fill=P["text"])
+    d.text((40, 34), "VexSign", font=F_TITLE, fill=P["text"])
     d.text((41, 66), "on-device iOS signer · guest sandbox",
            font=F_SUB, fill=P["text-dim"])
 
@@ -253,7 +253,7 @@ def draw_footer(d: Scaled, idx: int):
         r = 4 if active else 3
         d.ellipse([cx - r, dots_y - r, cx + r, dots_y + r], fill=colour + (255,))
 
-    label = "KlyxSign · AGPL-3.0"
+    label = "VexSign · AGPL-3.0"
     w = d.textlength(label, font=F_TINY)
     d.text((LOGICAL[0] - 40 - w, 386), label, font=F_TINY, fill=P["text-faint"])
 

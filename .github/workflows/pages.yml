@@ -6,7 +6,7 @@ on:
       - main
     paths:
       - "docs/site/**"
-      - "Tools/klyx-shell-bootstrap.sh"
+      - "Tools/vex-shell-bootstrap.sh"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -59,11 +59,11 @@ jobs:
         with:
           enablement: true
 
-      - name: Publish KlyxSign terminal helper
+      - name: Publish VexSign terminal helper
         run: |
-          test -x Tools/klyx-shell-bootstrap.sh
-          cp Tools/klyx-shell-bootstrap.sh docs/site/klyx-shell-bootstrap.sh
-          chmod 644 docs/site/klyx-shell-bootstrap.sh
+          test -x Tools/vex-shell-bootstrap.sh
+          cp Tools/vex-shell-bootstrap.sh docs/site/vex-shell-bootstrap.sh
+          chmod 644 docs/site/vex-shell-bootstrap.sh
 
       - name: Upload docs/site artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

@@ -1,7 +1,7 @@
 /*
- * zip.js — KlyxSign first-party, dependency-free ZIP reader for the browser.
+ * zip.js — VexSign first-party, dependency-free ZIP reader for the browser.
  *
- * Written for KlyxSign by Rayn Mahbub (@raynmahbub). No third-party code.
+ * Written for VexSign by Rayn Mahbub (@raynmahbub). No third-party code.
  *
  * Scope: enough of APPNOTE 6.3.10 to read an `.ipa` in the portal's inspector
  * without uploading it anywhere — stored and deflated entries, ZIP64 records,
@@ -9,7 +9,7 @@
  *
  * Public API
  * ----------
- *   const archive = KlyxZip.open(buffer);   // ArrayBuffer or Uint8Array
+ *   const archive = VexZip.open(buffer);   // ArrayBuffer or Uint8Array
  *   archive.names                            // string[] of entry paths
  *   archive.has('Payload/App.app/Info.plist')
  *   await archive.bytes(name)                // Uint8Array, verified
@@ -59,7 +59,7 @@
     if (input instanceof Uint8Array) return input;
     if (input instanceof ArrayBuffer) return new Uint8Array(input);
     if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
-    throw new TypeError('KlyxZip.open expects an ArrayBuffer or Uint8Array');
+    throw new TypeError('VexZip.open expects an ArrayBuffer or Uint8Array');
   }
 
   function readU16(view, offset) {
@@ -255,5 +255,5 @@
 
   const api = { open, crc32 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  global.KlyxZip = api;
+  global.VexZip = api;
 }(typeof globalThis !== 'undefined' ? globalThis : this));
