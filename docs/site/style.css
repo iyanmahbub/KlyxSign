@@ -1,5 +1,5 @@
 /* ==========================================================================
-   KlyxSign portal
+   VexSign portal
    No build step, no framework: a single stylesheet for all three pages.
    Dark-first with a light fallback, matching the app's rose accent.
    ========================================================================== */
@@ -125,23 +125,23 @@ h2 {
 
 h3 { font-size: 16px; margin: 24px 0 8px; }
 
-.klyx-hero-brand {
+.vex-hero-brand {
   display: flex;
   align-items: center;
   gap: 16px;
   margin: 28px 0 10px;
 }
 
-.klyx-hero-brand img {
+.vex-hero-brand img {
   flex: none;
   border-radius: 16px;
 }
 
-.klyx-hero-brand h1 { margin: 0; }
-.klyx-hero-brand .lede { margin: 8px 0 0; }
-.klyx-feed-callout { margin: 0 0 20px; font-size: 14px; }
-.klyx-feed-card { margin: 14px 0 22px; }
-.klyx-feed-card code { display: inline-block; overflow-wrap: anywhere; }
+.vex-hero-brand h1 { margin: 0; }
+.vex-hero-brand .lede { margin: 8px 0 0; }
+.vex-feed-callout { margin: 0 0 20px; font-size: 14px; }
+.vex-feed-card { margin: 14px 0 22px; }
+.vex-feed-card code { display: inline-block; overflow-wrap: anywhere; }
 
 p { margin: 0 0 14px; color: var(--text-dim); }
 
@@ -258,9 +258,9 @@ code, kbd {
 @media (max-width: 720px) {
   .install-grid { grid-template-columns: 1fr; }
   .install-grid .qr { justify-self: center; }
-  .klyx-hero-brand { align-items: flex-start; gap: 12px; }
-  .klyx-hero-brand img { width: 56px; height: 56px; }
-  .klyx-hero-brand .lede { font-size: 15px; }
+  .vex-hero-brand { align-items: flex-start; gap: 12px; }
+  .vex-hero-brand img { width: 56px; height: 56px; }
+  .vex-hero-brand .lede { font-size: 15px; }
 }
 
 .qr {

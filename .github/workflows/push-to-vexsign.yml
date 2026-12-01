@@ -1,0 +1,44 @@
+name: VexSign transfer preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify the VexSign tree (no remote writes)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install verification dependencies
+        run: python -m pip install --disable-pip-version-check pillow numpy cryptography
+
+      - name: Prepare generated assets
+        run: ./Tools/vex-prepare.sh
+
+      - name: Verify architecture and provenance
+        run: |
+          python3 Tools/vex-arch-check.py
+          python3 Tools/verify-provenance.py
+
+      - name: Verify signing, transport, vault, bootstrap, and artwork
+        run: |
+          python3 Tools/vex-vault-vector.py
+          python3 Tools/test-bootstrap.py
+          python3 Tools/test-idev-link.py
+          python3 Tools/render-icon.py --check --strict
+
+      # This workflow deliberately does not consume a push token or rewrite any
+      # remote branch. Publishing a rewritten history requires a reviewed,
+      # explicit destination repository and a separate owner-controlled action.

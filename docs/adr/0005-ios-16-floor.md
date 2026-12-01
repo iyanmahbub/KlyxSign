@@ -7,7 +7,7 @@
 
 ## Context
 
-KlyxSign targets devices that are typically already several OS generations behind,
+VexSign targets devices that are typically already several OS generations behind,
 because those are the devices people sideload onto. At the same time the UI is
 written against `NavigationStack`, `LabeledContent`, `ContentUnavailableView`, and
 `ShareLink`, which are iOS 16 types that cannot be `#available`-guarded as *uses* —
@@ -41,5 +41,5 @@ only the type itself is versioned, not the call site.
 
 ## Enforcement
 
-`Tools/klyx-arch-check.py` R8 (the floor agrees with the host code), R8b (every
+`Tools/vex-arch-check.py` R8 (the floor agrees with the host code), R8b (every
 published reference agrees with `project.yml`), and R11 (Live Activity wiring).

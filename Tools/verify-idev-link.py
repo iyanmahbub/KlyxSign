@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check live arm64 linker-map symbols for Core/KlyxDeviceLink."""
+"""Check live arm64 linker-map symbols for Core/VexDeviceLink."""
 import argparse
 import hashlib
 import json
@@ -7,14 +7,14 @@ from pathlib import Path
 import re
 
 SYMBOLS = {
-    '_klyx_device_cancel_new',
-    '_klyx_device_cancel_signal',
-    '_klyx_device_cancel_is_signalled',
-    '_klyx_device_cancel_free',
-    '_klyx_lockdown_encode_frame',
-    '_klyx_lockdown_peek_frame_length',
-    '_klyx_afc_encode_header',
-    '_klyx_afc_decode_header',
+    '_vex_device_cancel_new',
+    '_vex_device_cancel_signal',
+    '_vex_device_cancel_is_signalled',
+    '_vex_device_cancel_free',
+    '_vex_lockdown_encode_frame',
+    '_vex_lockdown_peek_frame_length',
+    '_vex_afc_encode_header',
+    '_vex_afc_decode_header',
 }
 
 
@@ -36,8 +36,8 @@ def verify(text):
                 owners[symbol[2]] = objects.get(symbol[1], '')
     for name in sorted(SYMBOLS):
         obj = owners.get(name, '')
-        if not re.search(r'(?:^|/)KlyxDeviceLink\.o$', obj):
-            raise ValueError(f'{name}: expected live KlyxDeviceLink.o definition, found {obj or "no definition"}')
+        if not re.search(r'(?:^|/)VexDeviceLink\.o$', obj):
+            raise ValueError(f'{name}: expected live VexDeviceLink.o definition, found {obj or "no definition"}')
     return {name: Path(owners[name]).name for name in sorted(SYMBOLS)}
 
 
@@ -60,14 +60,14 @@ if __name__ == '__main__':
     parser.add_argument('derived_data', type=Path)
     parser.add_argument('--receipt', type=Path, help='write the verified artifact and object-file identities')
     args = parser.parse_args()
-    binary = args.derived_data / 'Build/Products/Release-iphoneos/KlyxSign.app/KlyxSign'
+    binary = args.derived_data / 'Build/Products/Release-iphoneos/VexSign.app/VexSign'
     try:
         link_map = device_map(args.derived_data, binary)
         text = link_map.read_text(errors='replace')
         try:
             owners = verify(text)
         except ValueError:
-            samples = [line for line in text.splitlines() if 'KlyxDeviceLink' in line][:2]
+            samples = [line for line in text.splitlines() if 'VexDeviceLink' in line][:2]
             samples += [line for line in text.splitlines() if line and line.rsplit(None, 1)[-1] in SYMBOLS][:12]
             for line in samples:
                 print('::notice title=Link map sample::' + line[:600])

@@ -1,15 +1,15 @@
 {
-  "name": "KlyxSign",
-  "identifier": "com.klyxsign.app",
+  "name": "VexSign",
+  "identifier": "com.vexsign.app",
   "subtitle": "On-device iOS signer and guest sandbox",
   "minOS": "16.0",
-  "repository": "https://github.com/raynmahbub/KlyxSign",
+  "repository": "https://github.com/raynmahbub/VexSign",
   "latest": null,
   "versions": [],
   "apps": [
     {
-      "name": "KlyxSign",
-      "bundleIdentifier": "com.klyxsign.app",
+      "name": "VexSign",
+      "bundleIdentifier": "com.vexsign.app",
       "minOSVersion": "16.0",
       "versions": []
     }

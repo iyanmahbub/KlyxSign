@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem with KlyxSign
+description: Report a reproducible problem with VexSign
 labels: [bug]
 body:
   - type: textarea

@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Every material decision in KlyxSign is written down here, once, with the context
+Every material decision in VexSign is written down here, once, with the context
 that produced it. Records are **immutable**: a later decision supersedes an earlier
 one instead of editing it, so the sequence reads as the reasoning, not the outcome.
 

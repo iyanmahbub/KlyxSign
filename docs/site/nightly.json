@@ -1,43 +1,43 @@
 {
-  "name": "KlyxSign Beta / Nightly",
-  "identifier": "com.klyxsign.app",
-  "subtitle": "Pre-release builds of KlyxSign",
+  "name": "VexSign Beta / Nightly",
+  "identifier": "com.vexsign.app",
+  "subtitle": "Pre-release builds of VexSign",
   "minOS": "16.0",
-  "repository": "https://github.com/raynmahbub/KlyxSign",
+  "repository": "https://github.com/raynmahbub/VexSign",
   "latest": {
     "version": "nightly.20261130+ba5e8f2",
     "tag": "nightly-1",
-    "url": "https://github.com/raynmahbub/KlyxSign/releases/download/nightly-1/KlyxSign-nightly.ipa",
-    "downloadURL": "https://github.com/raynmahbub/KlyxSign/releases/download/nightly-1/KlyxSign-nightly.ipa",
+    "url": "https://github.com/raynmahbub/VexSign/releases/download/nightly-1/VexSign-nightly.ipa",
+    "downloadURL": "https://github.com/raynmahbub/VexSign/releases/download/nightly-1/VexSign-nightly.ipa",
     "sha256": "82f218ca8bd41d7910465e7ce84a876e0f8629463ba21a33564a7c122bfde363",
     "size": 3703180,
     "published": "2026-11-30T13:33:22Z",
     "minOS": "16.0",
-    "bundleID": "com.klyxsign.app"
+    "bundleID": "com.vexsign.app"
   },
   "versions": [
     {
       "version": "nightly.20261130+ba5e8f2",
       "tag": "nightly-1",
-      "url": "https://github.com/raynmahbub/KlyxSign/releases/download/nightly-1/KlyxSign-nightly.ipa",
-      "downloadURL": "https://github.com/raynmahbub/KlyxSign/releases/download/nightly-1/KlyxSign-nightly.ipa",
+      "url": "https://github.com/raynmahbub/VexSign/releases/download/nightly-1/VexSign-nightly.ipa",
+      "downloadURL": "https://github.com/raynmahbub/VexSign/releases/download/nightly-1/VexSign-nightly.ipa",
       "sha256": "82f218ca8bd41d7910465e7ce84a876e0f8629463ba21a33564a7c122bfde363",
       "size": 3703180,
       "published": "2026-11-30T13:33:22Z",
       "minOS": "16.0",
-      "bundleID": "com.klyxsign.app"
+      "bundleID": "com.vexsign.app"
     }
   ],
   "apps": [
     {
-      "name": "KlyxSign",
-      "bundleIdentifier": "com.klyxsign.app",
+      "name": "VexSign",
+      "bundleIdentifier": "com.vexsign.app",
       "minOSVersion": "16.0",
       "versions": [
         {
           "version": "nightly.20261130+ba5e8f2",
           "tag": "nightly-1",
-          "downloadURL": "https://github.com/raynmahbub/KlyxSign/releases/download/nightly-1/KlyxSign-nightly.ipa",
+          "downloadURL": "https://github.com/raynmahbub/VexSign/releases/download/nightly-1/VexSign-nightly.ipa",
           "sha256": "82f218ca8bd41d7910465e7ce84a876e0f8629463ba21a33564a7c122bfde363",
           "size": 3703180,
           "date": "2026-11-30T13:33:22Z",

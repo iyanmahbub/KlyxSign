@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Exercise the first-party Core/KlyxMachO C11 signing pipeline, including KlyxZip.
+"""Exercise the first-party Core/VexMachO C11 signing pipeline, including VexZip.
 
-Compiles `Core/KlyxMachO/{KlyxMachO.c,KlyxZip.c}` with `-std=c11 -Wall -Wextra -Werror`,
+Compiles `Core/VexMachO/{VexMachO.c,VexZip.c}` with `-std=c11 -Wall -Wextra -Werror`,
 unpacks the disposable ARM64 IPA fixture, seals nested `ExampleKit.framework` and root
 `Example.app` (`CodeResources` v1+v2, `CodeDirectory` v20400, CoreEntitlements DER v1,
 and detached RFC 5652 CMS `SignedData`), embeds `__LINKEDIT` signatures via
-`klyx_macho_prepare_slice_signature` / `klyx_macho_write_superblob`, repacks via
-`klyx_zip_create`, and verifies with `Tools/verify-signing-fixture.py`.
+`vex_macho_prepare_slice_signature` / `vex_macho_write_superblob`, repacks via
+`vex_zip_create`, and verifies with `Tools/verify-signing-fixture.py`.
 """
 import ctypes as c
 import hashlib
@@ -19,7 +19,7 @@ import sys
 import tempfile
 
 TOOLS = Path(__file__).resolve().parent
-MACHO_DIR = TOOLS.parent / 'Core' / 'KlyxMachO'
+MACHO_DIR = TOOLS.parent / 'Core' / 'VexMachO'
 
 
 def der_len(n: int) -> bytes:
@@ -295,31 +295,31 @@ def sign_single_macho(lib, binary: Path, identifier: str, team_id: str,
     prepared = c.POINTER(c.c_uint8)()
     code_limit = c.c_size_t()
     total_size = c.c_size_t()
-    rc = lib.klyx_harness_prepare_file(
+    rc = lib.vex_harness_prepare_file(
         os.fsencode(binary), sb_len, c.byref(prepared), c.byref(code_limit), c.byref(total_size)
     )
     if rc != 0:
-        raise RuntimeError(f'klyx_harness_prepare_file failed: {rc}')
+        raise RuntimeError(f'vex_harness_prepare_file failed: {rc}')
     try:
         prefix = c.string_at(prepared, code_limit.value)
         final_sb = build_superblob(prefix, identifier, team_id, info_plist, code_resources, entitlements_dict, leaf_der, key)
         if len(final_sb) != sb_len:
             # Re-prepare once if DER signature length varied by 1 byte
-            lib.klyx_macho_free(prepared)
+            lib.vex_macho_free(prepared)
             prepared = c.POINTER(c.c_uint8)()
             sb_len = len(final_sb)
-            rc = lib.klyx_harness_prepare_file(
+            rc = lib.vex_harness_prepare_file(
                 os.fsencode(binary), sb_len, c.byref(prepared), c.byref(code_limit), c.byref(total_size)
             )
             if rc != 0:
-                raise RuntimeError(f'klyx_harness_prepare_file (pass 2) failed: {rc}')
+                raise RuntimeError(f'vex_harness_prepare_file (pass 2) failed: {rc}')
             prefix = c.string_at(prepared, code_limit.value)
             final_sb = build_superblob(prefix, identifier, team_id, info_plist, code_resources, entitlements_dict, leaf_der, key)
-        rc = lib.klyx_harness_commit_file(
+        rc = lib.vex_harness_commit_file(
             os.fsencode(binary), prepared, total_size.value, code_limit.value, final_sb, len(final_sb)
         )
         if rc != 0:
-            raise RuntimeError(f'klyx_harness_commit_file failed: {rc}')
+            raise RuntimeError(f'vex_harness_commit_file failed: {rc}')
         binary.chmod(0o755)
         # Slot 0 is first in SuperBlob; extract CodeDirectory to return 20-byte cdhash
         cd_off = struct.unpack_from('>I', final_sb, 16)[0]
@@ -327,42 +327,42 @@ def sign_single_macho(lib, binary: Path, identifier: str, team_id: str,
         return hashlib.sha256(final_sb[cd_off:cd_off + cd_sz]).digest()[:20]
     finally:
         if prepared:
-            lib.klyx_macho_free(prepared)
+            lib.vex_macho_free(prepared)
 
 
 def run(work: Path) -> None:
     fixture = work / 'fixture'
     subprocess.run([str(TOOLS / 'make-signing-fixture.sh'), str(fixture)], check=True)
 
-    shared = work / 'klyx_core.so'
+    shared = work / 'vex_core.so'
     subprocess.run([
         'cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-shared', '-fPIC',
         f'-I{MACHO_DIR}',
         str(TOOLS / 'signing-fixture-harness.c'),
-        str(MACHO_DIR / 'KlyxMachO.c'),
-        str(MACHO_DIR / 'KlyxZip.c'),
+        str(MACHO_DIR / 'VexMachO.c'),
+        str(MACHO_DIR / 'VexZip.c'),
         '-lz', '-o', str(shared)
     ], check=True)
 
     lib = c.CDLL(str(shared))
-    lib.klyx_zip_extract.argtypes = [c.c_char_p, c.c_char_p, c.c_void_p, c.c_void_p, c.c_char_p, c.c_size_t]
-    lib.klyx_zip_extract.restype = c.c_int
-    lib.klyx_zip_create.argtypes = [c.c_char_p, c.c_char_p, c.c_int, c.c_void_p, c.c_void_p, c.c_char_p, c.c_size_t]
-    lib.klyx_zip_create.restype = c.c_int
-    lib.klyx_harness_prepare_file.argtypes = [
+    lib.vex_zip_extract.argtypes = [c.c_char_p, c.c_char_p, c.c_void_p, c.c_void_p, c.c_char_p, c.c_size_t]
+    lib.vex_zip_extract.restype = c.c_int
+    lib.vex_zip_create.argtypes = [c.c_char_p, c.c_char_p, c.c_int, c.c_void_p, c.c_void_p, c.c_char_p, c.c_size_t]
+    lib.vex_zip_create.restype = c.c_int
+    lib.vex_harness_prepare_file.argtypes = [
         c.c_char_p, c.c_size_t, c.POINTER(c.POINTER(c.c_uint8)), c.POINTER(c.c_size_t), c.POINTER(c.c_size_t)
     ]
-    lib.klyx_harness_prepare_file.restype = c.c_int
-    lib.klyx_harness_commit_file.argtypes = [
+    lib.vex_harness_prepare_file.restype = c.c_int
+    lib.vex_harness_commit_file.argtypes = [
         c.c_char_p, c.POINTER(c.c_uint8), c.c_size_t, c.c_size_t, c.c_char_p, c.c_size_t
     ]
-    lib.klyx_harness_commit_file.restype = c.c_int
-    lib.klyx_macho_free.argtypes = [c.c_void_p]
-    lib.klyx_macho_free.restype = None
+    lib.vex_harness_commit_file.restype = c.c_int
+    lib.vex_macho_free.argtypes = [c.c_void_p]
+    lib.vex_macho_free.restype = None
 
     err = c.create_string_buffer(512)
     tree = work / 'tree'
-    if lib.klyx_zip_extract(os.fsencode(fixture / 'input.ipa'), os.fsencode(tree), None, None, err, 512) != 0:
+    if lib.vex_zip_extract(os.fsencode(fixture / 'input.ipa'), os.fsencode(tree), None, None, err, 512) != 0:
         raise RuntimeError(err.value.decode())
 
     key_pem = work / 'key.pem'
@@ -404,7 +404,7 @@ def run(work: Path) -> None:
     )
 
     ipa = work / 'signed.ipa'
-    if lib.klyx_zip_create(os.fsencode(tree), os.fsencode(ipa), 6, None, None, err, 512) != 0:
+    if lib.vex_zip_create(os.fsencode(tree), os.fsencode(ipa), 6, None, None, err, 512) != 0:
         raise RuntimeError(err.value.decode())
 
     subprocess.run([sys.executable, str(TOOLS / 'verify-signing-fixture.py'), str(ipa), str(fixture)], check=True)

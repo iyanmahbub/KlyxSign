@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-14
 - **Deciders:** Rayn Mahbub (@raynmahbub)
-- **Scope:** `Core/KlyxMachO`, `KlyxSign/Services/Signing/`, `KlyxSign/Services/SigningEngineService.swift`
+- **Scope:** `Core/VexMachO`, `VexSign/Services/Signing/`, `VexSign/Services/SigningEngineService.swift`
 
 ## Context
 
@@ -21,10 +21,10 @@ knowledge of each step, not a boolean return from an opaque library.
 
 Implement the pipeline in this repository, in two layers:
 
-- `Core/KlyxMachO` (strict C11, `-Wall -Wextra -Werror`): Mach-O 64 / FAT parsing,
+- `Core/VexMachO` (strict C11, `-Wall -Wextra -Werror`): Mach-O 64 / FAT parsing,
   load-command mutation, `__LINKEDIT` signature embedding, and a bounded ZIP
-  reader/writer (`KlyxZip.c`).
-- `KlyxSign/Services/Signing/` (Swift): `CodeDirectory` v20400 serialization, the
+  reader/writer (`VexZip.c`).
+- `VexSign/Services/Signing/` (Swift): `CodeDirectory` v20400 serialization, the
   `_CodeSignature/CodeResources` v1+v2 sealer, the ASN.1 DER encoder for
   CoreEntitlements, the detached RFC 5652 CMS builder, PKCS#12 import, and SRP-6a
   for Apple ID enrollment.

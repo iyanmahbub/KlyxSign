@@ -1,16 +1,16 @@
-# SwiftLint configuration for KlyxSign.
+# SwiftLint configuration for VexSign.
 #
 # Run:  swiftlint lint --strict          (CI runs exactly this)
 # Autofix: swiftlint --fix
 
 included:
-  - KlyxSign
-  - KlyxSignTests
+  - VexSign
+  - VexSignTests
   - Packages
   - Platform
 
 excluded:
-  - KlyxSign/Generated
+  - VexSign/Generated
   - .build
   - DerivedData
 
@@ -75,6 +75,6 @@ nesting:
 # Protocol conformances force these short names on us.
 type_name:
   excluded:
-    - Klyx
+    - Vex
 
 reporter: "xcode"

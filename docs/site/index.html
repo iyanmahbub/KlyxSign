@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>KlyxSign — on-device iOS signer</title>
-<meta name="description" content="Install KlyxSign: an on-device iOS signer and guest app sandbox. Sign IPAs with your own certificate or an Apple ID.">
+<title>VexStore — VexSign app portal</title>
+<meta name="description" content="Install VexSign: an on-device iOS signer and guest app sandbox. Sign IPAs with your own certificate or an Apple ID.">
 <meta name="theme-color" content="#0b0b0f">
 <link rel="icon" href="assets/favicon.png" type="image/png">
 <link rel="stylesheet" href="style.css">
@@ -14,7 +14,7 @@
 <header class="site-header">
   <a class="brand" href="index.html">
     <img class="brand-mark" src="assets/favicon.png" width="30" height="30" alt="">
-    KlyxSign
+    VexStore
   </a>
   <nav class="site-nav" aria-label="Sections">
     <a href="index.html">Install</a>
@@ -22,27 +22,27 @@
     <a href="inspector.html">Inspector</a>
     <a href="installer.html">OTA Generator</a>
     <a href="terminal.html">Terminal setup</a>
-    <a href="https://github.com/raynmahbub/KlyxSign">GitHub</a>
+    <a href="https://github.com/raynmahbub/VexSign">GitHub</a>
   </nav>
 </header>
 
 <main class="wrap">
 
-  <div class="klyx-hero-brand">
-    <img src="assets/logo.png" width="64" height="64" alt="KlyxSign logo">
+  <div class="vex-hero-brand">
+    <img src="assets/logo.png" width="64" height="64" alt="VexSign logo">
     <div>
-      <h1>KlyxSign</h1>
+      <h1>VexStore</h1>
       <p class="lede">
         Your on-device iOS signer and guest app sandbox. Sign IPAs with your own certificate or Apple ID,
-        inspect releases, and run compatible unsigned apps inside KlyxSign.
+        inspect releases, and run compatible unsigned apps inside VexSign.
       </p>
     </div>
   </div>
-  <p class="klyx-feed-callout"><strong>KlyxSign source feed:</strong>
-    <a href="https://raynmahbub.github.io/KlyxSign/source.json"><code>https://raynmahbub.github.io/KlyxSign/source.json</code></a>
+  <p class="vex-feed-callout"><strong>VexSign source feed:</strong>
+    <a href="https://raynmahbub.github.io/VexSign/source.json"><code>https://raynmahbub.github.io/VexSign/source.json</code></a>
   </p>
   <p class="notice">
-    <strong>KlyxSign terminal workflow:</strong> check paired-device tunnel reachability or print a source/IPA handoff
+    <strong>VexSign terminal workflow:</strong> check paired-device tunnel reachability or print a source/IPA handoff
     with our <a href="terminal.html">read-only on-device shell helper</a>. It never asks for Apple credentials or installs silently.
   </p>
 
@@ -65,7 +65,7 @@
         <p id="release-line" class="muted">Looking for the latest release…</p>
 
         <div class="actions">
-          <button class="btn btn-primary" id="install-btn" disabled>Install KlyxSign</button>
+          <button class="btn btn-primary" id="install-btn" disabled>Install VexSign</button>
           <a class="btn" id="download-btn" href="#" hidden>Download IPA</a>
         </div>
 
@@ -91,42 +91,42 @@
   </section>
 
   <!-- ==================================================================
-       KlyxSign-first source / bootstrap compatibility
+       VexSign-first source / bootstrap compatibility
        ================================================================== -->
   <section id="bootstrap" aria-labelledby="bootstrap-heading">
     <h2 id="bootstrap-heading">Bootstrap / Add as a Source</h2>
     <p class="muted" style="margin-top:-6px">
-      KlyxSign is an original standalone product by Rayn Mahbub. Stable and Beta/Nightly releases use separate KlyxSign feeds.
+      VexSign is an original standalone iOS product by Rayn Mahbub. VexStore is its first-party web portal. Stable and Beta/Nightly releases use separate VexSign feeds.
     </p>
 
-    <div class="stat klyx-feed-card">
-      <div class="stat-label">Official KlyxSign source</div>
-      <div class="stat-value">KlyxSign · source.json</div>
+    <div class="stat vex-feed-card">
+      <div class="stat-label">Official VexSign source</div>
+      <div class="stat-value">VexSign · source.json</div>
       <p class="muted" style="margin:8px 0">Stable releases are published in this first-party feed:</p>
-      <code id="source-feed">https://raynmahbub.github.io/KlyxSign/source.json</code>
+      <code id="source-feed">https://raynmahbub.github.io/VexSign/source.json</code>
       <p class="muted" style="margin:8px 0 0">
-        <a id="source-open" href="https://raynmahbub.github.io/KlyxSign/source.json">Open KlyxSign source.json</a>
+        <a id="source-open" href="https://raynmahbub.github.io/VexSign/source.json">Open VexSign source.json</a>
       </p>
     </div>
 
     <div class="inspector-grid" style="margin-top:18px">
       <div class="stat">
         <div class="stat-label">Stable release channel</div>
-        <div class="stat-value">KlyxSign · source.json</div>
-        <p class="muted"><a href="https://raynmahbub.github.io/KlyxSign/source.json">Open the Stable feed</a></p>
+        <div class="stat-value">VexSign · source.json</div>
+        <p class="muted"><a href="https://raynmahbub.github.io/VexSign/source.json">Open the Stable feed</a></p>
       </div>
       <div class="stat">
         <div class="stat-label">Beta / Nightly release channel</div>
-        <div class="stat-value">KlyxSign · nightly.json</div>
-        <p class="muted"><a href="https://raynmahbub.github.io/KlyxSign/nightly.json">Open the Beta / Nightly feed</a></p>
+        <div class="stat-value">VexSign · nightly.json</div>
+        <p class="muted"><a href="https://raynmahbub.github.io/VexSign/nightly.json">Open the Beta / Nightly feed</a></p>
       </div>
     </div>
 
     <div class="stat" style="margin-top:18px">
       <div class="stat-label">Signing credentials</div>
       <div class="stat-value">Files-based, source-agnostic import</div>
-      <p class="muted">Select an authorized matching <code>.p12</code> and <code>.mobileprovision</code> in KlyxSign. Credential files are always selected by you through Files.</p>
-      <a class="btn btn-primary" href="klyxsign://import-cert">Import Existing Signing Credentials</a>
+      <p class="muted">Select an authorized matching <code>.p12</code> and <code>.mobileprovision</code> in VexSign. Credential files are always selected by you through Files.</p>
+      <a class="btn btn-primary" href="vexsign://import-cert">Import Existing Signing Credentials</a>
     </div>
   </section>
 
@@ -136,8 +136,8 @@
   <h2 id="steps-heading">How to install</h2>
   <ol class="steps" id="steps" aria-labelledby="steps-heading">
     <li><strong>Get the IPA</strong><p>Download it on this device, or scan the QR code.</p></li>
-    <li><strong>Sign it</strong><p>Open KlyxSign and sign with your certificate or Apple ID.</p></li>
-    <li><strong>Install</strong><p>KlyxSign serves the signed build and hands it to iOS.</p></li>
+    <li><strong>Sign it</strong><p>Open VexSign and sign with your certificate or Apple ID.</p></li>
+    <li><strong>Install</strong><p>VexSign serves the signed build and hands it to iOS.</p></li>
   </ol>
   <p class="muted" id="steps-footnote"></p>
 
@@ -154,7 +154,7 @@
     <div class="stat">
       <div class="stat-label">Guest apps</div>
       <div class="stat-value">Container mode</div>
-      <p class="muted" style="margin:8px 0 0">Apps run inside KlyxSign without installing. Apps with push or widgets install normally instead.</p>
+      <p class="muted" style="margin:8px 0 0">Apps run inside VexSign without installing. Apps with push or widgets install normally instead.</p>
     </div>
     <div class="stat">
       <div class="stat-label">Tweaks</div>
@@ -170,7 +170,7 @@
 
   <div class="notice danger" id="signing-notice">
     <strong>The build on this page is unsigned.</strong> iOS will not install it until you sign
-    it with a certificate and matching provisioning profile. That is what KlyxSign itself is
+    it with a certificate and matching provisioning profile. That is what VexSign itself is
     for, so the first install must use a signing workflow you already trust.
   </div>
 
@@ -187,7 +187,7 @@
 
   <h2>Licence</h2>
   <p>
-    KlyxSign is distributed as free and open-source software under the GNU Affero General Public License v3.0. See the repository <code>LICENSE</code> file for complete terms.
+    VexSign is distributed as free and open-source software under the GNU Affero General Public License v3.0. See the repository <code>LICENSE</code> file for complete terms.
   </p>
 
 </main>
@@ -201,7 +201,7 @@
 <script>
 'use strict';
 
-const { KLYX, $, detectPlatform, loadSource, renderQR, manifestURL, renderBootstrapLinks } = window.Klyx;
+const { VEX, $, detectPlatform, loadSource, renderQR, manifestURL, renderBootstrapLinks } = window.VexStore;
 
 let release = null;
 
@@ -225,7 +225,7 @@ function updateInstallPanel(source) {
     note.className = 'notice';
     note.innerHTML =
       'Nothing to install yet. Builds are published by the release workflow; see the ' +
-      '<a href="https://github.com/' + KLYX.repo + '/actions">Actions tab</a>.';
+      '<a href="https://github.com/' + VEX.repo + '/actions">Actions tab</a>.';
     $('#qr').textContent = 'No build';
     return;
   }
@@ -235,12 +235,12 @@ function updateInstallPanel(source) {
 
   $('#release-line').textContent = source.subtitle || 'Ready to download.';
   $('#meta-version').textContent = release.version + (release.tag ? ` (${release.tag})` : '');
-  $('#meta-size').textContent = window.Klyx.formatBytes(release.size);
-  $('#meta-date').textContent = window.Klyx.formatDate(release.published);
+  $('#meta-size').textContent = window.VexStore.formatBytes(release.size);
+  $('#meta-date').textContent = window.VexStore.formatDate(release.published);
   $('#meta-sha').textContent = release.sha256 || 'not published';
   // The constant is a Number (16) and the manifests use a String ('16.0'); normalise
   // to major.minor so the rendered label matches the static text in the markup.
-  const os = String(release.minOS || KLYX.minimumOS);
+  const os = String(release.minOS || VEX.minimumOS);
   $('#meta-os').textContent = 'iOS ' + (os.includes('.') ? os : os + '.0') + '+';
   $('#release-meta').hidden = false;
 
@@ -251,9 +251,9 @@ function updateInstallPanel(source) {
     // Point the install button at the OTA generator, pre-filled with this URL.
     const params = new URLSearchParams({
       ipa: release.url,
-      bundle: KLYX.bundleID,
+      bundle: VEX.bundleID,
       version: release.version,
-      title: 'KlyxSign ' + release.version,
+      title: 'VexSign ' + release.version,
     });
     installBtn.disabled = false;
     installBtn.onclick = () => { location.href = 'installer.html?' + params.toString(); };
@@ -304,12 +304,12 @@ function applyPlatform() {
     steps.innerHTML = `
       <li><strong>Install a signing app first</strong>
         <p>This page cannot sign. Use a signing service you already trust for the initial install.</p></li>
-      <li><strong>Open KlyxSign, add a certificate</strong>
+      <li><strong>Open VexSign, add a certificate</strong>
         <p>Import a .p12 with its password, or sign in with an Apple ID to create one.</p></li>
       <li><strong>Drop in an IPA</strong>
-        <p>Use Files, AirDrop, or the local transfer server at <code>http://klyxsign.local:8080</code>.</p></li>
+        <p>Use Files, AirDrop, or the local transfer server at <code>http://vexsign.local:8080</code>.</p></li>
       <li><strong>Sign and install</strong>
-        <p>KlyxSign routes the app: container mode when it has no push or widgets, otherwise a normal install.</p></li>
+        <p>VexSign routes the app: container mode when it has no push or widgets, otherwise a normal install.</p></li>
     `;
     footnote.textContent =
       'If iOS refuses the install, check that the certificate has not expired and that Developer Mode is on.';

@@ -1,4 +1,4 @@
-#include "KlyxZip.h"
+#include "VexZip.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
     }
 
     char err_buf[512] = {0};
-    int result = klyx_zip_extract(argv[1], argv[2], NULL, NULL, err_buf, sizeof(err_buf));
+    int result = vex_zip_extract(argv[1], argv[2], NULL, NULL, err_buf, sizeof(err_buf));
     int succeeded = result == 0;
     if (succeeded != expected_success) {
         fprintf(stderr, "unexpected unzip result (%d): %s\n", result, err_buf);

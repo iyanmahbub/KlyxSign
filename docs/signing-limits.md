@@ -1,10 +1,10 @@
 # Signing and routing limits
 
-Why KlyxSign cannot do certain things, and what to do instead. Some restrictions are imposed by iOS and profiles; others are limitations of the current implementation.
+Why VexSign cannot do certain things, and what to do instead. Some restrictions are imposed by iOS and profiles; others are limitations of the current implementation.
 
 ---
 
-## Why KlyxSign cannot install itself
+## Why VexSign cannot install itself
 
 This is the first question every user asks, and the answer is a bootstrapping problem
 rather than a bug.
@@ -12,13 +12,13 @@ rather than a bug.
 Installing an app on iOS is not a file copy. iOS will only launch a binary whose
 signature is valid and whose signing identity the device trusts. That means:
 
-1. To install KlyxSign, something must sign KlyxSign.
-2. Before KlyxSign can run, another authorized tool must deliver that signed host. Signing may take place on a Mac.
+1. To install VexSign, something must sign VexSign.
+2. Before VexSign can run, another authorized tool must deliver that signed host. Signing may take place on a Mac.
 
-If KlyxSign were that thing, it would have to be running before it was installed. So
+If VexSign were that thing, it would have to be running before it was installed. So
 some other signing tool — or a paid certificate — has to go first, exactly once.
 
-An already installed KlyxSign still needs a valid host profile and an authorized
+An already installed VexSign still needs a valid host profile and an authorized
 signing identity, compatible payload and usable delivery route for each install.
 
 There is no way around this in an app. A self-installing app would need to be trusted
@@ -26,10 +26,10 @@ before it was trusted.
 
 ### The 7-day clock on the bootstrap
 
-If you signed KlyxSign with a free Apple ID, the profile that installed it expires after
+If you signed VexSign with a free Apple ID, the profile that installed it expires after
 7 days and iOS refuses to launch it.
 
-That timer belongs to the profile iOS was given at install time. KlyxSign cannot extend
+That timer belongs to the profile iOS was given at install time. VexSign cannot extend
 it, replace it, or reinstall itself under a new one, for the same reason it cannot
 install itself the first time: re-signing the *running* app does not change the profile
 the system already validated.
@@ -40,14 +40,14 @@ and everything after it is handled in-app.
 
 ---
 
-## Why KlyxSign cannot re-sign itself
+## Why VexSign cannot re-sign itself
 
-Same root cause, one level up. KlyxSign can re-sign *guests*, because it owns their
+Same root cause, one level up. VexSign can re-sign *guests*, because it owns their
 bundles and the system validates them at install. It cannot refresh its own signature in
 place: the code pages of a running process are already mapped and validated, and no app
 may rewrite its own executable and have the system accept it.
 
-Background checks do not reissue identities or reinstall apps, including KlyxSign.
+Background checks do not reissue identities or reinstall apps, including VexSign.
 
 ---
 
@@ -58,7 +58,7 @@ Background checks do not reissue identities or reinstall apps, including KlyxSig
 
 **Container mode** is the default because it is strictly cheaper: no install, no
 home-screen icon, no per-app provisioning, and no expiry tied to a 7-day profile. An app
-runs inside KlyxSign's own process.
+runs inside VexSign's own process.
 
 **SpringBoard mode** is forced in three cases:
 
@@ -69,7 +69,7 @@ runs inside KlyxSign's own process.
 | The IPA is itself an extension | `NSExtension` present in its `Info.plist` | Same discovery problem, one level down. |
 
 The alternative — stripping push or extensions so everything runs in a container —
-would delete a feature the user wanted without asking. KlyxSign recommends installed delivery instead, but refuses unsupported nested signing.
+would delete a feature the user wanted without asking. VexSign recommends installed delivery instead, but refuses unsupported nested signing.
 
 Detection reads the IPA's real bundle layout rather than guessing from the bundle id,
 and it is case-insensitive on `remote-notification`: an IPA's plist is untrusted input,
@@ -80,7 +80,7 @@ cannot possibly work.
 
 ## What signing actually does
 
-KlyxSign drives its own signing engine. Two things matter for expectations:
+VexSign drives its own signing engine. Two things matter for expectations:
 
 The **routed IPA flow** uses the selected certificate's associated profile or asks for an app profile through the selected Apple account. It checks the key/leaf, team, authorized identifier, known target UDID for device-limited profiles, and dates. It passes those bytes into the signing engine. The signer derives entitlements from the profile; this is not a guarantee that the original app's capabilities survive. Unsupported nested apps/extensions are refused rather than silently stripped. Frameworks can be signed before the containing app.
 
@@ -94,7 +94,7 @@ The embedded Library signer has additional options. Guest compatibility signing 
 |---|---|---|
 | Nothing installs; Certificates tab red | No identity the engines can read | Import a `.p12` or request an Apple ID certificate, then press **Sync** |
 | Install succeeds, app closes instantly | Certificate expired or revoked | Re-issue it. Revoked certificates are checked over OCSP before renewal and are never reused |
-| Certificate fine, app still closes | App is FairPlay-encrypted | Not signable. The inspector reports `cryptid`; KlyxSign does not pretend otherwise |
+| Certificate fine, app still closes | App is FairPlay-encrypted | Not signable. The inspector reports `cryptid`; VexSign does not pretend otherwise |
 | Renewal did not happen overnight | iOS deprioritised background refresh | Run a foreground check; Shortcuts can request one, not guarantee one |
 
 Two states that look identical and are not: **expired** means past `notAfter`,
@@ -128,7 +128,7 @@ manually, in its settings.
 
 ## Guests are separate processes
 
-KlyxSign cannot terminate a guest from the host. Once a guest is running it is its own
+VexSign cannot terminate a guest from the host. Once a guest is running it is its own
 process; use the app switcher. This is a property of how guests are hosted, not an
 omission.
 
@@ -162,15 +162,15 @@ this key rather than a narrower one, for three reasons that all apply at once:
 - `NSAllowsLocalNetworking` also **cancels** `NSAllowsArbitraryLoads`: on iOS 10 and
   later the fine-grained keys make the system ignore arbitrary loads entirely. Shipping
   both is the failure mode where the plist reads as permissive and every remote
-  `http://` request still fails with `NSURLErrorDomain -1022`. `Tools/klyx-arch-check.py`
+  `http://` request still fails with `NSURLErrorDomain -1022`. `Tools/vex-arch-check.py`
   asserts this shape so it cannot be reintroduced.
 
 Local networking is covered by the same key: the Wi-Fi uploader at
-`http://klyxsign.local:8080` and the on-device install server at
+`http://vexsign.local:8080` and the on-device install server at
 `http://127.0.0.1:PORT` continue to work.
 
 **Prefer HTTPS anyway.** The scheme is assumed to be HTTPS when you omit it, and every
-public KlyxSign repository is served over HTTPS. Plain HTTP means anyone
+public VexSign repository is served over HTTPS. Plain HTTP means anyone
 on the network path can read and modify what you download. Cleartext support exists so a
 self-hosted source on a LAN or a host with no certificate is still usable — not as a
 recommendation.
@@ -179,7 +179,7 @@ recommendation.
 
 ## Where the architecture layout lives
 
-This page covers signing and routing. For directory ownership across `KlyxSign/`,
+This page covers signing and routing. For directory ownership across `VexSign/`,
 `Core/`, `Packages/`, and `Platform/`, see
 [Repository layout](architecture/layout.md).
 
@@ -188,4 +188,4 @@ This page covers signing and routing. For directory ownership across `KlyxSign/`
 ## Next
 
 - [Getting started](getting-started.md) — setup.
-- [Using KlyxSign](usage.md) — what each tab does.
+- [Using VexSign](usage.md) — what each tab does.

@@ -73,7 +73,7 @@ x509_extensions = leaf
 [subject]
 CN = Fixture
 OU = TESTTEAM
-O = KlyxSign tests
+O = VexSign tests
 [leaf]
 basicConstraints = critical,CA:FALSE
 keyUsage = critical,digitalSignature

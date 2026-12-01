@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>KlyxSign Terminal Setup</title>
-<meta name="description" content="Use KlyxSign's read-only iOS terminal helper to check paired-device tunnel reachability and create a KlyxSign app handoff.">
+<title>VexStore Terminal Setup</title>
+<meta name="description" content="Use VexSign's read-only iOS terminal helper to check paired-device tunnel reachability and create a VexSign app handoff.">
 <meta name="theme-color" content="#0b0b0f">
 <link rel="icon" href="assets/favicon.png" type="image/png">
 <link rel="stylesheet" href="style.css">
@@ -13,23 +13,23 @@
 <header class="site-header">
   <a class="brand" href="index.html">
     <img class="brand-mark" src="assets/favicon.png" width="30" height="30" alt="">
-    KlyxSign
+    VexStore
   </a>
   <nav class="site-nav" aria-label="Sections">
     <a href="index.html">Install</a>
     <a href="index.html#bootstrap">Source feed</a>
     <a href="terminal.html" aria-current="page">Terminal setup</a>
     <a href="inspector.html">Inspector</a>
-    <a href="https://github.com/raynmahbub/KlyxSign">GitHub</a>
+    <a href="https://github.com/raynmahbub/VexSign">GitHub</a>
   </nav>
 </header>
 
 <main class="wrap">
-  <div class="klyx-hero-brand">
-    <img src="assets/logo.png" width="64" height="64" alt="KlyxSign logo">
+  <div class="vex-hero-brand">
+    <img src="assets/logo.png" width="64" height="64" alt="VexSign logo">
     <div>
       <h1>On-device terminal setup</h1>
-      <p class="lede">A small KlyxSign-owned shell helper for paired-device tunnel diagnostics and safe app handoffs.</p>
+      <p class="lede">A small VexSign-owned shell helper for paired-device tunnel diagnostics and safe app handoffs.</p>
     </div>
   </div>
 
@@ -38,12 +38,12 @@
     <div class="stat-value">No credentials. No silent install.</div>
     <p class="muted">
       The script can test a TCP connection to the paired-device tunnel endpoint, <code>10.7.0.1:49152</code>,
-      or print a KlyxSign link for an HTTPS source feed or IPA. It does not download or execute code,
+      or print a VexSign link for an HTTPS source feed or IPA. It does not download or execute code,
       change iOS settings, access pairing files, or report an install receipt.
     </p>
     <p class="actions">
-      <a class="btn btn-primary" href="klyx-shell-bootstrap.sh" download>Download KlyxSign shell helper</a>
-      <a class="btn" href="index.html#install">Get KlyxSign</a>
+      <a class="btn btn-primary" href="vex-shell-bootstrap.sh" download>Download VexSign shell helper</a>
+      <a class="btn" href="index.html#install">Get VexSign</a>
     </p>
   </section>
 
@@ -53,22 +53,22 @@
       In an iOS terminal that supports POSIX <code>sh</code>, <code>awk</code> and <code>nc</code> (or <code>curl</code>),
       download the helper and run its read-only doctor:
     </p>
-    <pre><code>curl -fsSLo klyx-shell-bootstrap.sh 'https://raynmahbub.github.io/KlyxSign/klyx-shell-bootstrap.sh'
-sh ./klyx-shell-bootstrap.sh --doctor</code></pre>
+    <pre><code>curl -fsSLo vex-shell-bootstrap.sh 'https://raynmahbub.github.io/VexSign/vex-shell-bootstrap.sh'
+sh ./vex-shell-bootstrap.sh --doctor</code></pre>
     <p class="muted">
       Keep the required device tunnel active and allow Local Network access. A successful TCP connection proves
-      reachability only; KlyxSign still performs its own pairing preflight. If the terminal lacks a
-      network probe utility, open KlyxSign → Settings → Device Setup → Check tunnel readiness.
+      reachability only; VexSign still performs its own pairing preflight. If the terminal lacks a
+      network probe utility, open VexSign → Settings → Device Setup → Check tunnel readiness.
     </p>
   </section>
 
   <section>
-    <h2>2. Create a KlyxSign handoff</h2>
-    <p class="muted">For an HTTPS IPA or source feed, the helper validates the URL and prints a percent-encoded KlyxSign URI using the standard <code>od</code> and <code>awk</code> utilities:</p>
-    <pre><code>sh ./klyx-shell-bootstrap.sh --ipa 'https://example.org/path/App.ipa'
-sh ./klyx-shell-bootstrap.sh --source 'https://example.org/source.json'</code></pre>
+    <h2>2. Create a VexSign handoff</h2>
+    <p class="muted">For an HTTPS IPA or source feed, the helper validates the URL and prints a percent-encoded VexSign URI using the standard <code>od</code> and <code>awk</code> utilities:</p>
+    <pre><code>sh ./vex-shell-bootstrap.sh --ipa 'https://example.org/path/App.ipa'
+sh ./vex-shell-bootstrap.sh --source 'https://example.org/source.json'</code></pre>
     <p class="muted">
-      Open the printed <code>klyxsign://</code> link on this iPhone. KlyxSign opens the matching foreground
+      Open the printed <code>vexsign://</code> link on this iPhone. VexSign opens the matching foreground
       flow; you choose whether to continue. The helper neither fetches the URL nor claims that iOS installed an app.
     </p>
   </section>
@@ -76,16 +76,16 @@ sh ./klyx-shell-bootstrap.sh --source 'https://example.org/source.json'</code></
   <section class="notice">
     <strong>Pairing and Developer Mode stay on-device.</strong>
     <p>
-      Complete the system pairing prompt in KlyxSign → Settings → Device Setup. Developer Mode must be
+      Complete the system pairing prompt in VexSign → Settings → Device Setup. Developer Mode must be
       enabled by you in iOS Settings; this shell script cannot toggle it. Never enter an Apple ID password
       or verification code into a terminal command.
     </p>
     <p class="muted">
-      This is an optional KlyxSign helper. It needs no root privilege, and KlyxSign remains usable without any terminal app.
+      This is an optional VexSign helper. It needs no root privilege, and VexSign remains usable without any terminal app.
     </p>
   </section>
 
-  <p class="muted"><a href="index.html">← Back to KlyxSign</a></p>
+  <p class="muted"><a href="index.html">← Back to VexSign</a></p>
 </main>
 </body>
 </html>

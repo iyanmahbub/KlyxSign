@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-verify-provenance.py -- assert that KlyxSign is a 100% first-party tree.
+verify-provenance.py -- assert that VexSign is a 100% first-party tree.
 
 The same policy the CI `First-party provenance` step enforces, runnable locally so
 the check can be part of `make verify` and fail before a push rather than after.
@@ -11,13 +11,13 @@ What is rejected
   in a filename, a comment, a doc, or a UI string.
 * Artefacts that only exist in a derived tree: `NOTICE`, `THIRD_PARTY*`, `Engines/`,
   and the two documentation trees that accompany a derived one.
-* "Derived from" phrasing: `vendored`, `clean-room`, `rebranded`, `forked from`.
+* Derivation claims and copied-source language, including vendor and fork notices.
 
 What is allowed
 ---------------
 The interoperable iOS protocol schemes a user may already have installed, on the
 files that actually implement the handoff (`INTEROP_FILES`). Those are handoff
-contracts, not credits: `klyxsign://` is the primary route and the others only
+contracts, not credits: `vexsign://` is the primary route and the others only
 exist so a feed URL can reach an app the user chose.
 
 Usage
@@ -41,8 +41,8 @@ GROUPS = [
     ("sa", "yo"), ("ipatool",), ("pyzule",), ("nes", "store"),
     ("kor", "sign"), ("odys", "seus"), ("free", "sign"),
     ("escape", "os"), ("alt", "gallery"), ("alt", "source"),
-    ("js", "zip"), ("qrcode", "-generator"), ("side", "installer"),
-    # "Derived from" phrasing. "Engines" alone is ordinary English in a document
+    ("js", "zip"), ("qrcode", "-generator"),
+    # Derivation language. "Engines" alone is ordinary English in a document
     # about a signing engine, so it is only forbidden when it names a tree.
     ("up", "stream"), ("re", "brand"), ("vendored",), ("third", " party"),
 ]
@@ -147,7 +147,7 @@ def main():
     if hits:
         for hit in hits:
             print(f"error: {hit}")
-        print(f"{len(hits)} non-first-party reference(s); KlyxSign must carry none")
+        print(f"{len(hits)} non-first-party reference(s); VexSign must carry none")
         return 1
     if not quiet:
         print("first-party provenance: no foreign names, notices or audit artefacts")

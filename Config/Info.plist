@@ -10,7 +10,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>KlyxSign</string>
+	<string>VexSign</string>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundleExecutable</key>
@@ -62,8 +62,8 @@
 	<false/>
 
 	<!-- ============================================================
-	     URL scheme: klyxsign://
-	     Handled by KlyxSign/Shared/KlyxDeepLink.swift.
+	     URL scheme: vexsign://
+	     Handled by VexSign/Shared/VexDeepLink.swift.
 	     ============================================================ -->
 	<!-- Required for ActivityKit. Without this key the host app cannot start a Live
 	     Activity at all: `Activity.request` fails at runtime and the extension's widget
@@ -78,12 +78,12 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.klyxsign.app</string>
+			<string>com.vexsign.app</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>klyxsign</string>
+				<string>vexsign</string>
 			</array>
 		</dict>
 	</array>
@@ -91,7 +91,7 @@
 	<!-- ============================================================
 	     Background execution.
 
-	     BGTaskSchedulerPermittedIdentifiers must list com.klyxsign.renewal for
+	     BGTaskSchedulerPermittedIdentifiers must list com.vexsign.renewal for
 	     BackgroundRenewalService to register it; otherwise BGTaskScheduler
 	     throws at registration time.
 
@@ -101,7 +101,7 @@
 	     ============================================================ -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.klyxsign.renewal</string>
+		<string>com.vexsign.renewal</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
@@ -121,7 +121,7 @@
 	     service and PairingHost's _remotepairing-pairable-host._tcp service.
 	     ============================================================ -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>KlyxSign runs a small file-transfer server on your local network so you can drop IPAs, certificates and profiles from a computer on the same Wi-Fi. A pairing tunnel may also use the local network.</string>
+	<string>VexSign runs a small file-transfer server on your local network so you can drop IPAs, certificates and profiles from a computer on the same Wi-Fi. A pairing tunnel may also use the local network.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>
@@ -143,7 +143,7 @@
 		     What this key covers, all three of which the app uses:
 
 		       * Local networking: unqualified names, .local, and RFC 1918 addresses.
-		         This is the WiFi uploader on http://klyxsign.local:8080 and the on
+		         This is the WiFi uploader on http://vexsign.local:8080 and the on
 		         device install server on http://127.0.0.1:PORT. Arbitrary loads
 		         already includes local networking, which is why the narrower key is
 		         redundant rather than additional.
@@ -178,7 +178,7 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.apple.itunes.ipa</string>
-				<string>com.klyxsign.tipa</string>
+				<string>com.vexsign.tipa</string>
 			</array>
 		</dict>
 		<dict>
@@ -244,7 +244,7 @@
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>com.klyxsign.tipa</string>
+			<string>com.vexsign.tipa</string>
 			<key>UTTypeDescription</key>
 			<string>iOS App (TrollStore)</string>
 			<key>UTTypeConformsTo</key>
@@ -301,7 +301,7 @@
 	     Guest-app URL schemes.
 
 	     The guest runtime resolves a guest's own CFBundleURLSchemes at launch
-	     (see GuestAppInfo.swift and KlyxGuestLoader.m). Those cannot be declared
+	     (see GuestAppInfo.swift and VexGuestLoader.m). Those cannot be declared
 	     statically here; only our own scheme is.
 
 	     The `livecontainer` scheme is an interoperable iOS ecosystem identifier,

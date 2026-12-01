@@ -7,7 +7,7 @@
 
 ## Context
 
-Users install KlyxSign themselves and then rely on it to install everything else. A
+Users install VexSign themselves and then rely on it to install everything else. A
 version number is therefore a promise about the app surface, the published feeds,
 and the `.ipa` asset — and the promise has to be derivable without a human deciding
 what counts as major.
@@ -48,5 +48,5 @@ what counts as major.
 
 `release.yml` derives the version, regenerates the changelog, writes both feeds, and
 asserts that `minOS`, `version`, `tag`, `downloadURL`, and `sha256` agree across
-`versions[]` and `apps[]`. `Tools/klyx-arch-check.py` (R8b) asserts the published
+`versions[]` and `apps[]`. `Tools/vex-arch-check.py` (R8b) asserts the published
 minimum OS matches `project.yml`.

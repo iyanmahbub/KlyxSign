@@ -1,4 +1,4 @@
-# Using KlyxSign
+# Using VexSign
 
 Day-to-day use: what each tab does, what the IPA review screen checks, and where
 app-owned files are staged. For first-time setup, read
@@ -16,7 +16,7 @@ runtime, compatible guest and any required signing identity.
 
 Per guest you can toggle tweak injection, edit its `Info.plist`, change its icon,
 manage individual tweak files, and export or restore a checksummed sandbox backup.
-Safe Mode is per guest: after repeated rapid crashes with tweaks enabled, KlyxSign
+Safe Mode is per guest: after repeated rapid crashes with tweaks enabled, VexSign
 can offer a one-session launch without injection so you can disable the faulty tweak.
 
 The Runtime filter also shows Home Screen app records. Those records are local
@@ -24,13 +24,13 @@ signing-library metadata, not an inventory reported by iOS.
 
 ### Discover
 
-Discover merges every enabled KlyxSign repository feed by bundle identifier.
+Discover merges every enabled VexSign repository feed by bundle identifier.
 Search app name, developer or bundle ID; filter categories; inspect source health and
 versions; pin entries or hide them from the catalog; and select the offering to
- download. KlyxSign's optional first-party feeds are:
+ download. VexSign's optional first-party feeds are:
 
-- Stable: `https://raynmahbub.github.io/KlyxSign/source.json`
-- Beta / Nightly: `https://raynmahbub.github.io/KlyxSign/nightly.json`
+- Stable: `https://raynmahbub.github.io/VexSign/source.json`
+- Beta / Nightly: `https://raynmahbub.github.io/VexSign/nightly.json`
 
 A feed is catalogue metadata, not proof that an IPA is safe or signed by its author.
 Downloads still pass through the app's import/review path.
@@ -42,7 +42,7 @@ cannot currently be reached. A failed source does not have to hide its last cach
 catalogue. Per-app pin/skip rules are shared with Discover and update checks.
 
 The same tab hosts **LAN Upload**. Start the server on a trusted local network, then
-use the full session URL and six-digit PIN shown by KlyxSign. The PIN authorizes
+use the full session URL and six-digit PIN shown by VexSign. The PIN authorizes
 uploads/WebDAV writes; HTTP traffic is not encrypted, and an upload is never executed
 silently. Received IPA files enter the same review flow as Files imports.
 
@@ -61,10 +61,10 @@ recovery journal and local storage controls.
 Live Activity preferences and haptics.
 - **Vault, Storage & Diagnostics** — encrypted metadata backup, kept originals and
 runtime diagnostics.
-- **About KlyxSign** — product identity, AGPL-3.0 notice, source feeds and an
+- **About VexSign** — product identity, AGPL-3.0 notice, source feeds and an
 on-demand stable/nightly release check. The checker only reports official feed
 metadata and opens the GitHub release/download page. It does not replace or install
-KlyxSign; use a sideload workflow you trust. A feed-provided SHA-256 is not an
+VexSign; use a sideload workflow you trust. A feed-provided SHA-256 is not an
 independent signature.
 
 ---
@@ -84,7 +84,7 @@ The sheet can:
   are routing hints; they do not prove a profile grants those capabilities.
 - Offer **Sign Without Watch App**, **Sign Without Extensions** and **Strip App
   Groups** on a private working copy. The imported IPA is not modified.
-- Create a side-by-side **clone** by changing its bundle identifier. KlyxSign checks
+- Create a side-by-side **clone** by changing its bundle identifier. VexSign checks
 the selected profile against that new identifier when signing; the preflight card
 continues to describe the source bundle ID until that check runs.
 - Create a single-architecture **thin copy** from a universal IPA. Every Mach-O file
@@ -109,7 +109,7 @@ limitations behind each route, see [Signing and routing limits](signing-limits.m
 
 ### AirDrop, Files and share sheet
 
-Pick or share an IPA to KlyxSign. It stages an app-owned copy and routes it; the
+Pick or share an IPA to VexSign. It stages an app-owned copy and routes it; the
 provider's original is not overwritten. The review sheet binds to the exact bytes
 that were inspected, and will ask you to inspect again if they change.
 
@@ -131,15 +131,15 @@ upload form or token.
 
 ### Deep links
 
-The `klyxsign://` scheme is declared in `Config/Info.plist`:
+The `vexsign://` scheme is declared in `Config/Info.plist`:
 
 ```
-klyxsign://install?url=<https url>    download, then route
-klyxsign://install?path=<file path>   route a local IPA
-klyxsign://tab/<discover|containers|sources|settings>
-klyxsign://tab/library                legacy alias for Containers
-klyxsign://tab/certificates            legacy alias for Settings
-klyxsign://transfer                   start the uploader
+vexsign://install?url=<https url>    download, then route
+vexsign://install?path=<file path>   route a local IPA
+vexsign://tab/<discover|containers|sources|settings>
+vexsign://tab/library                legacy alias for Containers
+vexsign://tab/certificates            legacy alias for Settings
+vexsign://transfer                   start the uploader
 ```
 
 Links request a foreground review; they do not bypass the confirmation sheet.
@@ -160,15 +160,15 @@ expiry.
 
 Two App Intents are exposed on iOS 16+:
 
-- **Refresh KlyxSign Certificates**
-- **Check KlyxSign App Updates**
+- **Refresh VexSign Certificates**
+- **Check VexSign App Updates**
 
 They are findable in Shortcuts and can be used as automation actions, but iOS still
 decides when a personal automation runs.
 
 ### Delivery recovery
 
-KlyxSign keeps a non-secret install-attempt record and labels the point where it asked
+VexSign keeps a non-secret install-attempt record and labels the point where it asked
 iOS to take over. It cannot query system app inventory or verify launch. Retry uses
 the already signed artifact when available; it does not claim that the earlier handoff
 failed or undo a system install.
@@ -177,7 +177,7 @@ failed or undo a system install.
 
 ## Encrypted backup
 
-**Settings → Vault, Storage & Diagnostics** can export a `.klyxbackup` file.
+**Settings → Vault, Storage & Diagnostics** can export a `.vexbackup` file.
 
 The vault contains repository lists, tweak names and certificate *details* such as
 nicknames, expiry dates and team identifiers. It never contains private keys, `.p12`
@@ -186,7 +186,7 @@ sign anything, so re-import the identity itself.
 
 The format uses PBKDF2-HMAC-SHA256 (310,000 rounds) plus AES-GCM, with authenticated
 metadata. A wrong password or modified byte fails restore rather than partially
-applying. Test vectors are in `Tools/klyx-vault-vector.py`. Losing the password means
+applying. Test vectors are in `Tools/vex-vault-vector.py`. Losing the password means
 losing the file; there is no recovery path.
 
 ---
@@ -195,7 +195,7 @@ losing the file; there is no recovery path.
 
 Download, signing, transfer and transport-reported install progress appear on the Lock
 Screen and Dynamic Island (iOS 16.1+). The six-digit PIN appears only during pairing
-and is cleared at completion. If activities do not appear, enable them for KlyxSign in
+and is cleared at completion. If activities do not appear, enable them for VexSign in
 iOS Settings; the app cannot grant itself permission. The terminal activity is a
 handoff state, not an OS install receipt.
 
@@ -205,14 +205,14 @@ handoff state, not an OS install receipt.
 
 | Location | Contents |
 |---|---|
-| `Application Support/KlyxSign/StagedIPAs/` | Private copies staged from Files, links, Discover or LAN |
+| `Application Support/VexSign/StagedIPAs/` | Private copies staged from Files, links, Discover or LAN |
 | `Documents/Signed/` | Signed output artifacts |
-| `Application Support/KlyxSign/keptOriginals/` | Optional immutable source-IPA cache |
-| `Application Support/KlyxSign/Certificates/` | Certificate files used by the engines |
-| `Application Support/KlyxSign/state.json` | Signer state, including the certificate list |
+| `Application Support/VexSign/keptOriginals/` | Optional immutable source-IPA cache |
+| `Application Support/VexSign/Certificates/` | Certificate files used by the engines |
+| `Application Support/VexSign/state.json` | Signer state, including the certificate list |
 | App Group `Containers/` | Guest bundle, sandbox and tweak storage shared with runtime components |
 
-Guests run as separate processes. KlyxSign cannot kill them from the host; use the app
+Guests run as separate processes. VexSign cannot kill them from the host; use the app
 switcher.
 
 ---

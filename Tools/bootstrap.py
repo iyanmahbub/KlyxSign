@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-bootstrap.py -- verified one-tap links and copyable badges for KlyxSign.
+bootstrap.py -- verified one-tap links and copyable badges for VexSign.
 
-KlyxSign's own routes are the primary handoff (`klyxsign://source`,
-`klyxsign://install`, `klyxsign://import-cert`). Two other groups appear here:
+VexSign's own routes are the primary handoff (`vexsign://source`,
+`vexsign://install`, `vexsign://import-cert`). Two other groups appear here:
 
 * Interoperable iOS URL schemes that other clients document and that a user may
   already have installed (`altstore://`, `sidestore://`, `livecontainer://`).
@@ -19,23 +19,22 @@ is represented by its HTTPS feed or setup page instead.
 import html
 import urllib.parse
 
-REPO = "raynmahbub/KlyxSign"
-PAGES = "https://raynmahbub.github.io/KlyxSign/"
+REPO = "raynmahbub/VexSign"
+PAGES = "https://raynmahbub.github.io/VexSign/"
 FEED = PAGES + "source.json"
 
 # Interoperable iOS ecosystem URL schemes. `<scheme>://source?url=<feed>` is the
-# documented route for each of these clients; KlyxSign never depends on one.
+# documented route for each of these clients; VexSign never depends on one.
 SOURCE_SCHEMES = {
     "altstore": "AltStore",
     "sidestore": "SideStore",
     "livecontainer": "LiveContainer",
-    "sideinstaller": "SideInstaller",
 }
 
-# KlyxSign's own URI can request a foreground preflight. External source clients
+# VexSign's own URI can request a foreground preflight. External source clients
 # are intentionally not exposed as install-flow destinations here.
 INSTALL_SCHEMES = {
-    "klyxsign": "KlyxSign",
+    "vexsign": "VexSign",
 }
 
 
@@ -70,7 +69,7 @@ def source_link(scheme, feed=FEED):
     return f"{scheme}://source?url={encode(feed)}"
 
 
-def install_link(ipa_url, scheme="klyxsign"):
+def install_link(ipa_url, scheme="vexsign"):
     """Request installation/inspection of an IPA hosted at a public HTTPS URL."""
     if scheme not in INSTALL_SCHEMES:
         raise ValueError(f"{scheme!r} is not a documented install scheme; have "
@@ -82,18 +81,18 @@ def install_link(ipa_url, scheme="klyxsign"):
 
 
 def credential_import_link():
-    """Open KlyxSign's source-agnostic, Files-based credential-import route."""
-    return "klyxsign://import-cert"
+    """Open VexSign's source-agnostic, Files-based credential-import route."""
+    return "vexsign://import-cert"
 
 
 def handoff(kind, url):
-    """Public-data-only KlyxSign source/install handoff. Never runs a shell command."""
+    """Public-data-only VexSign source/install handoff. Never runs a shell command."""
     if not _public_https_url(url):
         raise ValueError("Use a public HTTPS URL without credentials, whitespace or fragments")
     if kind not in ("source", "ipa"):
         raise ValueError("Choose source or ipa")
     route = "source" if kind == "source" else "install"
-    return f"klyxsign://{route}?url={encode(url)}"
+    return f"vexsign://{route}?url={encode(url)}"
 
 
 def markdown(client_name, link):
@@ -124,9 +123,9 @@ def html_badge(client_name, link, action="add source"):
 
 
 def all_links(feed=FEED, ipa_url=None):
-    """Return the KlyxSign feed, neutral credential route and compatible source destinations."""
+    """Return the VexSign feed, neutral credential route and compatible source destinations."""
     out = {scheme: source_link(scheme, feed) for scheme in SOURCE_SCHEMES}
-    out["klyxsign_source"] = handoff("source", feed)
+    out["vexsign_source"] = handoff("source", feed)
     out["credential_import"] = credential_import_link()
     if ipa_url:
         for scheme in INSTALL_SCHEMES:
@@ -142,37 +141,36 @@ def all_badges(feed=FEED, ipa_url=None):
         snippets.append((f"{name} source", markdown_badge(name, link), html_badge(name, link)))
 
     own_source = handoff("source", feed)
-    snippets.append(("KlyxSign source handoff",
-                     markdown_badge("KlyxSign", own_source, "add source"),
-                     html_badge("KlyxSign", own_source, "add source")))
+    snippets.append(("VexSign source handoff",
+                     markdown_badge("VexSign", own_source, "add source"),
+                     html_badge("VexSign", own_source, "add source")))
 
     credential_import = credential_import_link()
-    snippets.append(("KlyxSign credential import",
-                     markdown_badge("KlyxSign", credential_import, "import signing credentials"),
-                     html_badge("KlyxSign", credential_import, "import signing credentials")))
+    snippets.append(("VexSign credential import",
+                     markdown_badge("VexSign", credential_import, "import signing credentials"),
+                     html_badge("VexSign", credential_import, "import signing credentials")))
 
     if ipa_url:
-        link = install_link(ipa_url, "klyxsign")
-        snippets.append(("KlyxSign preflight handoff",
-                         markdown_badge("KlyxSign", link, "open KlyxSign preflight"),
-                         html_badge("KlyxSign", link, "open KlyxSign preflight")))
+        link = install_link(ipa_url, "vexsign")
+        snippets.append(("VexSign preflight handoff",
+                         markdown_badge("VexSign", link, "open VexSign preflight"),
+                         html_badge("VexSign", link, "open VexSign preflight")))
     return snippets
 
 
 def main():
     print(f"feed    {FEED}")
     print()
-    print(f"{'KlyxSign source':<30} {handoff('source', FEED)}")
+    print(f"{'VexSign source':<30} {handoff('source', FEED)}")
     for scheme, name in SOURCE_SCHEMES.items():
         print(f"{name:<30} {source_link(scheme)}")
-    print(f"{'KlyxSign credential import':<30} {credential_import_link()}")
-    print("  SideInstaller is an optional source client; this generator does not expose it as an install destination.")
+    print(f"{'VexSign credential import':<30} {credential_import_link()}")
     print("  Custom schemes are handed to an already installed client; the HTTPS feed needs no app at all.")
     print()
 
-    example = f"https://github.com/{REPO}/releases/latest/download/KlyxSign.ipa"
+    example = f"https://github.com/{REPO}/releases/latest/download/VexSign.ipa"
     for scheme in INSTALL_SCHEMES:
-        print(f"{'KlyxSign preflight':<30} {install_link(example, scheme)}")
+        print(f"{'VexSign preflight':<30} {install_link(example, scheme)}")
     print("\nCopyable Markdown and HTML badges:")
     for label, markdown_snippet, html_snippet in all_badges(ipa_url=example):
         print(f"\n{label}\n  {markdown_snippet}\n  {html_snippet}")

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OTA Generator — KlyxSign</title>
+<title>OTA Generator — VexStore</title>
 <meta name="description" content="Build an itms-services:// install link (and its manifest.plist) for an IPA you host.">
 <meta name="theme-color" content="#0b0b0f">
 <link rel="icon" href="assets/favicon.png" type="image/png">
@@ -14,14 +14,14 @@
 <header class="site-header">
   <a class="brand" href="index.html">
     <img class="brand-mark" src="assets/favicon.png" width="30" height="30" alt="">
-    KlyxSign
+    VexStore
   </a>
   <nav class="site-nav" aria-label="Sections">
     <a href="index.html">Install</a>
     <a href="index.html#bootstrap">Source feed</a>
     <a href="inspector.html">Inspector</a>
     <a href="installer.html">OTA Generator</a>
-    <a href="https://github.com/raynmahbub/KlyxSign">GitHub</a>
+    <a href="https://github.com/raynmahbub/VexSign">GitHub</a>
   </nav>
 </header>
 
@@ -45,7 +45,7 @@
 
     <p>
       <label for="ipa-url"><strong>IPA URL</strong> (https, direct link to the .ipa)</label><br>
-      <input id="ipa-url" type="url" required placeholder="https://example.com/KlyxSign.ipa"
+      <input id="ipa-url" type="url" required placeholder="https://example.com/VexSign.ipa"
              style="width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);
                     background:var(--bg-sunken);color:var(--text);font:inherit">
     </p>
@@ -60,7 +60,7 @@
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
       <p>
         <label for="bundle-id"><strong>Bundle identifier</strong></label><br>
-        <input id="bundle-id" type="text" required value="com.klyxsign.app"
+        <input id="bundle-id" type="text" required value="com.vexsign.app"
                style="width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);
                       background:var(--bg-sunken);color:var(--text);font:inherit">
       </p>
@@ -74,7 +74,7 @@
 
     <p>
       <label for="title"><strong>Title</strong></label><br>
-      <input id="title" type="text" required value="KlyxSign"
+      <input id="title" type="text" required value="VexSign"
              style="width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);
                     background:var(--bg-sunken);color:var(--text);font:inherit">
     </p>
@@ -164,7 +164,7 @@
 <script>
 'use strict';
 
-const { $, detectPlatform, renderQR, manifestURL, buildManifest } = window.Klyx;
+const { $, detectPlatform, renderQR, manifestURL, buildManifest } = window.VexStore;
 
 const form = $('#ota-form');
 const output = $('#output');
@@ -207,7 +207,7 @@ function validate(v) {
   }
 
   if (!v.bundleID || !/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v.bundleID)) {
-    problems.push('The bundle identifier must be a reverse-DNS string, e.g. com.klyxsign.app.');
+    problems.push('The bundle identifier must be a reverse-DNS string, e.g. com.vexsign.app.');
   }
 
   if (!v.version) problems.push('Version is required.');

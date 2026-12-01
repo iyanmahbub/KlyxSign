@@ -1,5 +1,5 @@
 /* ==========================================================================
-   app.js — shared logic for the KlyxSign portal.
+   app.js — shared logic for the VexStore portal.
 
    No framework, no build step. Everything here is defensive: the portal is a
    static page served from GitHub Pages and must degrade to a readable message
@@ -8,17 +8,19 @@
 
 'use strict';
 
-const KLYX = {
-  bundleID: 'com.klyxsign.app',
-  scheme: 'klyxsign',
+const VEX = {
+  storeID: 'vexstore',
+  storeName: 'VexStore',
+  bundleID: 'com.vexsign.app',
+  scheme: 'vexsign',
   minimumOS: 16,
-  repo: 'raynmahbub/KlyxSign',
+  repo: 'raynmahbub/VexSign',
   sourcePath: 'source.json',
 
-  /* Where this site is published. KlyxSign serves its own Stable feed. */
-  pagesURL: 'https://raynmahbub.github.io/KlyxSign/',
+  /* Where this site is published. VexStore publishes the VexSign Stable feed. */
+  pagesURL: 'https://raynmahbub.github.io/VexSign/',
 
-  installScheme: { id: 'klyxsign', name: 'KlyxSign', scheme: 'klyxsign://install?url=' },
+  installScheme: { id: 'vexsign', name: 'VexSign', scheme: 'vexsign://install?url=' },
 };
 
 /* ------------------------------------------------------------------ utils */
@@ -89,8 +91,8 @@ function detectPlatform() {
 
 async function loadSource() {
   const candidates = [
-    new URL(KLYX.sourcePath, location.href).href,
-    new URL(`../${KLYX.sourcePath}`, location.href).href,
+    new URL(VEX.sourcePath, location.href).href,
+    new URL(`../${VEX.sourcePath}`, location.href).href,
   ];
 
   let lastError = null;
@@ -129,15 +131,15 @@ function normalizeSource(raw) {
         sha256: v.sha256 || (v.date ? null : null),
         size: v.size || 0,
         published: v.date || v.published || null,
-        minOS: v.minOS || app.minOSVersion || KLYX.minimumOS,
+        minOS: v.minOS || app.minOSVersion || VEX.minimumOS,
       };
     }
   }
 
   return {
-    name: raw.name || 'KlyxSign',
+    name: raw.name || 'VexSign',
     subtitle: raw.subtitle || '',
-    repository: raw.repository || `https://github.com/${KLYX.repo}`,
+    repository: raw.repository || `https://github.com/${VEX.repo}`,
     latest,
     versions: versions.filter(v => v && (v.url || v.tag)),
   };
@@ -152,11 +154,11 @@ function normalizeSource(raw) {
  */
 function renderQR(container, text) {
   if (!container) return false;
-  if (!window.KlyxQR || typeof window.KlyxQR.svg !== 'function') return false;
+  if (!window.VexQR || typeof window.VexQR.svg !== 'function') return false;
 
   try {
     // Byte mode, level M; the encoder picks the smallest version that fits.
-    container.innerHTML = window.KlyxQR.svg(text, { cellSize: 4, margin: 0 });
+    container.innerHTML = window.VexQR.svg(text, { cellSize: 4, margin: 0 });
     const svg = container.querySelector('svg');
     if (svg) {
       svg.setAttribute('width', '100%');
@@ -238,9 +240,9 @@ function injectFooter() {
   if (!footer) return;
   footer.innerHTML = `
     <p>
-      KlyxSign is an original standalone iOS product by Rayn Mahbub. Open-source component
+      VexSign is an original standalone iOS product by Rayn Mahbub. Open-source component
       notices, license terms and corresponding source are available in the
-      <a href="https://github.com/${KLYX.repo}">KlyxSign repository</a>.
+      <a href="https://github.com/${VEX.repo}">VexSign repository</a>.
     </p>
     <p>
       This portal runs entirely in your browser. Files you inspect are never uploaded.
@@ -250,9 +252,9 @@ function injectFooter() {
 
 /* --------------------------------------------------------- source feed */
 
-/* KlyxSign publishes its own source.json at the Pages feed URL. */
+/* VexSign publishes its own source.json at the Pages feed URL. */
 function publishedFeedURL() {
-  return KLYX.pagesURL + KLYX.sourcePath;
+  return VEX.pagesURL + VEX.sourcePath;
 }
 
 /* The exact URL used by optional source clients and the portal's feed link. */
@@ -260,15 +262,15 @@ function sourceFeedURL() {
   return publishedFeedURL();
 }
 
-/* KlyxSign's own route requests inspection/preflight; it cannot install itself. */
-function klyxInstallLink(source) {
+/* VexSign's own route requests inspection/preflight; it cannot install itself. */
+function vexInstallLink(source) {
   const latest = source && source.latest;
   if (!latest || !latest.url || !isPublicHTTPSURL(latest.url)) return null;
-  return KLYX.installScheme.scheme + encodeURIComponent(latest.url);
+  return VEX.installScheme.scheme + encodeURIComponent(latest.url);
 }
 
-function klyxCredentialImportLink() {
-  return 'klyxsign://import-cert';
+function vexCredentialImportLink() {
+  return 'vexsign://import-cert';
 }
 
 function isPublicHTTPSURL(raw) {
@@ -288,13 +290,13 @@ function renderSourceSection() {
   if (stable) stable.textContent = stableURL;
   if (open) {
     open.href = stableURL;
-    open.textContent = 'Open KlyxSign Stable feed';
+    open.textContent = 'Open VexSign Stable feed';
   }
 }
 
 function renderBootstrapLinks() {
   const credential = $('#credential-import-btn');
-  if (credential) credential.href = klyxCredentialImportLink();
+  if (credential) credential.href = vexCredentialImportLink();
 }
 
 /* ------------------------------------------------------------------ boot */
@@ -308,9 +310,9 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 /* Expose the small API for page-specific scripts (loaded after this file). */
-window.Klyx = {
-  KLYX, $, $$, el, formatBytes, formatDate, detectPlatform,
+window.VexStore = {
+  VEX, $, $$, el, formatBytes, formatDate, detectPlatform,
   loadSource, normalizeSource, renderQR, manifestURL, buildManifest,
-  publishedFeedURL, sourceFeedURL, klyxInstallLink,
-  klyxCredentialImportLink, isPublicHTTPSURL, renderBootstrapLinks,
+  publishedFeedURL, sourceFeedURL, vexInstallLink,
+  vexCredentialImportLink, isPublicHTTPSURL, renderBootstrapLinks,
 };

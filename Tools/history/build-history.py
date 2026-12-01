@@ -10,7 +10,7 @@ branch.
 
 Usage
 -----
-    python3 Tools/history/build-history.py --out arena/a9b64862-klyxsign
+    python3 Tools/history/build-history.py --out arena/a9b64862-vexsign
 
 Each brick is a dict:
     key      stable id, also the idempotency key
@@ -89,11 +89,11 @@ project file itself is generated and gitignored, so a change to a target is a
 reviewable diff in YAML rather than an unreadable pbxproj.""")
 brick(key="floor", type="build", scope="app", add=["Config/Info.plist"],
       subject="declare the iOS 16 deployment floor and app identity",
-      body="""The host plist carries the bundle identifier, the URL scheme KlyxSign owns,
+      body="""The host plist carries the bundle identifier, the URL scheme VexSign owns,
 the document types it opens, and the background modes its jobs need. Every key
 here is load-bearing: a missing NSSupportsLiveActivities silently disables the
 extension, and a wrong BGTaskScheduler identifier throws at registration.""")
-brick(key="entitlements", type="build", scope="app", add=["Config/KlyxSign.entitlements"],
+brick(key="entitlements", type="build", scope="app", add=["Config/VexSign.entitlements"],
       subject="declare the entitlement set the app actually needs",
       body="""Four keys, each traceable to a capability implemented in Core/ or Services/:
 debugger attach for the guest JIT path, the increased memory limit, the shared
@@ -101,9 +101,9 @@ app group, and one keychain access group. Anything a profile cannot grant is
 deliberately absent and documented in the file, because an ungrantable
 entitlement fails at install rather than at build.""")
 brick(key="brand", type="build", scope="design", add=[
-        "KlyxSign/Resources/Brand/Brand.png", "KlyxSign/Resources/Brand/Brandmark.png",
-        "KlyxSign/Resources/Brand/AppIcon.png", "KlyxSign/Resources/Brand/AppIconDark.png",
-        "KlyxSign/Resources/Brand/AppIconTinted.png", "KlyxSign/Resources/Brand/AppIconClear.png"],
+        "VexSign/Resources/Brand/Brand.png", "VexSign/Resources/Brand/Brandmark.png",
+        "VexSign/Resources/Brand/AppIcon.png", "VexSign/Resources/Brand/AppIconDark.png",
+        "VexSign/Resources/Brand/AppIconTinted.png", "VexSign/Resources/Brand/AppIconClear.png"],
       subject="add the master artwork and its icon derivatives",
       body="""One master, five derivatives: full-bleed light, dark, tinted and clear
 appearances plus a transparent brandmark. The derivatives are committed rather
@@ -119,18 +119,18 @@ brick(key="stage", type="build", scope="design", add=["Tools/stage-assets.py"],
       body="""Assets.xcassets is generated and gitignored: committed derived copies drift
 from the master, and XcodeGen needs the directory to exist before it can
 reference it. This script is the only writer.""")
-brick(key="prepare", type="build", scope="tools", add=["Tools/klyx-prepare.sh"],
+brick(key="prepare", type="build", scope="tools", add=["Tools/vex-prepare.sh"],
       subject="add the idempotent prepare script",
       body="""One entry point that stages assets and leaves the tree unchanged on a second
 run. CI runs it twice and fails on a dirty tree, which is how a non-deterministic
 staging step gets caught before it produces an unreproducible build.""")
 brick(key="licence", type="docs", scope="release", add=["LICENSE"],
-      subject="license KlyxSign under AGPL-3.0",
+      subject="license VexSign under AGPL-3.0",
       body="""An on-device signer handles private keys and runs guest code, so the licence
 has to keep derivatives open. AGPL-3.0 covers the app, the C cores, and the
 portal that serves the feeds.""")
 brick(key="readme", type="docs", scope="docs", add=["README.md"],
-      subject="introduce KlyxSign and its bootstrap routes",
+      subject="introduce VexSign and its bootstrap routes",
       body="""The README states what the product is, how to get it onto a device once, and
 what it deliberately does not do. Bootstrap is the hardest part for a new user,
 so the flow is documented before the feature list.""")
@@ -148,69 +148,69 @@ green pipeline instead of describing a different one.""")
 # ===========================================================================
 # Phase B — the shared contract: DTOs and ports (Foundation-only)
 # ===========================================================================
-brick(key="pkg-shared", type="build", scope="core", add=["Packages/KlyxShared/Package.swift"],
+brick(key="pkg-shared", type="build", scope="core", add=["Packages/VexShared/Package.swift"],
       subject="create the Foundation-only shared package",
-      body="""KlyxShared is the seam every other layer meets. Its package manifest allows
+      body="""VexShared is the seam every other layer meets. Its package manifest allows
 Foundation and nothing else: no SwiftUI, no Security, no Network, no CryptoKit.
 If a type needs one of those, it belongs in an adapter, not in the contract.""")
-brick(key="env", type="feat", scope="core", add=["Packages/KlyxShared/Sources/KlyxShared/KlyxEnvironment.swift"],
+brick(key="env", type="feat", scope="core", add=["Packages/VexShared/Sources/VexShared/VexEnvironment.swift"],
       subject="define the identity constants every layer reads",
       body="""Bundle identifier, app group, URL scheme and transfer port live in exactly one
 file. The architecture gate asserts they match project.yml, the host plist and
 the Live Activity extension, because a mismatch there fails silently at runtime.""")
-brick(key="signingports", type="feat", scope="signing", add=["Packages/KlyxShared/Sources/KlyxShared/SigningPorts.swift"],
+brick(key="signingports", type="feat", scope="signing", add=["Packages/VexShared/Sources/VexShared/SigningPorts.swift"],
       subject="declare the signing and identity ports",
       body="""One cohesive contract for everything a screen may ask of signing: reviewed IPA
 value types, the identity and profile summaries, the signing engine port, the
 certificate port and the vault port. Cohesive by capability, not by screen, so a
 view is not told about two dozen protocols to render one card.""")
-brick(key="catalogports", type="feat", scope="discover", add=["Packages/KlyxShared/Sources/KlyxShared/CatalogPorts.swift"],
+brick(key="catalogports", type="feat", scope="discover", add=["Packages/VexShared/Sources/VexShared/CatalogPorts.swift"],
       subject="declare the catalog and repository ports",
-      body="""Repository feeds are the only data KlyxSign does not produce itself, so their
+      body="""Repository feeds are the only data VexSign does not produce itself, so their
 normalised shape is declared here: a catalog entry collapsed across sources, an
 offering with its digest, and per-source health. The portal publishes the same
 schema, which is why the DTOs stay Foundation-only and Codable.""")
-brick(key="containerports", type="feat", scope="containers", add=["Packages/KlyxShared/Sources/KlyxShared/ContainerPorts.swift"],
+brick(key="containerports", type="feat", scope="containers", add=["Packages/VexShared/Sources/VexShared/ContainerPorts.swift"],
       subject="declare the guest runtime ports",
       body="""A guest app is described by what the host needs to render it: its bundle,
 version, icon, expiry and tweak toggles. The runtime port never exposes the
 loader, the hook engine or the sandbox paths, because a view that knows those
 cannot be previewed.""")
-brick(key="transferports", type="feat", scope="transport", add=["Packages/KlyxShared/Sources/KlyxShared/TransferPorts.swift"],
+brick(key="transferports", type="feat", scope="transport", add=["Packages/VexShared/Sources/VexShared/TransferPorts.swift"],
       subject="declare the device transport and delivery ports",
       body="""Pairing state, tunnel probe results and delivery outcomes are modelled as
 explicit values rather than callbacks, so the UI can show why a route is
 unavailable without owning the transport.""")
-brick(key="settingsports", type="feat", scope="settings", add=["Packages/KlyxShared/Sources/KlyxShared/SettingsPorts.swift"],
+brick(key="settingsports", type="feat", scope="settings", add=["Packages/VexShared/Sources/VexShared/SettingsPorts.swift"],
       subject="declare the settings, rules and recovery ports",
       body="""Preferences, routing rules, safe-mode state and backup outcomes are contracts
 here. Settings is one searchable index, so its model has to be queryable without
 touching a store.""")
-brick(key="appearance", type="feat", scope="design", add=["Packages/KlyxShared/Sources/KlyxShared/Appearance.swift"],
+brick(key="appearance", type="feat", scope="design", add=["Packages/VexShared/Sources/VexShared/Appearance.swift"],
       subject="model themes, accents and tab order",
       body="""Seven themes, eight accents, a persisted launch tab and a reorderable tab bar.
-Keeping the model in KlyxShared lets the settings UI and the shell agree without
+Keeping the model in VexShared lets the settings UI and the shell agree without
 either importing the other.""")
-brick(key="pipeline", type="feat", scope="signing", add=["Packages/KlyxShared/Sources/KlyxShared/Pipeline.swift"],
+brick(key="pipeline", type="feat", scope="signing", add=["Packages/VexShared/Sources/VexShared/Pipeline.swift"],
       subject="model the review pipeline as five explicit stages",
       body="""Inspect, sign, deliver, verify, done. A single enum shared by the sheet and the
 mini-player means the two surfaces cannot disagree about where a job is.""")
-brick(key="routefallbacks", type="feat", scope="signing", add=["Packages/KlyxShared/Sources/KlyxShared/RouteFallbacks.swift"],
+brick(key="routefallbacks", type="feat", scope="signing", add=["Packages/VexShared/Sources/VexShared/RouteFallbacks.swift"],
       subject="model recovery actions for a failed route",
       body="""Every failure that has a next step gets a typed action instead of a string: strip
 extensions, strip app groups, drop the watch app, clone the bundle id, re-audit.
 The planner is pure, so the suggestions are testable without a device.""")
-brick(key="signingrules", type="feat", scope="settings", add=["Packages/KlyxShared/Sources/KlyxShared/SigningRules.swift"],
+brick(key="signingrules", type="feat", scope="settings", add=["Packages/VexShared/Sources/VexShared/SigningRules.swift"],
       subject="model signing rules and their defaults",
       body="""Smart route, strip seeds, safe-mode guard and post-install cleanup are persisted
 preferences with documented defaults. Modelling them as values keeps the policy
 readable and the reset behaviour obvious.""")
-brick(key="selfupdate", type="feat", scope="release", add=["Packages/KlyxShared/Sources/KlyxShared/SelfUpdate.swift"],
+brick(key="selfupdate", type="feat", scope="release", add=["Packages/VexShared/Sources/VexShared/SelfUpdate.swift"],
       subject="model release channels and update checks",
-      body="""Stable and beta are separate feeds with separate channels. KlyxSign reads them
+      body="""Stable and beta are separate feeds with separate channels. VexSign reads them
 and opens the release page; it never installs over itself, and the model says so
 by exposing only a link.""")
-brick(key="diag", type="feat", scope="signing", add=["Packages/KlyxShared/Sources/KlyxShared/SigningDiagnostics.swift"],
+brick(key="diag", type="feat", scope="signing", add=["Packages/VexShared/Sources/VexShared/SigningDiagnostics.swift"],
       subject="define the diagnostic vocabulary",
       body="""Failure classes are shared values, not prose, so the same cause reads the same
 way in the pipeline sheet, the certificate screen and a shared log.""")
@@ -218,44 +218,44 @@ way in the pipeline sheet, the certificate screen and a shared log.""")
 # ===========================================================================
 # Phase C — first-party C11 and Objective-C cores
 # ===========================================================================
-brick(key="macho-h", type="feat", scope="core", add=["Core/KlyxMachO/KlyxMachO.h"],
+brick(key="macho-h", type="feat", scope="core", add=["Core/VexMachO/VexMachO.h"],
       subject="define the Mach-O parsing and mutating C API",
       body="""A narrow C surface over a 64-bit Mach-O: read the header and load commands,
 prepare a slice for an embedded signature, and write a superblob. Everything the
 signer needs, nothing about how it is stored.""")
-brick(key="macho-c", type="feat", scope="core", add=["Core/KlyxMachO/KlyxMachO.c"],
+brick(key="macho-c", type="feat", scope="core", add=["Core/VexMachO/VexMachO.c"],
       subject="implement the Mach-O parser and signature embedder",
       body="""Strict C11 with -Wall -Wextra -Werror. The parser bounds-checks every offset
 against the mapped file, rejects overlapping segments, and grows __LINKEDIT by a
 page when the existing space cannot hold the blob. It is built and exercised on
 Linux in CI against a generated ARM64 fixture.""")
-brick(key="zip", type="feat", scope="core", add=["Core/KlyxMachO/KlyxZip.h", "Core/KlyxMachO/KlyxZip.c"],
+brick(key="zip", type="feat", scope="core", add=["Core/VexMachO/VexZip.h", "Core/VexMachO/VexZip.c"],
       subject="add a bounded ZIP reader and writer for IPAs",
       body="""An IPA is a ZIP, and a hostile one is the first thing a signer is handed. This
 module refuses entries whose declared size disagrees with the bytes it decompresses,
 caps the total output, and verifies CRCs, so a decompression bomb fails closed.""")
-brick(key="devicelink", type="feat", scope="transport", add=["Core/KlyxDeviceLink/KlyxDeviceLink.h", "Core/KlyxDeviceLink/KlyxDeviceLink.c"],
+brick(key="devicelink", type="feat", scope="transport", add=["Core/VexDeviceLink/VexDeviceLink.h", "Core/VexDeviceLink/VexDeviceLink.c"],
       subject="implement the Lockdown plist framing and AFC codec",
       body="""The device link is a plain TCP socket carrying length-framed property lists.
 Framing, XML plist encoding and the AFC operations for install and file transfer
 are implemented here so the transport has no external dependency and can be
 verified off-device.""")
-brick(key="hook", type="feat", scope="containers", add=["Core/KlyxHook/KlyxHook.h", "Core/KlyxHook/KlyxHook.c"],
+brick(key="hook", type="feat", scope="containers", add=["Core/VexHook/VexHook.h", "Core/VexHook/VexHook.c"],
       subject="implement the ARM64 inline hooking engine",
       body="""A prologue relocator that survives the small instruction set Apple actually
 emits at function heads, plus a Mach-O GOT rebinder and an Objective-C swizzler.
 This is what lets a guest load tweaks without patching the system.""")
-brick(key="guestloader", type="feat", scope="containers", add=["Core/KlyxGuestRuntime/KlyxGuestLoader.h", "Core/KlyxGuestRuntime/KlyxGuestLoader.m"],
+brick(key="guestloader", type="feat", scope="containers", add=["Core/VexGuestRuntime/VexGuestLoader.h", "Core/VexGuestRuntime/VexGuestLoader.m"],
       subject="load a guest bundle in-process with tweak injection",
       body="""The loader maps the guest's main binary, applies the hook engine, dlopens the
 tweak loader unless the guest asks it not to, and hands control back. The opt-out
 flags it reads are the same ones Safe Mode writes.""")
-brick(key="sandboxhooks", type="feat", scope="containers", add=["Core/KlyxGuestRuntime/KlyxSandboxHooks.h", "Core/KlyxGuestRuntime/KlyxSandboxHooks.m"],
+brick(key="sandboxhooks", type="feat", scope="containers", add=["Core/VexGuestRuntime/VexSandboxHooks.h", "Core/VexGuestRuntime/VexSandboxHooks.m"],
       subject="redirect guest container paths and keychain calls",
       body="""A guest expects its own container and its own keychain. These hooks rewrite
 device paths into the app group and answer `SecItem` from a per-guest namespace,
 so two guests of the same app cannot see each other's data.""")
-brick(key="bridging", type="build", scope="core", add=["KlyxSign/Shared/KlyxSign-Bridging-Header.h"],
+brick(key="bridging", type="build", scope="core", add=["VexSign/Shared/VexSign-Bridging-Header.h"],
       subject="expose the C cores through one bridging header",
       body="""Swift sees the four C modules through a single header. Nothing else may
 #include them directly, and the architecture gate enforces that: a feature that
@@ -264,50 +264,50 @@ reaches past the bridging header is a boundary leak.""")
 # ===========================================================================
 # Phase D — the design system
 # ===========================================================================
-brick(key="ds-pkg", type="build", scope="design", add=["Packages/KlyxDesignSystem/Package.swift"],
+brick(key="ds-pkg", type="build", scope="design", add=["Packages/VexDesignSystem/Package.swift"],
       subject="create the SwiftUI design system package",
-      body="""The design system depends on SwiftUI and KlyxShared only. The compiler then
+      body="""The design system depends on SwiftUI and VexShared only. The compiler then
 physically forbids a token file from importing Security, Network or a C engine,
 which is the cheapest boundary there is.""")
-brick(key="tokens", type="feat", scope="design", add=["Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/Tokens.swift"],
+brick(key="tokens", type="feat", scope="design", add=["Packages/VexDesignSystem/Sources/VexDesignSystem/Tokens.swift"],
       subject="add spacing, radius, motion and typography tokens",
       body="""Numeric tokens instead of literals in views: one place to change a gutter, and a
 review can tell a deliberate 12pt inset from a typo.""")
-brick(key="theme", type="feat", scope="design", add=["Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/Theme.swift"],
+brick(key="theme", type="feat", scope="design", add=["Packages/VexDesignSystem/Sources/VexDesignSystem/Theme.swift"],
       subject="add the seven theme palettes and gradient backgrounds",
       body="""Each theme is a complete palette rather than a tint, so contrast and surface
 hierarchy hold in all seven. The background view owns the gradient so no screen
 re-implements it.""")
-brick(key="glass", type="feat", scope="design", add=["Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/GlassEffect.swift"],
+brick(key="glass", type="feat", scope="design", add=["Packages/VexDesignSystem/Sources/VexDesignSystem/GlassEffect.swift"],
       subject="add the glass surface with an iOS 16 fallback ladder",
       body="""glassEffect exists on the newest SDK only, and the deployment floor is 16.0. The
 fallback ladder goes material, then tint over a solid surface, and honours reduce
 transparency, so the look degrades instead of disappearing.""")
-brick(key="cards", type="feat", scope="design", add=["Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/Cards.swift"],
+brick(key="cards", type="feat", scope="design", add=["Packages/VexDesignSystem/Sources/VexDesignSystem/Cards.swift"],
       subject="add the shared card surfaces",
       body="""Rounded translucent surfaces used by Settings, Discover and the pre-flight
 audit. One implementation keeps corner radii and padding consistent across tabs.""")
-brick(key="statuspill", type="feat", scope="design", add=["Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/StatusPill.swift"],
+brick(key="statuspill", type="feat", scope="design", add=["Packages/VexDesignSystem/Sources/VexDesignSystem/StatusPill.swift"],
       subject="add status pills for audit results",
       body="""Green, amber, red and neutral, with the label always present so colour is never
 the only signal.""")
-brick(key="stepper", type="feat", scope="design", add=["Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/StageStepper.swift"],
+brick(key="stepper", type="feat", scope="design", add=["Packages/VexDesignSystem/Sources/VexDesignSystem/StageStepper.swift"],
       subject="add the pipeline stage stepper",
       body="""A horizontal stepper whose states come from the shared pipeline enum, so the
 header cannot claim a stage the job has not reached.""")
-brick(key="banner", type="feat", scope="design", add=["Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/Banner.swift"],
+brick(key="banner", type="feat", scope="design", add=["Packages/VexDesignSystem/Sources/VexDesignSystem/Banner.swift"],
       subject="add inline banners for safe mode and recovery",
       body="""One banner component for every advisory strip in the app, including the safe-mode
 notice, so severity styling is decided once.""")
-brick(key="flowlayout", type="feat", scope="design", add=["Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/FlowLayout.swift"],
+brick(key="flowlayout", type="feat", scope="design", add=["Packages/VexDesignSystem/Sources/VexDesignSystem/FlowLayout.swift"],
       subject="add a flow layout for chip rows",
       body="""Categories and filters wrap instead of scrolling horizontally, which keeps every
 option visible on a small screen without a gesture.""")
-brick(key="shimmer", type="feat", scope="design", add=["Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/Shimmer.swift"],
+brick(key="shimmer", type="feat", scope="design", add=["Packages/VexDesignSystem/Sources/VexDesignSystem/Shimmer.swift"],
       subject="add a reduce-motion-aware shimmer placeholder",
       body="""Loading states read as loading without animation when the user asks for reduced
 motion.""")
-brick(key="screenfactoryport", type="feat", scope="design", add=["Packages/KlyxDesignSystem/Sources/KlyxDesignSystem/ScreenFactoryPort.swift"],
+brick(key="screenfactoryport", type="feat", scope="design", add=["Packages/VexDesignSystem/Sources/VexDesignSystem/ScreenFactoryPort.swift"],
       subject="declare the screen factory port",
       body="""One protocol that hands a port bundle to a screen. Previews and tests bind their
 own factory, so no screen has to be opened by navigating the real app.""")
@@ -315,65 +315,65 @@ own factory, so no screen has to be opened by navigating the real app.""")
 # ===========================================================================
 # Phase E — the signing engine (Swift half)
 # ===========================================================================
-brick(key="cdn", type="feat", scope="signing", add=["KlyxSign/Services/Signing/CodeDirectorySerializer.swift"],
+brick(key="cdn", type="feat", scope="signing", add=["VexSign/Services/Signing/CodeDirectorySerializer.swift"],
       subject="serialize the CodeDirectory",
       body="""Version 20400 with SHA-256 pages at the 16 KiB page size Apple uses on arm64. The
 serializer is a pure function over the page digests, which is what makes it
 testable against a fixture without a device.""")
-brick(key="cms", type="feat", scope="signing", add=["KlyxSign/Services/Signing/CMSBuilder.swift"],
+brick(key="cms", type="feat", scope="signing", add=["VexSign/Services/Signing/CMSBuilder.swift"],
       subject="build the detached CMS signature",
       body="""RFC 5652 SignedData over the code directory, with the entitlements as a signed
 attribute and Apple's required digest algorithms. Written by hand because the
 alternative is an OpenSSL dependency in the one place that touches private keys.""")
-brick(key="sealer", type="feat", scope="signing", add=["KlyxSign/Services/Signing/BundleResourceSealer.swift"],
+brick(key="sealer", type="feat", scope="signing", add=["VexSign/Services/Signing/BundleResourceSealer.swift"],
       subject="seal bundle resources in v1 and v2 order",
       body="""_CodeSignature/CodeResources has to list every resource with its digest and must
 not list itself. v1 rules and v2 rules disagree about nested code, so both are
 written in the order the verifier expects.""")
-brick(key="helper-cd", type="feat", scope="signing", add=["KlyxSign/Services/Signing/CodeSignerHelpers+CodeDirectory.swift"],
+brick(key="helper-cd", type="feat", scope="signing", add=["VexSign/Services/Signing/CodeSignerHelpers+CodeDirectory.swift"],
       subject="compute code directories per slice",
       body="""Universal binaries get one code directory per slice, and the special slots
 (entitlements, requirements, info plist, resources) have to be filled in a fixed
 order. This is the piece that makes a FAT app verify.""")
-brick(key="helper", type="feat", scope="signing", add=["KlyxSign/Services/Signing/CodeSignerHelpers.swift"],
+brick(key="helper", type="feat", scope="signing", add=["VexSign/Services/Signing/CodeSignerHelpers.swift"],
       subject="assemble the superblob and embed it",
       body="""Builds the CS_SuperBlob, asks the C core to grow __LINKEDIT, and writes the blob at
 the offset the load command advertises. Any failure here leaves a binary that
 will not launch, so every step is checked before the write.""")
-brick(key="signer", type="feat", scope="signing", add=["KlyxSign/Services/Signing/CodeSignerService.swift"],
+brick(key="signer", type="feat", scope="signing", add=["VexSign/Services/Signing/CodeSignerService.swift"],
       subject="sign a bundle inside-out",
       body="""Frameworks and app extensions are signed before the app that contains them, and
 only then is the app sealed. Signing in the wrong order produces a build that
 installs and then crashes at launch.""")
-brick(key="identity", type="feat", scope="certs", add=["KlyxSign/Services/Signing/IdentityParser.swift"],
+brick(key="identity", type="feat", scope="certs", add=["VexSign/Services/Signing/IdentityParser.swift"],
       subject="import a PKCS#12 identity and its certificate",
       body="""SecPKCS12Import, then a strict check that the key and the leaf certificate match
 and that the certificate is valid now. A mismatched pair is rejected before it can
 produce a signature nobody can verify.""")
-brick(key="srp", type="feat", scope="certs", add=["KlyxSign/Services/Signing/SRP6aCrypto.swift"],
+brick(key="srp", type="feat", scope="certs", add=["VexSign/Services/Signing/SRP6aCrypto.swift"],
       subject="implement SRP-6a for Apple ID authentication",
       body="""RFC 5054 with the 2048-bit group, in Swift over a big-integer core small enough to
 audit. Apple's login flow will not proceed without it.""")
-brick(key="zstd-dec", type="feat", scope="signing", add=["KlyxSign/Services/Signing/ZstandardDecoder.swift"],
+brick(key="zstd-dec", type="feat", scope="signing", add=["VexSign/Services/Signing/ZstandardDecoder.swift"],
       subject="decode zstd-compressed tweak archives",
       body="""Debian packages in the wild use xz, gzip and zstd. The first two are in the
 platform; zstd is not, so the frame header, block types and literal sections are
 parsed here with a hard bound on output size.""")
-brick(key="zstd-tables", type="feat", scope="signing", add=["KlyxSign/Services/Signing/ZstandardTables.swift", "KlyxSign/Services/Signing/ZstandardSequences.swift"],
+brick(key="zstd-tables", type="feat", scope="signing", add=["VexSign/Services/Signing/ZstandardTables.swift", "VexSign/Services/Signing/ZstandardSequences.swift"],
       subject="add FSE and Huffman tables plus sequence decoding",
       body="""Finite State Entropy and canonical Huffman decoding, then the sequence execution
 that turns literals and matches into bytes. Split from the frame decoder because
 the tables are where a corrupt archive usually fails.""")
-brick(key="extractor", type="feat", scope="signing", add=["KlyxSign/Services/Signing/ArchiveExtractor.swift"],
+brick(key="extractor", type="feat", scope="signing", add=["VexSign/Services/Signing/ArchiveExtractor.swift"],
       subject="extract archives with explicit bounds",
       body="""Wraps the C ZIP reader with the policy the app needs: reject traversal, reject
 symlinks that escape, cap the total and per-entry output, and fail on a CRC
 mismatch rather than continuing with damaged bytes.""")
-brick(key="failures", type="feat", scope="signing", add=["KlyxSign/Services/Signing/SigningFailureDetails.swift"],
+brick(key="failures", type="feat", scope="signing", add=["VexSign/Services/Signing/SigningFailureDetails.swift"],
       subject="give every signing failure a typed cause",
       body="""A signing attempt can fail at a dozen points, and the user needs to know which.
 Each cause carries the step, the object and the next action.""")
-brick(key="engine", type="feat", scope="signing", add=["KlyxSign/Services/SigningEngineService.swift", "KlyxSign/Services/SelectedSigningProfile.swift"],
+brick(key="engine", type="feat", scope="signing", add=["VexSign/Services/SigningEngineService.swift", "VexSign/Services/SelectedSigningProfile.swift"],
       subject="orchestrate a signing job through the engine port",
       body="""The engine owns the job lifecycle: resolve the identity and profile, verify the
 bundle identifier is authorised, sign inside-out, reopen the IPA and publish the
@@ -383,41 +383,41 @@ be honest.""")
 # ===========================================================================
 # Phase F — Apple Developer Services enrollment
 # ===========================================================================
-brick(key="portal", type="feat", scope="certs", add=["KlyxSign/Services/AppleID/AppleDeveloperPortalClient.swift"],
+brick(key="portal", type="feat", scope="certs", add=["VexSign/Services/AppleID/AppleDeveloperPortalClient.swift"],
       subject="talk to the developer portal for certificates and profiles",
       body="""Register the device, register or resolve the app id, submit the CSR, download the
 issued certificate and fetch a profile for the bundle identifier. Every response
 is parsed as a property list and every failure keeps the server's own error code,
 because 'Signing failed' is not a diagnosable message.""")
-brick(key="gsa", type="feat", scope="certs", add=["KlyxSign/Services/AppleID/AppleAccountGrandSlam.swift"],
+brick(key="gsa", type="feat", scope="certs", add=["VexSign/Services/AppleID/AppleAccountGrandSlam.swift"],
       subject="authenticate with Apple's GrandSlam endpoint",
       body="""SRP-6a over the login endpoint, then the two-step token exchange that yields the
 developer services token. The flow is documented in the file because a failure
 here looks identical to a wrong password until you know which step it was.""")
-brick(key="twofactor", type="feat", scope="certs", add=["KlyxSign/Services/AppleID/AppleAccountTwoFactor.swift", "KlyxSign/Services/AppleID/TwoFactorDiagnostics.swift"],
+brick(key="twofactor", type="feat", scope="certs", add=["VexSign/Services/AppleID/AppleAccountTwoFactor.swift", "VexSign/Services/AppleID/TwoFactorDiagnostics.swift"],
       subject="verify a two-factor challenge on both channels",
       body="""Trusted-device approval and SMS codes are different endpoints with different
 failure semantics, and the legacy route only accepts one of them. The diagnostics
 classify a response so the UI can offer the channel that can actually work.""")
-brick(key="csr", type="feat", scope="certs", add=["KlyxSign/Services/AppleID/AppleCSRBuilder.swift"],
+brick(key="csr", type="feat", scope="certs", add=["VexSign/Services/AppleID/AppleCSRBuilder.swift"],
       subject="generate the RSA key and PKCS#10 request",
       body="""A 2048-bit key in the keychain, a DER-encoded CSR with a SHA-256 signature, and a
 private key that never leaves the process except into the keychain.""")
-brick(key="account", type="feat", scope="certs", add=["KlyxSign/Services/AppleID/AppleAccount.swift"],
+brick(key="account", type="feat", scope="certs", add=["VexSign/Services/AppleID/AppleAccount.swift"],
       subject="coordinate enrollment end to end",
       body="""Login, two-factor, team discovery, device registration and profile provisioning
 behind one actor. The account model persists only what can be recomputed: the
 session, the tag of the key, and the certificate's serial.""")
-brick(key="enrollment", type="feat", scope="certs", add=["KlyxSign/Services/AppleAccountEnrollmentService.swift"],
+brick(key="enrollment", type="feat", scope="certs", add=["VexSign/Services/AppleAccountEnrollmentService.swift"],
       subject="expose enrollment as a service the UI can drive",
       body="""The coordinator above is deliberately synchronous about its state; this service is
 the async surface the certificates screen binds to, including the error text a
 user can act on.""")
-brick(key="grandslam-2fa", type="feat", scope="certs", add=["KlyxSign/Services/GrandSlamTwoFactorService.swift"],
+brick(key="grandslam-2fa", type="feat", scope="certs", add=["VexSign/Services/GrandSlamTwoFactorService.swift"],
       subject="drive the interactive 2FA prompt",
       body="""Pushes a code request to the trusted device, accepts the six-digit code with iOS
 autofill, and falls back to the SMS route when the trusted device cannot answer.""")
-brick(key="anisette", type="feat", scope="certs", add=["KlyxSign/Services/AnisetteSourceService.swift", "KlyxSign/Services/AnisetteSourceService+Helpers.swift"],
+brick(key="anisette", type="feat", scope="certs", add=["VexSign/Services/AnisetteSourceService.swift", "VexSign/Services/AnisetteSourceService+Helpers.swift"],
       subject="resolve a machine-identifier provider for the login",
       body="""Apple's login requires an anisette header from a machine that is not a phone. The
 service probes the configured providers in order, reports each failure, and never
@@ -426,41 +426,41 @@ blocks a manual import of an existing identity.""")
 # ===========================================================================
 # Phase G — catalog, sources and the library the app actually shows
 # ===========================================================================
-brick(key="urlpolicy", type="feat", scope="sources", add=["KlyxSign/Services/SourceURLPolicy.swift"],
-      subject="validate every URL KlyxSign fetches or opens",
+brick(key="urlpolicy", type="feat", scope="sources", add=["VexSign/Services/SourceURLPolicy.swift"],
+      subject="validate every URL VexSign fetches or opens",
       body="""Absolute HTTP(S) only, no user-info, no fragment, bounded length. A feed URL that
 carries credentials would leak them into logs, the clipboard and a QR code, so it
 is rejected at the boundary rather than at each call site.""")
-brick(key="merger", type="feat", scope="discover", add=["KlyxSign/Services/RepositoryCatalogMerger.swift"],
+brick(key="merger", type="feat", scope="discover", add=["VexSign/Services/RepositoryCatalogMerger.swift"],
       subject="normalise a repository feed into catalog entries",
       body="""Two feed shapes share one schema: per-app versions and a separate releases array.
 Both are accepted and normalised to the same offering, so an older feed does not
 render as an app with no versions.""")
-brick(key="accum", type="feat", scope="discover", add=["KlyxSign/Services/CatalogEntryAccumulator.swift"],
+brick(key="accum", type="feat", scope="discover", add=["VexSign/Services/CatalogEntryAccumulator.swift"],
       subject="collapse the same app across mirrors",
       body="""The same bundle identifier appears in several feeds with different capitalisation
 and versions. Collapsing on a case-insensitive key, then ranking offerings by
 semantic version, is what makes one card per app possible.""")
-brick(key="catalog", type="feat", scope="discover", add=["KlyxSign/Services/RepositoryCatalogService.swift"],
+brick(key="catalog", type="feat", scope="discover", add=["VexSign/Services/RepositoryCatalogService.swift"],
       subject="fetch, parse and merge enabled sources",
       body="""Feeds are parsed per source and a broken one is isolated: it shows as unhealthy
 instead of emptying Discover. Refreshes are serialised through an actor so two
 pulls cannot interleave into one another's state.""")
-brick(key="catalogstore", type="feat", scope="discover", add=["KlyxSign/Services/RepositoryCatalogStore.swift"],
+brick(key="catalogstore", type="feat", scope="discover", add=["VexSign/Services/RepositoryCatalogStore.swift"],
       subject="persist the last good catalog",
       body="""An offline launch still shows the catalog it saw last, labelled with the time it
 was captured, instead of an empty screen.""")
-brick(key="library", type="feat", scope="signing", add=["KlyxSign/Storage/LibraryService.swift"],
+brick(key="library", type="feat", scope="signing", add=["VexSign/Storage/LibraryService.swift"],
       subject="record every signed and installed app",
-      body="""The library is the durable record of what KlyxSign produced: the original archive
+      body="""The library is the durable record of what VexSign produced: the original archive
 it kept, the digest it signed, the identity it used and when it expires. Everything
 else in the app reads from it rather than re-deriving state.""")
-brick(key="kept", type="feat", scope="signing", add=["KlyxSign/Storage/KeptOriginalsStore.swift"],
+brick(key="kept", type="feat", scope="signing", add=["VexSign/Storage/KeptOriginalsStore.swift"],
       subject="keep the original archive for re-signing",
       body="""A profile expires and the app has to be re-signed from the archive the user
 imported, not from the signed output. The store keeps the original with its digest
 and fingerprints it so a changed file is noticed.""")
-brick(key="pairingstore", type="feat", scope="transport", add=["KlyxSign/Storage/PairingRecordStore.swift"],
+brick(key="pairingstore", type="feat", scope="transport", add=["VexSign/Storage/PairingRecordStore.swift"],
       subject="store the pairing record in a protected location",
       body="""The pairing record is a device credential. It lives outside the user-visible
 container, is excluded from backups, and is read only by the transport.""")
@@ -468,51 +468,51 @@ container, is excluded from backups, and is read only by the transport.""")
 # ===========================================================================
 # Phase H — the guest runtime
 # ===========================================================================
-brick(key="guestinfo", type="feat", scope="containers", add=["KlyxSign/Services/GuestRuntime/GuestAppInfo.swift"],
+brick(key="guestinfo", type="feat", scope="containers", add=["VexSign/Services/GuestRuntime/GuestAppInfo.swift"],
       subject="model a guest app and its per-app settings",
       body="""A guest is a bundle inside the app group plus a property list of choices: which
 tweaks are loaded, whether the tweak loader runs, and its display name and icon.
 The model owns that file so no caller writes it by hand.""")
-brick(key="gueststore", type="feat", scope="containers", add=["KlyxSign/Services/GuestRuntime/GuestRuntimeStore.swift"],
+brick(key="gueststore", type="feat", scope="containers", add=["VexSign/Services/GuestRuntime/GuestRuntimeStore.swift"],
       subject="enumerate guests and their certificate mirror",
       body="""One walker over the shared Applications directory, plus the certificate mirror a
 guest reads to sign at launch. Holding both here means the host never duplicates
 the walk.""")
-brick(key="runtime", type="feat", scope="containers", add=["KlyxSign/Services/ContainerRuntimeService.swift"],
+brick(key="runtime", type="feat", scope="containers", add=["VexSign/Services/ContainerRuntimeService.swift"],
       subject="install, launch and remove guests",
       body="""Registration copies a signed bundle into the shared container, writes the
 metadata, and hands launch to the loader. Removal deletes the bundle, its data and
 its keychain namespace together, because a half-removed guest is worse than a
 present one.""")
-brick(key="sandboxbackup", type="feat", scope="containers", add=["KlyxSign/Storage/GuestSandboxBackupService.swift", "KlyxSign/Storage/GuestSandboxArchiveCodec.swift"],
+brick(key="sandboxbackup", type="feat", scope="containers", add=["VexSign/Storage/GuestSandboxBackupService.swift", "VexSign/Storage/GuestSandboxArchiveCodec.swift"],
       subject="back up and restore a guest's sandbox",
       body="""A guest's Documents and Library directory are the only copy of its data. The
 codec writes them into one archive with a manifest, and the service restores it
 into the same container without touching the bundle itself.""")
-brick(key="tweakguard", type="feat", scope="containers", add=["KlyxSign/Services/TweakCrashGuardService.swift"],
+brick(key="tweakguard", type="feat", scope="containers", add=["VexSign/Services/TweakCrashGuardService.swift"],
       subject="detect a crash loop caused by a tweak",
       body="""A guest that crashes twice in a row at launch almost always has a bad tweak. The
 guard records the attempt, notices the pattern, and offers to launch with tweaks
 bypassed rather than letting the user reinstall blindly.""")
-brick(key="gentitle", type="feat", scope="certs", add=["KlyxSign/Services/CertificateSyncService.swift"],
+brick(key="gentitle", type="feat", scope="certs", add=["VexSign/Services/CertificateSyncService.swift"],
       subject="mirror the active identity into the guest runtime",
       body="""The guest runtime signs at launch and needs the identity in the shared app group.
 The mirror writes the material the runtime reads and a keychain item for the
 password, and reports precisely whether the mirror is current.""")
-brick(key="thinning", type="feat", scope="signing", add=["KlyxSign/Services/IPAThinningService.swift"],
+brick(key="thinning", type="feat", scope="signing", add=["VexSign/Services/IPAThinningService.swift"],
       subject="produce a single-architecture working copy",
       body="""A thin copy is smaller and occasionally the only thing a device will accept. This
 is a copy, not a decryption, and the service says so.""")
-brick(key="stripper", type="feat", scope="signing", add=["KlyxSign/Services/WorkingCopyStripper.swift"],
+brick(key="stripper", type="feat", scope="signing", add=["VexSign/Services/WorkingCopyStripper.swift"],
       subject="strip extensions, watch apps and app groups from a copy",
       body="""Three one-tap fixes for the three most common signing refusals, each applied to a
 private copy: the original archive is never modified, and the entitlements
 override is written only when app groups are actually stripped.""")
-brick(key="routed", type="feat", scope="signing", add=["KlyxSign/Services/RoutedArchive.swift"],
+brick(key="routed", type="feat", scope="signing", add=["VexSign/Services/RoutedArchive.swift"],
       subject="sign frameworks and eligible extensions inside-out",
       body="""Walks the extracted tree, signs nested code before its container, and refuses the
 targets it cannot handle instead of silently dropping them.""")
-brick(key="safe", type="feat", scope="containers", add=["KlyxSign/App/SafeModeGuard.swift"],
+brick(key="safe", type="feat", scope="containers", add=["VexSign/App/SafeModeGuard.swift"],
       subject="launch a guest with tweaks bypassed after a crash",
       body="""Two independent levers: the guest runtime's own flags, which are real and
 persisted, and the user switch. The file is explicit about the case neither can
@@ -521,82 +521,82 @@ catch: a guest that launches and then crashes on its own.""")
 # ===========================================================================
 # Phase I — delivery: transport, install, recovery, and the LAN listener
 # ===========================================================================
-brick(key="muxclient", type="feat", scope="transport", add=["KlyxSign/Services/DeviceTransport/LockdownMuxClient.swift"],
+brick(key="muxclient", type="feat", scope="transport", add=["VexSign/Services/DeviceTransport/LockdownMuxClient.swift"],
       subject="multiplex streams over one device connection",
       body="""Lockdown multiplexes several services over one socket. The client frames and
 demultiplexes them so an install and a file read cannot interleave.""")
-brick(key="muxconn", type="feat", scope="transport", add=["KlyxSign/Services/DeviceTransport/LockdownStreamConnection.swift"],
+brick(key="muxconn", type="feat", scope="transport", add=["VexSign/Services/DeviceTransport/LockdownStreamConnection.swift"],
       subject="read and write one multiplexed stream",
       body="""A stream owns its half of the session: it bounds reads, times out stalls, and
 fails the whole transport on a framing error rather than resynchronising into
 garbage.""")
-brick(key="pairrecord", type="feat", scope="transport", add=["KlyxSign/Services/DeviceTransport/LockdownPairingRecord.swift"],
+brick(key="pairrecord", type="feat", scope="transport", add=["VexSign/Services/DeviceTransport/LockdownPairingRecord.swift"],
       subject="parse the pairing record",
       body="""Host identifier, root certificate, host private key and device public key. The
 parser rejects a record missing any of them, because a partial record fails later
 in a much less obvious place.""")
-brick(key="rpp", type="feat", scope="transport", add=["KlyxSign/Services/DeviceTransport/RemotePairingHostService.swift"],
+brick(key="rpp", type="feat", scope="transport", add=["VexSign/Services/DeviceTransport/RemotePairingHostService.swift"],
       subject="establish a remote pairing session over TLS-PSK",
       body="""The wireless route authenticates with a pre-shared key derived from the pairing
 record. The session is established here and handed to the mux client.""")
-brick(key="transport", type="feat", scope="transport", add=["KlyxSign/Services/DeviceTransportService.swift"],
+brick(key="transport", type="feat", scope="transport", add=["VexSign/Services/DeviceTransportService.swift"],
       subject="own the transport lifecycle and its state",
       body="""One actor owns the connection, the pairing state and the probe result. Everything
 above it asks for a snapshot, which is why the UI can show 'paired but not
 reachable' instead of a spinner.""")
-brick(key="install", type="feat", scope="transport", add=["KlyxSign/Services/DeviceInstallService.swift"],
+brick(key="install", type="feat", scope="transport", add=["VexSign/Services/DeviceInstallService.swift"],
       subject="install a signed package over the device link",
       body="""Upload the package, start the installation, then subscribe to progress until the
 device reports a terminal state. A socket that closes early is a failure, not a
 success.""")
-brick(key="pairing", type="feat", scope="transport", add=["KlyxSign/Services/DevicePairingService.swift"],
+brick(key="pairing", type="feat", scope="transport", add=["VexSign/Services/DevicePairingService.swift"],
       subject="pair, probe and report on a connected device",
       body="""Pairing is a one-time exchange, but reachability is not. The service keeps them
 separate so a paired device that is not on the network reads correctly.""")
-brick(key="tunnel", type="feat", scope="transport", add=["KlyxSign/Services/LocalDevVPNTunnelProbe.swift"],
+brick(key="tunnel", type="feat", scope="transport", add=["VexSign/Services/LocalDevVPNTunnelProbe.swift"],
       subject="probe the loopback tunnel the device expects",
       body="""The pairing route expects the device to appear on a loopback VPN address. The
 probe checks the endpoint before an install is attempted, so the failure is a
 clear message instead of a timeout.""")
-brick(key="journal", type="feat", scope="transport", add=["KlyxSign/Services/DeliveryAttemptJournal.swift"],
+brick(key="journal", type="feat", scope="transport", add=["VexSign/Services/DeliveryAttemptJournal.swift"],
       subject="journal every delivery attempt",
       body="""An install that fails halfway leaves the user unsure whether it happened. The
 journal records the attempt, its route and its outcome, and survives a relaunch.""")
-brick(key="recovery", type="feat", scope="transport", add=["KlyxSign/Services/DeliveryRecoveryService.swift"],
+brick(key="recovery", type="feat", scope="transport", add=["VexSign/Services/DeliveryRecoveryService.swift"],
       subject="offer a recovery route for a failed delivery",
       body="""Re-pair, switch route, retry, or fall back to an OTA prompt. The recovery service
 picks the next-best route from the journal rather than asking the user to guess.""")
-brick(key="delivery", type="feat", scope="transport", add=["KlyxSign/Services/AppDeliveryCoordinator.swift"],
+brick(key="delivery", type="feat", scope="transport", add=["VexSign/Services/AppDeliveryCoordinator.swift"],
       subject="coordinate delivery across all routes",
       body="""Guest registration, device install and OTA prompt are three routes for the same
 intent. One coordinator owns the choice so the pipeline has a single outcome.""")
-brick(key="springboard", type="feat", scope="transport", add=["KlyxSign/Services/SpringBoardInstallService.swift"],
+brick(key="springboard", type="feat", scope="transport", add=["VexSign/Services/SpringBoardInstallService.swift"],
       subject="hand an install to the system installer",
       body="""For routes the app cannot drive itself, the only honest option is to hand the
 manifest to the system and tell the user what to expect.""")
-brick(key="loopback", type="feat", scope="transport", add=["KlyxSign/Services/LoopbackOTAServer.swift"],
+brick(key="loopback", type="feat", scope="transport", add=["VexSign/Services/LoopbackOTAServer.swift"],
       subject="serve a manifest and IPA on loopback for an OTA prompt",
       body="""iOS will only install OTA over a URL it can reach. A loopback server bound to
 127.0.0.1 with a random port serves exactly the manifest and package for one job,
 and stops when the job ends.""")
-brick(key="http", type="feat", scope="transport", add=["KlyxSign/Services/TransferHTTPRequest.swift"],
+brick(key="http", type="feat", scope="transport", add=["VexSign/Services/TransferHTTPRequest.swift"],
       subject="parse the LAN upload request strictly",
       body="""A minimal HTTP/1.1 parser that rejects duplicate headers, transfer-encoding and
 ambiguous body framing. An upload listener on a LAN is a hostile input surface, and
 a lenient parser is how request smuggling starts.""")
-brick(key="lan", type="feat", scope="sources", add=["KlyxSign/Services/LocalTransferServer.swift"],
+brick(key="lan", type="feat", scope="sources", add=["VexSign/Services/LocalTransferServer.swift"],
       subject="accept an IPA upload from a browser on the LAN",
       body="""A random bearer token in the URL, one connection at a time, size caps and a
 deadline. The root serves no listing and no credential endpoint.""")
-brick(key="lan-webdav", type="feat", scope="sources", add=["KlyxSign/Services/LocalTransferServer+WebDAV.swift"],
+brick(key="lan-webdav", type="feat", scope="sources", add=["VexSign/Services/LocalTransferServer+WebDAV.swift"],
       subject="add a WebDAV view for Finder and Files",
       body="""Some users can only reach the phone over a mounted volume. The WebDAV shim exposes
 upload only, over the same token and the same caps.""")
-brick(key="lantransfer", type="feat", scope="sources", add=["KlyxSign/Services/LocalTransferService.swift"],
+brick(key="lantransfer", type="feat", scope="sources", add=["VexSign/Services/LocalTransferService.swift"],
       subject="own the LAN session and its discovery advertisement",
       body="""Starts and stops the listener, publishes the Bonjour name, and requests shutdown on
 background entry so a forgotten session does not stay reachable.""")
-brick(key="qr", type="feat", scope="sources", add=["KlyxSign/Services/QRCodeGenerator.swift"],
+brick(key="qr", type="feat", scope="sources", add=["VexSign/Services/QRCodeGenerator.swift"],
       subject="render the LAN URL as a QR code",
       body="""A small QR encoder so the upload URL does not have to be typed. It returns nil
 rather than a broken image when the payload exceeds what the encoder supports.""")
@@ -604,45 +604,45 @@ rather than a broken image when the payload exceeds what the encoder supports.""
 # ===========================================================================
 # Phase J — analysis: inspect before anything is signed
 # ===========================================================================
-brick(key="machoinspector", type="feat", scope="signing", add=["KlyxSign/Services/MachOInspector.swift"],
+brick(key="machoinspector", type="feat", scope="signing", add=["VexSign/Services/MachOInspector.swift"],
       subject="inspect a Mach-O without extracting the archive",
       body="""Architectures, encryption state, code signature presence, entitlements and linked
 libraries, read straight out of the header and load commands. Bounds-checked on
 untrusted input and never calls into the signing engine.""")
-brick(key="preflight", type="feat", scope="signing", add=["KlyxSign/Services/IPAPreflightService.swift"],
+brick(key="preflight", type="feat", scope="signing", add=["VexSign/Services/IPAPreflightService.swift"],
       subject="produce the pre-flight report for a reviewed IPA",
       body="""Combines the Mach-O facts with the Info.plist, the extensions and the profile to
 answer the questions a user actually has: will this install, what can it access,
 and what will iOS refuse.""")
-brick(key="snapshot", type="feat", scope="signing", add=["KlyxSign/Services/ArchiveSnapshot.swift"],
+brick(key="snapshot", type="feat", scope="signing", add=["VexSign/Services/ArchiveSnapshot.swift"],
       subject="snapshot the IPA before inspecting it",
       body="""The file on disk can change between the review and the sign. The snapshot records
 a digest and fails the job if the archive no longer matches what the user saw.""")
-brick(key="privacy", type="feat", scope="signing", add=["KlyxSign/Services/PrivacyNutritionLabelBuilder.swift"],
+brick(key="privacy", type="feat", scope="signing", add=["VexSign/Services/PrivacyNutritionLabelBuilder.swift"],
       subject="derive a privacy label from the bundle",
       body="""Usage strings, background modes and entitlements are the only evidence a bundle
 carries about what it does. The builder turns them into the same categories an App
 Store label uses, and marks anything it cannot infer as unknown.""")
-brick(key="lens", type="feat", scope="signing", add=["KlyxSign/Services/ProfileLensService.swift"],
+brick(key="lens", type="feat", scope="signing", add=["VexSign/Services/ProfileLensService.swift"],
       subject="read a provisioning profile before signing",
       body="""Peel the CMS blob and summarise team, app id, entitlements and expiry, so an
 expired or mismatched profile is a warning before the sign rather than a failure
 after it. Deliberately pure: if these tests ever need a device, the port leaked.""")
-brick(key="scoped", type="feat", scope="signing", add=["KlyxSign/Services/SecurityScopedInboxCopy.swift"],
+brick(key="scoped", type="feat", scope="signing", add=["VexSign/Services/SecurityScopedInboxCopy.swift"],
       subject="copy an inbox file while its security scope is held",
       body="""A file from the document picker is only reachable while its security scope is
 open, and the scope ends when the callback returns. The copy happens inside that
 window, so a slow job does not lose its input.""")
-brick(key="picker", type="feat", scope="signing", add=["KlyxSign/Services/DocumentPickerService.swift"],
+brick(key="picker", type="feat", scope="signing", add=["VexSign/Services/DocumentPickerService.swift"],
       subject="open the file picker without a wrapper",
       body="""The picker is presented on the active scene window directly, with the content
 types the app declares. No third-party picker, no custom navigation.""")
-brick(key="router", type="feat", scope="signing", add=["KlyxSign/Services/SmartInstallRouter.swift"],
+brick(key="router", type="feat", scope="signing", add=["VexSign/Services/SmartInstallRouter.swift"],
       subject="choose a route from the pre-flight report",
       body="""A pure planner over the report: guest registration, device install or OTA, plus
 the working-copy fix that would make a refused target acceptable. Pure means the
 decision is testable without a phone, and explainable when it is wrong.""")
-brick(key="routing-svc", type="feat", scope="signing", add=["KlyxSign/Services/SmartInstallRoutingService.swift"],
+brick(key="routing-svc", type="feat", scope="signing", add=["VexSign/Services/SmartInstallRoutingService.swift"],
       subject="apply the chosen route and report progress",
       body="""Turns the plan into stages the pipeline can display, and keeps the pre-flight
 report attached to the job so a later failure can be explained against it.""")
@@ -650,80 +650,80 @@ report attached to the job so a later failure can be explained against it.""")
 # ===========================================================================
 # Phase K — state, journals, and the services that tie them together
 # ===========================================================================
-brick(key="models", type="feat", scope="app", add=["KlyxSign/Services/State/SignerDomainModels.swift"],
+brick(key="models", type="feat", scope="app", add=["VexSign/Services/State/SignerDomainModels.swift"],
       subject="define the domain models and keychain access",
       body="""The value types the whole app shares: the domain error, the identity, the stored
 certificate and the on-disk paths. Keychain access is one small helper with a
 single service name and a device-only accessibility class.""")
-brick(key="appstate", type="feat", scope="app", add=["KlyxSign/Services/State/AppState.swift"],
+brick(key="appstate", type="feat", scope="app", add=["VexSign/Services/State/AppState.swift"],
       subject="hold the session state the shell renders",
       body="""Selected tab, selected identity, the URL a deep link handed over and the state
 file that survives a relaunch. Kept small on purpose: anything that can be derived
 is derived.""")
-brick(key="installer", type="feat", scope="app", add=["KlyxSign/Services/State/Installer.swift"],
+brick(key="installer", type="feat", scope="app", add=["VexSign/Services/State/Installer.swift"],
       subject="run an install as a cancellable job",
       body="""One job at a time, cancellable, with a terminal state that the library records.
 Serialising installs is what keeps two routes from racing the same device.""")
-brick(key="certservice", type="feat", scope="certs", add=["KlyxSign/Services/CertificateService.swift"],
+brick(key="certservice", type="feat", scope="certs", add=["VexSign/Services/CertificateService.swift"],
       subject="list, import and select signing identities",
       body="""Import a pair, keep it, mirror it to the guest runtime, and revoke on request.
 Revocation always asks first, because it cannot be undone.""")
-brick(key="ocsp-asn1", type="feat", scope="certs", add=["KlyxSign/Services/OCSPASN1Primitives.swift", "KlyxSign/Services/OCSPDERCodec.swift"],
+brick(key="ocsp-asn1", type="feat", scope="certs", add=["VexSign/Services/OCSPASN1Primitives.swift", "VexSign/Services/OCSPDERCodec.swift"],
       subject="encode and decode the DER needed for OCSP",
       body="""OCSP needs a DER request and a strict DER reader for the response. Both are small
 and both are the kind of code where a lenient parser is a security bug.""")
-brick(key="ocsp-parse", type="feat", scope="certs", add=["KlyxSign/Services/OCSPResponseParsing.swift"],
+brick(key="ocsp-parse", type="feat", scope="certs", add=["VexSign/Services/OCSPResponseParsing.swift"],
       subject="parse an OCSP response into a status",
       body="""Response status, thisUpdate, nextUpdate and the single-response revocation state,
 with every length checked against the buffer.""")
-brick(key="ocsp-checker", type="feat", scope="certs", add=["KlyxSign/Services/OCSPChecker.swift", "KlyxSign/Services/OCSPVerificationActor.swift"],
+brick(key="ocsp-checker", type="feat", scope="certs", add=["VexSign/Services/OCSPChecker.swift", "VexSign/Services/OCSPVerificationActor.swift"],
       subject="check every certificate's revocation status",
       body="""An actor that batches checks, caches the result until nextUpdate, and degrades to
 'unknown' rather than claiming 'good' when the responder is unreachable.""")
-brick(key="credential", type="feat", scope="certs", add=["KlyxSign/Services/CredentialHandoffService.swift"],
+brick(key="credential", type="feat", scope="certs", add=["VexSign/Services/CredentialHandoffService.swift"],
       subject="hand a credential import to the right screen",
       body="""A deep link, a share sheet item or a picked file all arrive as a credential. The
 service de-duplicates the hand-off so the import sheet opens once.""")
-brick(key="vault", type="feat", scope="certs", add=["KlyxSign/Services/EncryptedVaultService.swift"],
+brick(key="vault", type="feat", scope="certs", add=["VexSign/Services/EncryptedVaultService.swift"],
       subject="write and read the encrypted backup",
       body="""PBKDF2-HMAC-SHA256 at 310,000 rounds, AES-GCM, and an authenticated header. The
 reader bounds the input and the key-derivation work before it derives anything, then
 verifies the tag before it parses.""")
-brick(key="appearance-svc", type="feat", scope="settings", add=["KlyxSign/Services/AppearancePreferencesService.swift"],
+brick(key="appearance-svc", type="feat", scope="settings", add=["VexSign/Services/AppearancePreferencesService.swift"],
       subject="persist appearance and experience preferences",
       body="""Theme, accent, launch tab, tab order and the two experience modes, published as one
 change signal so the shell re-renders once rather than per field.""")
-brick(key="signingrules-svc", type="feat", scope="settings", add=["KlyxSign/Services/SigningRulesService.swift"],
+brick(key="signingrules-svc", type="feat", scope="settings", add=["VexSign/Services/SigningRulesService.swift"],
       subject="persist the signing rules",
       body="""Smart route, strip seeds, safe-mode guard and post-install cleanup, with a reset that
 restores documented defaults instead of an empty state.""")
-brick(key="sourcerules", type="feat", scope="settings", add=["KlyxSign/Services/SourceRulesService.swift"],
+brick(key="sourcerules", type="feat", scope="settings", add=["VexSign/Services/SourceRulesService.swift"],
       subject="persist per-app skip and pin rules",
       body="""Skipped apps leave Discover and the update suggestions; pinned apps sort first. The
 rules are per bundle identifier, so they survive a source change.""")
-brick(key="clipboard", type="feat", scope="app", add=["KlyxSign/Services/ClipboardInsightService.swift"],
+brick(key="clipboard", type="feat", scope="app", add=["VexSign/Services/ClipboardInsightService.swift"],
       subject="notice an IPA or feed link on the clipboard",
       body="""Change-count gated so it reacts once per copy, and it recognises the three shapes
 worth acting on: an archive URL, a manifest link and a repository shorthand.""")
-brick(key="feedback", type="feat", scope="settings", add=["KlyxSign/Services/FeedbackService.swift"],
+brick(key="feedback", type="feat", scope="settings", add=["VexSign/Services/FeedbackService.swift"],
       subject="collect a diagnostic bundle for a report",
       body="""Version, route, stage and redacted paths, assembled with streamer-mode redaction
 applied. No identifiers, no credentials, nothing that needs a second opinion before
 it is safe to paste.""")
-brick(key="liveactivity-svc", type="feat", scope="release", add=["KlyxSign/Services/LiveActivityCoordinator.swift"],
+brick(key="liveactivity-svc", type="feat", scope="release", add=["VexSign/Services/LiveActivityCoordinator.swift"],
       subject="mirror a running job onto the Lock Screen",
       body="""Start, update and end an activity from the pipeline stages, gated on the user's
 preference and on the OS version the API needs.""")
-brick(key="renewal", type="feat", scope="signing", add=["KlyxSign/Services/BackgroundRenewalService.swift"],
+brick(key="renewal", type="feat", scope="signing", add=["VexSign/Services/BackgroundRenewalService.swift"],
       subject="check expiry in the background",
       body="""An opportunistic app-refresh that looks at profile dates and offers a renewal. It
 does not renew credentials and does not reinstall anything without the app open.""")
-brick(key="refresh", type="feat", scope="signing", add=["KlyxSign/Services/AppRefreshService.swift"],
+brick(key="refresh", type="feat", scope="signing", add=["VexSign/Services/AppRefreshService.swift"],
       subject="re-sign installed apps from their kept originals",
       body="""A refresh is a signing job over an archive the app kept, with the same identity and
 the same checks. Refreshing from anything else would be a different, weaker
 operation.""")
-brick(key="selfupdate-svc", type="feat", scope="release", add=["KlyxSign/Services/KlyxSelfUpdateService.swift"],
+brick(key="selfupdate-svc", type="feat", scope="release", add=["VexSign/Services/VexSelfUpdateService.swift"],
       subject="check the published feeds for a newer release",
       body="""Reads the stable and beta feeds, compares semantic versions, and opens the release
 page. It never installs over the running app.""")
@@ -731,17 +731,17 @@ page. It never installs over the running app.""")
 # ===========================================================================
 # Phase L — the app: entry point, shell, composition
 # ===========================================================================
-brick(key="main", type="feat", scope="app", add=["KlyxSign/App/KlyxSignApp.swift"],
+brick(key="main", type="feat", scope="app", add=["VexSign/App/VexSignApp.swift"],
       subject="add the app entry point",
       body="""One @main type, one scene, and the dependency container created once. The gate
 asserts no other file declares @main, because two entry points is a bug that
 compiles.""")
-brick(key="root", type="feat", scope="app", add=["KlyxSign/App/KlyxRootView.swift"],
+brick(key="root", type="feat", scope="app", add=["VexSign/App/VexRootView.swift"],
       subject="build the four-tab shell",
       body="""Discover, Containers, Sources and Settings, in the user's order, with the
 mini-player and clipboard banner stacked into one safe-area inset so neither
 overlays tab content.""")
-brick(key="container", type="feat", scope="app", add=["KlyxSign/App/DependencyContainer.swift", "KlyxSign/App/ScreenFactory.swift"],
+brick(key="container", type="feat", scope="app", add=["VexSign/App/DependencyContainer.swift", "VexSign/App/ScreenFactory.swift"],
       subject="wire every port to exactly one adapter",
       body="""The one composition root. Each port protocol is satisfied by one concrete type,
 constructed here and injected into the screen factory; that is what makes previews
@@ -750,19 +750,19 @@ and tests able to bind their own adapters.""")
 # ===========================================================================
 # Phase M — entry points and shared app plumbing
 # ===========================================================================
-brick(key="deeplink", type="feat", scope="app", add=["KlyxSign/App/KlyxDeepLink.swift"],
+brick(key="deeplink", type="feat", scope="app", add=["VexSign/App/VexDeepLink.swift"],
       subject="route the app's own URL scheme",
       body="""Tab selection, source subscription, install preflight and credential import. Each
 route validates its parameters before it acts; a deep link is untrusted input like
 any other.""")
-brick(key="compat", type="feat", scope="app", add=["KlyxSign/App/Compat.swift", "KlyxSign/App/QRScannerView.swift"],
+brick(key="compat", type="feat", scope="app", add=["VexSign/App/Compat.swift", "VexSign/App/QRScannerView.swift"],
       subject="add the declared content types and the QR scanner",
       body="""The uniform type identifiers the app opens, and a scanner for the LAN upload URL.
 Both are app-level because both exist to get a file into the review sheet.""")
 brick(key="guestplumbing", type="feat", scope="containers", add=[
-        "KlyxSign/App/GuestStore.swift", "KlyxSign/App/GuestLaunchGate.swift",
-        "KlyxSign/App/JobPipelineCenter.swift", "KlyxSign/App/ClipboardBanner.swift",
-        "KlyxSign/App/SigningMiniPlayer.swift"],
+        "VexSign/App/GuestStore.swift", "VexSign/App/GuestLaunchGate.swift",
+        "VexSign/App/JobPipelineCenter.swift", "VexSign/App/ClipboardBanner.swift",
+        "VexSign/App/SigningMiniPlayer.swift"],
       subject="add guest lookup, the launch gate and the job chrome",
       body="""One guest walker shared by Safe Mode and the runtime, a launch gate that refuses a
 guest without a usable identity, and the two pieces of persistent chrome: the
@@ -772,67 +772,67 @@ pipeline mini-player and the clipboard banner.""")
 # Phase N — the screens
 # ===========================================================================
 brick(key="ui-certs", type="feat", scope="certs", add=[
-        "KlyxSign/Features/Certificates/AppleIDAuthView.swift",
-        "KlyxSign/Features/Certificates/CertificatesView.swift",
-        "KlyxSign/Features/Certificates/CredentialHandoffView.swift",
-        "KlyxSign/Features/Certificates/SigningIdentitiesListView.swift",
-        "KlyxSign/Features/Certificates/SigningIdentityPickerSection.swift"],
+        "VexSign/Features/Certificates/AppleIDAuthView.swift",
+        "VexSign/Features/Certificates/CertificatesView.swift",
+        "VexSign/Features/Certificates/CredentialHandoffView.swift",
+        "VexSign/Features/Certificates/SigningIdentitiesListView.swift",
+        "VexSign/Features/Certificates/SigningIdentityPickerSection.swift"],
       subject="add the certificate and Apple ID screens",
       body="""Import a pair, enroll an Apple ID with two-factor, and pick the identity a job will
 use. The screens read the certificate port only; they never touch the keychain, the
 app group or a signing type.""")
 brick(key="ui-containers", type="feat", scope="containers", add=[
-        "KlyxSign/Features/Containers/ContainersView.swift",
-        "KlyxSign/Features/Containers/ContainerRuntimeInspectorView.swift",
-        "KlyxSign/Features/Containers/GuestAppDetailSheet.swift",
-        "KlyxSign/Features/Containers/KlyxPulseHeader.swift",
-        "KlyxSign/Features/Containers/RuntimeQuickActions.swift"],
+        "VexSign/Features/Containers/ContainersView.swift",
+        "VexSign/Features/Containers/ContainerRuntimeInspectorView.swift",
+        "VexSign/Features/Containers/GuestAppDetailSheet.swift",
+        "VexSign/Features/Containers/VexPulseHeader.swift",
+        "VexSign/Features/Containers/RuntimeQuickActions.swift"],
       subject="add the containers tab",
       body="""Guest cards with an expiry ring, a runtime inspector for launch state, a per-guest
 detail sheet with tweak toggles, and quick actions for launch, refresh and removal.""")
 brick(key="ui-discover", type="feat", scope="discover", add=[
-        "KlyxSign/Features/Discover/DiscoverView.swift",
-        "KlyxSign/Features/Discover/CatalogAppDetailSheet.swift",
-        "KlyxSign/Features/Discover/CatalogSourcesManagerView.swift"],
+        "VexSign/Features/Discover/DiscoverView.swift",
+        "VexSign/Features/Discover/CatalogAppDetailSheet.swift",
+        "VexSign/Features/Discover/CatalogSourcesManagerView.swift"],
       subject="add the discover tab and its source manager",
       body="""One card per app collapsed across sources, category pills, search across name,
 developer and bundle id, per-source health, and a detail sheet for choosing an
 older version or a different mirror.""")
 brick(key="ui-library", type="feat", scope="signing", add=[
-        "KlyxSign/Features/Library/LibraryView.swift",
-        "KlyxSign/Features/Library/IPAReviewPipelineSheet.swift",
-        "KlyxSign/Features/Library/IPAReviewPipelineSheet+Actions.swift",
-        "KlyxSign/Features/Library/IPAReviewPipelineSheet+Sections.swift",
-        "KlyxSign/Features/Library/IPAPreflightAuditCard.swift",
-        "KlyxSign/Features/Library/RouteFallbackSection.swift",
-        "KlyxSign/Features/Library/SigningDiagnosticCoach.swift"],
+        "VexSign/Features/Library/LibraryView.swift",
+        "VexSign/Features/Library/IPAReviewPipelineSheet.swift",
+        "VexSign/Features/Library/IPAReviewPipelineSheet+Actions.swift",
+        "VexSign/Features/Library/IPAReviewPipelineSheet+Sections.swift",
+        "VexSign/Features/Library/IPAPreflightAuditCard.swift",
+        "VexSign/Features/Library/RouteFallbackSection.swift",
+        "VexSign/Features/Library/SigningDiagnosticCoach.swift"],
       subject="add the unified IPA review sheet",
       body="""Every import route converges here: archive facts, encryption and nested targets,
 entitlements and a privacy label, the profile check, the suggested route, and the
 working-copy fixes. Signing only happens after the user has seen all of it.""")
 brick(key="ui-settings", type="feat", scope="settings", add=[
-        "KlyxSign/Features/Settings/SettingsTab.swift",
-        "KlyxSign/Features/Settings/UnifiedSettingsSections.swift"],
+        "VexSign/Features/Settings/SettingsTab.swift",
+        "VexSign/Features/Settings/UnifiedSettingsSections.swift"],
       subject="add the six-section searchable settings index",
       body="""Signing and Apple ID, IPA and signing rules, delivery and pairing, appearance,
 vault and storage, and About. One search field over all of it, so a setting is
 findable without knowing which section owns it.""")
 brick(key="ui-settings-detail", type="feat", scope="settings", add=[
-        "KlyxSign/Features/Settings/SettingsDetailViews.swift",
-        "KlyxSign/Features/Settings/SigningPreferencesView.swift",
-        "KlyxSign/Features/Settings/AnisetteSettingsView.swift",
-        "KlyxSign/Features/Settings/DeliveryRecoveryView.swift",
-        "KlyxSign/Features/Settings/KeptOriginalsSettingsView.swift",
-        "KlyxSign/Features/Settings/OnDeviceSetupView.swift"],
+        "VexSign/Features/Settings/SettingsDetailViews.swift",
+        "VexSign/Features/Settings/SigningPreferencesView.swift",
+        "VexSign/Features/Settings/AnisetteSettingsView.swift",
+        "VexSign/Features/Settings/DeliveryRecoveryView.swift",
+        "VexSign/Features/Settings/KeptOriginalsSettingsView.swift",
+        "VexSign/Features/Settings/OnDeviceSetupView.swift"],
       subject="add the settings detail screens",
       body="""Appearance and tab order, signing preferences, the provider chooser, delivery
 recovery, kept originals and on-device setup. Each one binds to a port, so the
 detail screens hold no I/O of their own.""")
 brick(key="ui-signing", type="feat", scope="signing", add=[
-        "KlyxSign/Features/Signing/OneViewPipelineSheet.swift",
-        "KlyxSign/Features/Signing/IPAImportLauncherView.swift",
-        "KlyxSign/Features/Sources/SourcesTab.swift",
-        "KlyxSign/Features/Sources/SourcesTabQRView.swift"],
+        "VexSign/Features/Signing/OneViewPipelineSheet.swift",
+        "VexSign/Features/Signing/IPAImportLauncherView.swift",
+        "VexSign/Features/Sources/SourcesTab.swift",
+        "VexSign/Features/Sources/SourcesTabQRView.swift"],
       subject="add the pipeline sheet, import launcher and sources tab",
       body="""The pipeline sheet is the detail view of a running job; the launcher is how a file
 reaches the review; the sources tab is the LAN uploader card with its PIN and QR,
@@ -842,14 +842,14 @@ the saved-feed badges and the update rules.""")
 # Phase O — platform: Live Activity, intents, and the substrate target
 # ===========================================================================
 brick(key="liveactivity", type="feat", scope="release", add=[
-        "Platform/KlyxSignLiveActivity.swift", "Platform/KlyxJobAttributes.swift",
-        "Platform/Info.plist", "Platform/KlyxSignLiveActivity.entitlements", "Platform/README.md"],
+        "Platform/VexSignLiveActivity.swift", "Platform/VexJobAttributes.swift",
+        "Platform/Info.plist", "Platform/VexSignLiveActivity.entitlements", "Platform/README.md"],
       subject="add the Live Activity extension",
       body="""Lock Screen and Dynamic Island presentation for a running job. The attributes type
 is compiled into both targets so the app and the extension cannot disagree about
 the payload, and the host plist declares NSSupportsLiveActivities — without it every
 activity is refused with no error.""")
-brick(key="intents", type="feat", scope="app", add=["KlyxSign/System/KlyxAppIntents.swift"],
+brick(key="intents", type="feat", scope="app", add=["VexSign/System/VexAppIntents.swift"],
       subject="add the Shortcuts intents",
       body="""Refresh certificates and check app updates, as App Intents. Both call the same
 services the UI calls, so a shortcut cannot take a shorter path than the app.""")
@@ -858,53 +858,53 @@ services the UI calls, so a shortcut cannot take a shorter path than the app."""
 # Phase P — tests: the contract, not the implementation
 # ===========================================================================
 brick(key="tests-signing", type="test", scope="signing", add=[
-        "KlyxSignTests/SigningEngineServiceTests.swift", "KlyxSignTests/SigningSerializationTests.swift",
-        "KlyxSignTests/SigningDiagnosticsTests.swift", "KlyxSignTests/KeptOriginalsAndRefreshTests.swift"],
+        "VexSignTests/SigningEngineServiceTests.swift", "VexSignTests/SigningSerializationTests.swift",
+        "VexSignTests/SigningDiagnosticsTests.swift", "VexSignTests/KeptOriginalsAndRefreshTests.swift"],
       subject="test the signing engine from the fixture up",
       body="""Fixture bytes, no device: a signed tree, a tampered resource that must be rejected,
 and a refresh that must re-sign from the kept original rather than from the signed
 output. These are the tests that fail when the pipeline leaks.""")
 brick(key="tests-inspection", type="test", scope="signing", add=[
-        "KlyxSignTests/IPAPreflightTests.swift", "KlyxSignTests/IPAToolsTests.swift",
-        "KlyxSignTests/ProfileLensTests.swift", "KlyxSignTests/WorkingCopyStripperTests.swift",
-        "KlyxSignTests/RouteFallbackPlannerTests.swift", "KlyxSignTests/RoutingAndSafetyTests.swift",
-        "KlyxSignTests/SourceURLPolicyTests.swift", "KlyxSignTests/SecurityScopedInboxCopyTests.swift"],
+        "VexSignTests/IPAPreflightTests.swift", "VexSignTests/IPAToolsTests.swift",
+        "VexSignTests/ProfileLensTests.swift", "VexSignTests/WorkingCopyStripperTests.swift",
+        "VexSignTests/RouteFallbackPlannerTests.swift", "VexSignTests/RoutingAndSafetyTests.swift",
+        "VexSignTests/SourceURLPolicyTests.swift", "VexSignTests/SecurityScopedInboxCopyTests.swift"],
       subject="test inspection, routing and the URL policy",
       body="""An encrypted binary must route to no route at all, an expired profile must be
 flagged before the sign, a stripped copy must carry the override only when app
 groups were actually removed, and a URL with credentials must be refused.""")
 brick(key="tests-enrollment", type="test", scope="certs", add=[
-        "KlyxSignTests/AppleAccountEnrollmentServiceTests.swift", "KlyxSignTests/AppleIDTwoFactorDiagnosticsTests.swift",
-        "KlyxSignTests/GrandSlamTwoFactorTests.swift", "KlyxSignTests/GrandSlamTwoFactorFallbackTests.swift",
-        "KlyxSignTests/AnisetteSourceTests.swift", "KlyxSignTests/CredentialHandoffDuplicateTests.swift"],
+        "VexSignTests/AppleAccountEnrollmentServiceTests.swift", "VexSignTests/AppleIDTwoFactorDiagnosticsTests.swift",
+        "VexSignTests/GrandSlamTwoFactorTests.swift", "VexSignTests/GrandSlamTwoFactorFallbackTests.swift",
+        "VexSignTests/AnisetteSourceTests.swift", "VexSignTests/CredentialHandoffDuplicateTests.swift"],
       subject="test enrollment and the two-factor fallback",
       body="""The fallback ladder, the diagnostics that classify a failed challenge, the provider
 probe order, and a credential hand-off that must open the import sheet once.""")
 brick(key="tests-certstore", type="test", scope="certs", add=[
-        "KlyxSignTests/CertificateSyncServiceTests.swift", "KlyxSignTests/OCSPCheckerTests.swift",
-        "KlyxSignTests/OCSPRevocationHardeningTests.swift", "KlyxSignTests/VaultFormatTests.swift"],
+        "VexSignTests/CertificateSyncServiceTests.swift", "VexSignTests/OCSPCheckerTests.swift",
+        "VexSignTests/OCSPRevocationHardeningTests.swift", "VexSignTests/VaultFormatTests.swift"],
       subject="test revocation, the mirror and the vault",
       body="""OCSP responses that must not be read as good, the four mirror keys the runtime
 expects, and a vault that must reject a truncated or tampered archive.""")
 brick(key="tests-delivery", type="test", scope="transport", add=[
-        "KlyxSignTests/DeliveryAndTransferTests.swift", "KlyxSignTests/DeliveryAttemptJournalTests.swift",
-        "KlyxSignTests/DeliveryRecoveryServiceTests.swift", "KlyxSignTests/DeviceInstallServiceTests.swift",
-        "KlyxSignTests/DevicePairingServiceTests.swift", "KlyxSignTests/DeviceTransportDownloadTests.swift",
-        "KlyxSignTests/LocalTransferHTTPTests.swift"],
+        "VexSignTests/DeliveryAndTransferTests.swift", "VexSignTests/DeliveryAttemptJournalTests.swift",
+        "VexSignTests/DeliveryRecoveryServiceTests.swift", "VexSignTests/DeviceInstallServiceTests.swift",
+        "VexSignTests/DevicePairingServiceTests.swift", "VexSignTests/DeviceTransportDownloadTests.swift",
+        "VexSignTests/LocalTransferHTTPTests.swift"],
       subject="test the transport, the listener and recovery",
       body="""A strict HTTP parser that must refuse duplicate headers and ambiguous framing, a
 journal that must survive a relaunch, a recovery planner that must not offer a route
 the device cannot take, and a pairing probe that separates paired from reachable.""")
 brick(key="tests-catalog", type="test", scope="discover", add=[
-        "KlyxSignTests/CatalogBackupAndSafeModeTests.swift", "KlyxSignTests/CatalogBackgroundProcessingTests.swift",
-        "KlyxSignTests/RepositoryConsistencyTests.swift", "KlyxSignTests/RepositoryIntegrityTests.swift",
-        "KlyxSignTests/RepositoryUpdateTests.swift", "KlyxSignTests/SelfUpdateTests.swift"],
+        "VexSignTests/CatalogBackupAndSafeModeTests.swift", "VexSignTests/CatalogBackgroundProcessingTests.swift",
+        "VexSignTests/RepositoryConsistencyTests.swift", "VexSignTests/RepositoryIntegrityTests.swift",
+        "VexSignTests/RepositoryUpdateTests.swift", "VexSignTests/SelfUpdateTests.swift"],
       subject="test the catalog merge and the repository contract",
       body="""Two feed shapes that must collapse to one card, a mirror that must not win on
 capitalisation, a source that must not empty Discover when it fails, and the
 source-tree assertions that keep the architecture honest beside the build.""")
 brick(key="tests-app", type="test", scope="settings", add=[
-        "KlyxSignTests/ClipboardInsightServiceTests.swift", "KlyxSignTests/SettingsSearchTests.swift"],
+        "VexSignTests/ClipboardInsightServiceTests.swift", "VexSignTests/SettingsSearchTests.swift"],
       subject="test the clipboard gate and settings search",
       body="""A clipboard value must be noticed once per copy, not once per poll, and every
 setting must be findable by the words a user would search for.""")
@@ -927,11 +927,11 @@ brick(key="tool-idev", type="test", scope="tools", add=["Tools/test-idev-link.py
       body="""Compiles the C11 transport, exercises the framing and the AFC encoding, and checks
 that the device executable actually links the first-party implementation rather
 than something else that happens to resolve.""")
-brick(key="tool-vault", type="test", scope="tools", add=["Tools/klyx-vault-vector.py"],
+brick(key="tool-vault", type="test", scope="tools", add=["Tools/vex-vault-vector.py"],
       subject="pin the vault format with a test vector",
       body="""A writer and reader that must agree on a 46-byte header, and a reader with the
 wrong header size that must reject a real archive. The vector is the format.""")
-brick(key="tool-bootstrap", type="test", scope="tools", add=["Tools/bootstrap.py", "Tools/test-bootstrap.py", "Tools/klyx-shell-bootstrap.sh"],
+brick(key="tool-bootstrap", type="test", scope="tools", add=["Tools/bootstrap.py", "Tools/test-bootstrap.py", "Tools/vex-shell-bootstrap.sh"],
       subject="generate and round-trip every handoff link",
       body="""A deep link is a URL inside a URL; encoded twice it fails only on a device. The
 generator builds the source, install and credential routes, and the test asserts
@@ -941,7 +941,7 @@ brick(key="tool-paths", type="test", scope="tools", add=["Tools/check-paths.py"]
       body="""A case-insensitive laptop hides `Brandmark.png` versus `brandmark.png` until a Linux
 runner sees it. The check compares against tracked paths rather than the filesystem,
 so it behaves the same everywhere.""")
-brick(key="archcheck", type="test", scope="arch", add=["Tools/klyx-arch-check.py"],
+brick(key="archcheck", type="test", scope="arch", add=["Tools/vex-arch-check.py"],
       subject="enforce the hexagonal boundaries without a compiler",
       body="""Import allowlists, forbidden symbols, port-to-adapter resolution, one adapter per
 port, plist validity, the deployment floor across every published reference, and the
@@ -953,7 +953,7 @@ machine that cannot build the app.""")
 # ===========================================================================
 brick(key="site-shell", type="feat", scope="docs", add=[
         "docs/site/.nojekyll", "docs/site/style.css", "docs/site/index.html",
-        "docs/site/klyxsign-logo.png", "docs/site/assets/logo.png", "docs/site/assets/favicon.png"],
+        "docs/site/vexsign-logo.png", "docs/site/assets/logo.png", "docs/site/assets/favicon.png"],
       subject="add the portal shell and its landing page",
       body="""A static portal that states what the app is, how to install it and where the feeds
 live. No framework, no build step: Pages serves the directory as committed.""")
@@ -1071,7 +1071,7 @@ brick(key="adr-3", type="docs", scope="arch", add=["docs/adr/0003-conventional-c
 when a behaviour changed, or be bisected with confidence.""")
 brick(key="adr-4", type="docs", scope="arch", add=["docs/adr/0004-semantic-versioning-and-release-train.md"],
       subject="record the versioning decision",
-      body="""Users install KlyxSign themselves and then rely on it to install everything else,
+      body="""Users install VexSign themselves and then rely on it to install everything else,
 so the version number is a promise that has to be derivable from history.""")
 brick(key="adr-5", type="docs", scope="arch", add=["docs/adr/0005-ios-16-floor.md"],
       subject="record the deployment floor decision",
@@ -1115,103 +1115,103 @@ the limits a user has to know before they trust it with a password.""")
 # ===========================================================================
 CLEANUP = [
     ("domain-models", "refactor", "app", "name the domain error and keys after the product", {
-        "KlyxSign/Services/State/SignerDomainModels.swift",
-        "KlyxSign/Services/AppRefreshService.swift",
-        "KlyxSign/Services/AppleAccountEnrollmentService.swift",
-        "KlyxSign/Services/AppleID/AppleAccount.swift",
-        "KlyxSign/Services/AppleID/AppleAccountGrandSlam.swift",
-        "KlyxSign/Services/AppleID/AppleAccountTwoFactor.swift",
-        "KlyxSign/Services/AppleID/AppleCSRBuilder.swift",
-        "KlyxSign/Services/AppleID/AppleDeveloperPortalClient.swift",
-        "KlyxSign/Services/ArchiveSnapshot.swift",
-        "KlyxSign/Services/IPAPreflightService.swift",
-        "KlyxSign/Services/RoutedArchive.swift",
-        "KlyxSign/Services/SelectedSigningProfile.swift",
-        "KlyxSign/Services/SigningEngineService.swift",
-        "KlyxSign/Services/SmartInstallRouter.swift",
-        "KlyxSign/Services/SpringBoardInstallService.swift",
-        "KlyxSign/Services/State/AppState.swift",
-        "KlyxSign/Services/State/Installer.swift",
-        "KlyxSign/Services/WorkingCopyStripper.swift",
-        "KlyxSign/App/DependencyContainer.swift",
+        "VexSign/Services/State/SignerDomainModels.swift",
+        "VexSign/Services/AppRefreshService.swift",
+        "VexSign/Services/AppleAccountEnrollmentService.swift",
+        "VexSign/Services/AppleID/AppleAccount.swift",
+        "VexSign/Services/AppleID/AppleAccountGrandSlam.swift",
+        "VexSign/Services/AppleID/AppleAccountTwoFactor.swift",
+        "VexSign/Services/AppleID/AppleCSRBuilder.swift",
+        "VexSign/Services/AppleID/AppleDeveloperPortalClient.swift",
+        "VexSign/Services/ArchiveSnapshot.swift",
+        "VexSign/Services/IPAPreflightService.swift",
+        "VexSign/Services/RoutedArchive.swift",
+        "VexSign/Services/SelectedSigningProfile.swift",
+        "VexSign/Services/SigningEngineService.swift",
+        "VexSign/Services/SmartInstallRouter.swift",
+        "VexSign/Services/SpringBoardInstallService.swift",
+        "VexSign/Services/State/AppState.swift",
+        "VexSign/Services/State/Installer.swift",
+        "VexSign/Services/WorkingCopyStripper.swift",
+        "VexSign/App/DependencyContainer.swift",
     }, """The shared error type, the keychain helper and the strings they surface all carried
 names from before the product existed, which meant every thrown error pointed at a
 project that is not this one. Renamed together across the services, the tests and
 the architecture gate's symbol list, and the dead keychain migration for a service
-name no build of KlyxSign ever wrote is gone."""),
+name no build of VexSign ever wrote is gone."""),
 
-    ("guest-metadata", "refactor", "containers", "give the guest metadata and mirror keys Klyx names", {
-        "Core/KlyxGuestRuntime/KlyxGuestLoader.m",
-        "KlyxSign/Services/CertificateSyncService.swift",
-        "KlyxSign/Services/ContainerRuntimeService.swift",
-        "KlyxSign/Services/GuestRuntime/GuestAppInfo.swift",
-        "KlyxSign/Services/GuestRuntime/GuestRuntimeStore.swift",
-        "KlyxSign/Storage/GuestSandboxBackupService.swift",
+    ("guest-metadata", "refactor", "containers", "give the guest metadata and mirror keys Vex names", {
+        "Core/VexGuestRuntime/VexGuestLoader.m",
+        "VexSign/Services/CertificateSyncService.swift",
+        "VexSign/Services/ContainerRuntimeService.swift",
+        "VexSign/Services/GuestRuntime/GuestAppInfo.swift",
+        "VexSign/Services/GuestRuntime/GuestRuntimeStore.swift",
+        "VexSign/Storage/GuestSandboxBackupService.swift",
     }, """The guest property list, the container metadata file, the shared directory and the
 four mirror keys carried a prefix from the runtime this app was prototyped against.
 Renamed producer and consumer together — the ObjC loader, the Swift store and the
 on-disk paths — so no file and no key in the app group names another project."""),
 
     ("legacy-notes", "refactor", "app", "rewrite notes that named another runtime", {
-        "KlyxSign/App/GuestStore.swift",
-        "KlyxSign/App/KlyxDeepLink.swift",
-        "KlyxSign/App/KlyxRootView.swift",
-        "KlyxSign/App/SafeModeGuard.swift",
-        "KlyxSign/Features/Containers/ContainersView.swift",
-        "KlyxSign/Services/DocumentPickerService.swift",
-        "KlyxSign/Services/LoopbackOTAServer.swift",
+        "VexSign/App/GuestStore.swift",
+        "VexSign/App/VexDeepLink.swift",
+        "VexSign/App/VexRootView.swift",
+        "VexSign/App/SafeModeGuard.swift",
+        "VexSign/Features/Containers/ContainersView.swift",
+        "VexSign/Services/DocumentPickerService.swift",
+        "VexSign/Services/LoopbackOTAServer.swift",
     }, """Headers and inline notes explained a behaviour by naming the project it was modelled
 on and, in two cases, a source line range in a file this repository does not
 contain. That is wrong the moment the behaviour diverges, and it tells a reader
 nothing they can check. Each note now says what the code does."""),
 
-    ("ui-strings", "refactor", "discover", "name Klyx in the feed strings the user reads", {
-        "KlyxSign/Features/Discover/CatalogSourcesManagerView.swift",
-        "KlyxSign/Features/Sources/SourcesTab.swift",
-        "KlyxSign/Services/RepositoryCatalogMerger.swift",
-        "KlyxSign/Services/RepositoryCatalogService.swift",
-        "KlyxSign/Services/SourceURLPolicy.swift",
+    ("ui-strings", "refactor", "discover", "name Vex in the feed strings the user reads", {
+        "VexSign/Features/Discover/CatalogSourcesManagerView.swift",
+        "VexSign/Features/Sources/SourcesTab.swift",
+        "VexSign/Services/RepositoryCatalogMerger.swift",
+        "VexSign/Services/RepositoryCatalogService.swift",
+        "VexSign/Services/SourceURLPolicy.swift",
     }, """The source manager advertised two other products' feed formats as what it supports.
-The format is interoperable and KlyxSign publishes it, so the strings and the
+The format is interoperable and VexSign publishes it, so the strings and the
 parser headers now name what the user is actually subscribing to."""),
 
     ("eponymous-cores", "refactor", "core", "describe the cores as this project's own", {
-        "KlyxSign/Services/Signing/ArchiveExtractor.swift",
-        "KlyxSign/Services/Signing/CMSBuilder.swift",
-        "KlyxSign/Services/Signing/BundleResourceSealer.swift",
-        "KlyxSign/Services/Signing/CodeSignerService.swift",
-        "KlyxSign/Services/Signing/IdentityParser.swift",
-        "KlyxSign/Services/Signing/SRP6aCrypto.swift",
-        "KlyxSign/Services/Signing/ZstandardDecoder.swift",
-        "KlyxSign/Services/Signing/ZstandardTables.swift",
-        "KlyxSign/Services/ProfileLensService.swift",
-        "Packages/KlyxShared/Package.swift",
-        "Packages/KlyxShared/Sources/KlyxShared/CatalogPorts.swift",
-        "Packages/KlyxShared/Sources/KlyxShared/KlyxEnvironment.swift",
-        "Packages/KlyxShared/Sources/KlyxShared/SettingsPorts.swift",
-        "Packages/KlyxShared/Sources/KlyxShared/SigningPorts.swift",
+        "VexSign/Services/Signing/ArchiveExtractor.swift",
+        "VexSign/Services/Signing/CMSBuilder.swift",
+        "VexSign/Services/Signing/BundleResourceSealer.swift",
+        "VexSign/Services/Signing/CodeSignerService.swift",
+        "VexSign/Services/Signing/IdentityParser.swift",
+        "VexSign/Services/Signing/SRP6aCrypto.swift",
+        "VexSign/Services/Signing/ZstandardDecoder.swift",
+        "VexSign/Services/Signing/ZstandardTables.swift",
+        "VexSign/Services/ProfileLensService.swift",
+        "Packages/VexShared/Package.swift",
+        "Packages/VexShared/Sources/VexShared/CatalogPorts.swift",
+        "Packages/VexShared/Sources/VexShared/VexEnvironment.swift",
+        "Packages/VexShared/Sources/VexShared/SettingsPorts.swift",
+        "Packages/VexShared/Sources/VexShared/SigningPorts.swift",
         "Tools/test-archive-safety.py",
     }, """Every module header explained itself by contrast with a hypothetical other
 implementation, and one package comment justified its import allowlist by naming a
 tree that does not exist here. The useful statement is that the code is written for
-KlyxSign and what it guarantees."""),
+VexSign and what it guarantees."""),
 
     ("manifest-notes", "build", "app", "explain the plists in terms of this app", {
         "Config/Info.plist",
-        "Config/KlyxSign.entitlements",
+        "Config/VexSign.entitlements",
     }, """Both plists justified their keys by reference to another runtime's manifest and
-entitlement files. Each key now says which KlyxSign behaviour needs it and what
+entitlement files. Each key now says which VexSign behaviour needs it and what
 happens without it, which is the only thing a reviewer can act on."""),
 
     ("handoff-generator", "refactor", "tools", "drop the generator's third-party bookkeeping", {
         "Tools/bootstrap.py",
         "Tools/test-bootstrap.py",
     }, """The generator built links for clients that document no handler, guessed at custom
-schemes, and carried a setup flow KlyxSign cannot drive. It now emits KlyxSign's own
+schemes, and carried a setup flow VexSign cannot drive. It now emits VexSign's own
 routes plus the interoperable schemes, and refuses to invent one."""),
 
     ("arch-gate-names", "refactor", "arch", "drop foreign names from the boundary gate", {
-        "Tools/klyx-arch-check.py",
+        "Tools/vex-arch-check.py",
     }, """The gate's forbidden-symbol list still named the retired engines it was written to
 police. The boundaries it enforces are unchanged; the vocabulary now belongs to this
 repository."""),
@@ -1261,13 +1261,13 @@ interoperable repository schema; saying so is accurate and shorter."""),
 tools are gone. In their place: the architecture notes, the release standard, the
 security policy and the decision records."""),
 
-    ("test-fixtures", "test", "certs", "use Klyx-owned names in the fixtures", {
-        "KlyxSignTests/AppleAccountEnrollmentServiceTests.swift",
-        "KlyxSignTests/CatalogBackupAndSafeModeTests.swift",
-        "KlyxSignTests/CertificateSyncServiceTests.swift",
-        "KlyxSignTests/GrandSlamTwoFactorTests.swift",
-        "KlyxSignTests/RepositoryConsistencyTests.swift",
-        "KlyxSignTests/SigningEngineServiceTests.swift",
+    ("test-fixtures", "test", "certs", "use Vex-owned names in the fixtures", {
+        "VexSignTests/AppleAccountEnrollmentServiceTests.swift",
+        "VexSignTests/CatalogBackupAndSafeModeTests.swift",
+        "VexSignTests/CertificateSyncServiceTests.swift",
+        "VexSignTests/GrandSlamTwoFactorTests.swift",
+        "VexSignTests/RepositoryConsistencyTests.swift",
+        "VexSignTests/SigningEngineServiceTests.swift",
     }, """The feed fixtures were named after two other products and served their example
 hosts, the enrollment fixture named another client as the machine that requested a
 certificate, and the consistency suite asserted against the retired tree's symbol
@@ -1477,7 +1477,7 @@ def commit_times(count: int) -> list[str]:
     picked = []
     for index in range(count):
         offset = round(index * step)
-        jitter = (int(hashlib.sha256(f"klyx-{index}".encode()).hexdigest()[:8], 16) % 3) - 1
+        jitter = (int(hashlib.sha256(f"vex-{index}".encode()).hexdigest()[:8], 16) % 3) - 1
         offset = max(0, min(len(days) - 1, offset + (jitter if 0 < index < count - 1 else 0)))
         if picked and offset <= picked[-1]:
             offset = picked[-1] + 1
@@ -1569,7 +1569,7 @@ def build(out_branch: str):
                    cwd=ROOT, check=False, capture_output=True)
     subprocess.run(["git", "checkout", "-q", "-f", out_branch], cwd=ROOT, check=True)
 
-    index_file = os.path.join(ROOT, ".git", "klyx-history-index")
+    index_file = os.path.join(ROOT, ".git", "vex-history-index")
     env = dict(os.environ, GIT_INDEX_FILE=index_file,
                GIT_AUTHOR_NAME=AUTHOR_NAME, GIT_AUTHOR_EMAIL=AUTHOR_EMAIL,
                GIT_COMMITTER_NAME=AUTHOR_NAME, GIT_COMMITTER_EMAIL=AUTHOR_EMAIL)
