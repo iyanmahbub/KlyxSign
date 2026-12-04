@@ -5,17 +5,28 @@
   "minOS": "16.0",
   "repository": "https://github.com/raynmahbub/VexSign",
   "latest": {
-    "version": "nightly.20261203+94bea15",
-    "tag": "nightly-3",
-    "url": "https://github.com/iyanmahbub/KlyxSign/releases/download/nightly-3/VexSign-nightly.ipa",
-    "downloadURL": "https://github.com/iyanmahbub/KlyxSign/releases/download/nightly-3/VexSign-nightly.ipa",
-    "sha256": "bb45ff585e5de5917ef47e4ddd0f2e4915cea18b23778d557d34438fd126933a",
+    "version": "nightly.20261204+88ab7c5",
+    "tag": "nightly-4",
+    "url": "https://github.com/iyanmahbub/KlyxSign/releases/download/nightly-4/VexSign-nightly.ipa",
+    "downloadURL": "https://github.com/iyanmahbub/KlyxSign/releases/download/nightly-4/VexSign-nightly.ipa",
+    "sha256": "d1de51cbe62bdda231a4c232c57e5ebe0d6eb11fadd7863ca61f6a1813e76210",
     "size": 3815117,
-    "published": "2026-12-03T02:12:29Z",
+    "published": "2026-12-04T04:13:49Z",
     "minOS": "16.0",
     "bundleID": "com.vexsign.app"
   },
   "versions": [
+    {
+      "version": "nightly.20261204+88ab7c5",
+      "tag": "nightly-4",
+      "url": "https://github.com/iyanmahbub/KlyxSign/releases/download/nightly-4/VexSign-nightly.ipa",
+      "downloadURL": "https://github.com/iyanmahbub/KlyxSign/releases/download/nightly-4/VexSign-nightly.ipa",
+      "sha256": "d1de51cbe62bdda231a4c232c57e5ebe0d6eb11fadd7863ca61f6a1813e76210",
+      "size": 3815117,
+      "published": "2026-12-04T04:13:49Z",
+      "minOS": "16.0",
+      "bundleID": "com.vexsign.app"
+    },
     {
       "version": "nightly.20261203+94bea15",
       "tag": "nightly-3",
@@ -56,6 +67,15 @@
       "bundleIdentifier": "com.vexsign.app",
       "minOSVersion": "16.0",
       "versions": [
+        {
+          "version": "nightly.20261204+88ab7c5",
+          "tag": "nightly-4",
+          "downloadURL": "https://github.com/iyanmahbub/KlyxSign/releases/download/nightly-4/VexSign-nightly.ipa",
+          "sha256": "d1de51cbe62bdda231a4c232c57e5ebe0d6eb11fadd7863ca61f6a1813e76210",
+          "size": 3815117,
+          "date": "2026-12-04T04:13:49Z",
+          "minOSVersion": "16.0"
+        },
         {
           "version": "nightly.20261203+94bea15",
           "tag": "nightly-3",
